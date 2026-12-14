@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -95,14 +96,14 @@ class TestInitSchema:
     def test_init_creates_schema(self, cache_path: Path):
         SqliteCacheAdapter(db_path=cache_path)
         assert cache_path.exists()
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert "findings_cache" in tables
         assert "hit_log" in tables
 
     def test_concurrent_reads_via_wal(self, cache_path: Path):
         SqliteCacheAdapter(db_path=cache_path)
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         assert mode.lower() == "wal"
 
@@ -448,7 +449,7 @@ class TestPhase3Schema:
         cache_path: Path,
     ):
         SqliteCacheAdapter(db_path=cache_path)
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert "findings_cache" in tables
         assert "hit_log" in tables
@@ -457,7 +458,7 @@ class TestPhase3Schema:
         # #26 — opening the cache adapter co-creates the portfolio registry
         # table so a single ``cache.db`` file backs both subsystems.
         SqliteCacheAdapter(db_path=cache_path)
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert "portfolio_repos" in tables
 
@@ -540,7 +541,7 @@ class TestHitLogTelemetry:
     def test_record_hit_appends_to_hit_log(self, adapter: SqliteCacheAdapter, cache_path: Path):
         adapter.record_hit("security", "batch-1", hit=True)
         adapter.record_hit("security", "batch-1", hit=False)
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             rows = conn.execute("SELECT hit FROM hit_log").fetchall()
         assert len(rows) == 2
 
@@ -588,7 +589,7 @@ class TestHitLogSchemaMigration:
     ):
         """hit_log gains dimension + batch_id columns at fresh-install time."""
         SqliteCacheAdapter(db_path=cache_path)
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             cols = {row[1] for row in conn.execute("PRAGMA table_info(hit_log)")}
         assert "dimension" in cols
         assert "batch_id" in cols
@@ -601,7 +602,7 @@ class TestHitLogSchemaMigration:
         """record_hit writes dimension and batch_id, not just (ts, hit)."""
         adapter.record_hit("security", "batch-42", hit=True)
         adapter.record_hit("quality", "batch-99", hit=False)
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             rows = conn.execute("SELECT dimension, batch_id, hit FROM hit_log ORDER BY ts").fetchall()
         assert rows[0] == ("security", "batch-42", 1)
         assert rows[1] == ("quality", "batch-99", 0)
@@ -613,7 +614,7 @@ class TestHitLogSchemaMigration:
         """Pre-Phase-4 hit_log rows survive the ALTER TABLE migration."""
         # Simulate a Phase 3 install: create the table with the OLD shape
         # BEFORE the adapter touches the DB.
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             conn.execute("CREATE TABLE hit_log (ts TIMESTAMP NOT NULL, hit INTEGER NOT NULL)")
             conn.execute(
                 "INSERT INTO hit_log (ts, hit) VALUES (?, ?)",
@@ -623,7 +624,7 @@ class TestHitLogSchemaMigration:
         # The adapter must run an ALTER TABLE migration and tolerate the
         # legacy row, defaulting its dimension/batch_id to "".
         SqliteCacheAdapter(db_path=cache_path)
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             rows = conn.execute("SELECT dimension, batch_id, hit FROM hit_log").fetchall()
         assert rows == [("", "", 1)]
 
@@ -653,7 +654,7 @@ class TestClearAll:
         removed = adapter.clear_all()
         # 1 findings_cache + 1 full_report_cache + 1 findings_batches + 1 hit_log
         assert removed == 4
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             for table in (
                 "findings_cache",
                 "full_report_cache",
@@ -671,7 +672,7 @@ class TestClearAll:
         _bind_and_seed(adapter)
         adapter.clear_all()
         # Tables must still exist after clear_all (DELETE not DROP).
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for required in (
             "findings_cache",
@@ -719,14 +720,14 @@ class TestClearByRepo:
 
 def _set_row_age(cache_path: Path, table: str, age_iso: str) -> None:
     """Backdate every row's computed_at column to a specific timestamp."""
-    with sqlite3.connect(str(cache_path)) as conn:
+    with closing(sqlite3.connect(str(cache_path))) as conn, conn:
         # Test helper — table comes from a hard-coded literal at the call site.
         conn.execute(f"UPDATE {table} SET computed_at = ?", (age_iso,))  # noqa: S608
         conn.commit()
 
 
 def _set_hit_log_age(cache_path: Path, age_iso: str) -> None:
-    with sqlite3.connect(str(cache_path)) as conn:
+    with closing(sqlite3.connect(str(cache_path))) as conn, conn:
         conn.execute("UPDATE hit_log SET ts = ?", (age_iso,))
         conn.commit()
 
@@ -778,7 +779,7 @@ class TestPruneOlderThan:
         deleted = adapter.prune_older_than(cutoff)
 
         assert "hit_log" not in deleted
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             count = conn.execute("SELECT COUNT(*) FROM hit_log").fetchone()[0]
         assert count == 1
 
@@ -795,7 +796,7 @@ class TestPruneOlderThan:
         deleted = adapter.prune_older_than(cutoff, include_hit_log=True)
 
         assert deleted["hit_log"] == 1
-        with sqlite3.connect(str(cache_path)) as conn:
+        with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             count = conn.execute("SELECT COUNT(*) FROM hit_log").fetchone()[0]
         assert count == 0
 
