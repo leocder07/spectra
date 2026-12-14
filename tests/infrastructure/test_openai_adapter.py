@@ -22,6 +22,21 @@ from spectra.infrastructure.openai_adapter import _REASONING_HEADROOM_TOKENS, Op
 _KEY = "sk-test-0123456789abcdef0123456789"
 
 
+_DEFAULT_USAGE: dict[str, object] = {
+    "input_tokens": 1200,
+    "input_tokens_details": {"cached_tokens": 1024},
+    "output_tokens": 300,
+    "output_tokens_details": {"reasoning_tokens": 200},
+    "total_tokens": 1500,
+}
+
+
+def _message(text: str) -> dict[str, object]:
+    """One assistant message output item carrying ``text``."""
+    content = [{"type": "output_text", "text": text, "annotations": []}]
+    return {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": content}
+
+
 def _response_body(
     text: str = '{"findings": []}',
     *,
@@ -38,23 +53,8 @@ def _response_body(
         "parallel_tool_calls": True,
         "tool_choice": "auto",
         "tools": [],
-        "output": [
-            {
-                "type": "message",
-                "id": "msg_1",
-                "role": "assistant",
-                "status": "completed",
-                "content": [{"type": "output_text", "text": text, "annotations": []}],
-            }
-        ],
-        "usage": usage
-        or {
-            "input_tokens": 1200,
-            "input_tokens_details": {"cached_tokens": 1024},
-            "output_tokens": 300,
-            "output_tokens_details": {"reasoning_tokens": 200},
-            "total_tokens": 1500,
-        },
+        "output": [_message(text)],
+        "usage": usage or _DEFAULT_USAGE,
     }
     if status == "incomplete":
         body["incomplete_details"] = {"reason": "max_output_tokens"}

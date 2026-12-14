@@ -523,30 +523,35 @@ def _gather_and_validate_overrides(
     before booting the analyzer chain, so users see a friendly CLI error.
     """
     global_model, global_effort, provider = global_flags
+    _validate_flag_values(global_flags, per_role)
     json_model_str, json_effort_str = json_overrides
-    _validate_provider(provider)
-    _validate_model(global_model)
-    _validate_effort(global_effort)
-    per_role_models = per_role["models"]
-    per_role_efforts = per_role["efforts"]
-    _validate_per_role_values(per_role_models, _validate_model)
-    _validate_per_role_values(per_role_efforts, _validate_effort)
-    json_models = _parse_overrides_json(json_model_str, "model-overrides")
-    json_efforts = _parse_overrides_json(json_effort_str, "effort-overrides")
     overrides = _collect_agent_overrides(
         global_model,
         global_effort,
         {
-            "models": per_role_models,
-            "efforts": per_role_efforts,
-            "json_models": json_models,
-            "json_efforts": json_efforts,
+            "models": per_role["models"],
+            "efforts": per_role["efforts"],
+            "json_models": _parse_overrides_json(json_model_str, "model-overrides"),
+            "json_efforts": _parse_overrides_json(json_effort_str, "effort-overrides"),
         },
     )
     if provider != "anthropic":
         overrides["provider"] = provider
     _eager_validate_overrides(overrides)
     return overrides
+
+
+def _validate_flag_values(
+    global_flags: tuple[str | None, str | None, str],
+    per_role: dict[str, dict[str, str | None]],
+) -> None:
+    """Exit 1 on any unknown provider, model or effort among the CLI flags."""
+    global_model, global_effort, provider = global_flags
+    _validate_provider(provider)
+    _validate_model(global_model)
+    _validate_effort(global_effort)
+    _validate_per_role_values(per_role["models"], _validate_model)
+    _validate_per_role_values(per_role["efforts"], _validate_effort)
 
 
 def _validate_per_role_values(

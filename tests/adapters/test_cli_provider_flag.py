@@ -20,18 +20,18 @@ def _plain(text: str) -> str:
     return " ".join(re.sub(r"\x1b\[[0-9;]*m", "", text).split())
 
 
+_WEIGHTS = (
+    ("architecture", 0.25),
+    ("security", 0.25),
+    ("quality", 0.20),
+    ("documentation", 0.10),
+    ("maintainability", 0.10),
+    ("performance", 0.10),
+)
+
+
 def _fake_report() -> object:
-    dims = tuple(
-        DimensionScore(dimension=d, score=80.0, grade="B", findings_count=0, weight=w)
-        for d, w in (
-            ("architecture", 0.25),
-            ("security", 0.25),
-            ("quality", 0.20),
-            ("documentation", 0.10),
-            ("maintainability", 0.10),
-            ("performance", 0.10),
-        )
-    )
+    dims = tuple(DimensionScore(dimension=d, score=80.0, grade="B", findings_count=0, weight=w) for d, w in _WEIGHTS)
     card = ScoreCard(overall_score=80.0, overall_grade=score_to_grade(80.0), dimensions=dims, total_findings=0)
     return SimpleNamespace(
         score_card=card,
