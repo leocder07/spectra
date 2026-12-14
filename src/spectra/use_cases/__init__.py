@@ -22,6 +22,7 @@ Key modules:
 It never imports from adapters or infrastructure.
 """
 
+from spectra.use_cases.ai_lint import lint_repository, scan_agent_files
 from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
 from spectra.use_cases.interfaces import (
     BatchSubmitterPort,
@@ -78,9 +79,11 @@ __all__ = [
     "check_budget_remaining",
     "evaluate_results",
     "is_local_path",
+    "lint_repository",
     "resolve_agent_configs",
     "resolve_provider",
     "run_specialists",
     "run_specialists_with_budget",
     "safe_span",
+    "scan_agent_files",
 ]

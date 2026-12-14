@@ -1625,16 +1625,20 @@ def cli() -> None:
     lightweight ``spectra cache *`` and ``spectra verify`` subcommands
     without spinning up the LLM stack.
     """
+    from spectra.adapters.ai_lint_cli import set_ai_lint_runner
     from spectra.adapters.waiver_cli import set_signer
+    from spectra.infrastructure.ai_lint_source import FileAgentSource
     from spectra.infrastructure.audit_wiring import default_receipt_public_key_path
     from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
     from spectra.infrastructure.receipt_signer import verify_receipt
+    from spectra.use_cases.ai_lint import lint_repository
 
     set_analyzer_factory(_run_analysis)
     set_cache_provider(_provision_cache_only)
     set_shred_executor(_shred_cache_and_keys)
     set_verifier(verify_receipt, default_public_key_path=default_receipt_public_key_path())
     set_signer(Ed25519SignerAdapter())
+    set_ai_lint_runner(lambda root: lint_repository(FileAgentSource(), root))
     set_history_store_provider(_provision_history_store)
     set_history_migrator(_apply_history_migrations)
     set_portfolio_registry_provider(_provision_portfolio_registry)  # type: ignore[arg-type]
