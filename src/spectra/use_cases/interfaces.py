@@ -16,6 +16,7 @@ Protocols defined here:
     WorkspaceFilterPort — ``.gitignore`` + ``.spectraignore`` honor (Capability #6).
     SecretScannerPort — Pre-flight regex secret scan (Capability #6).
     TracerPort — Span lifecycle for distributed tracing (ADR-023, #30 + #33).
+    AgentFileSourcePort — Read workflows and agent instruction files for ``spectra ai-lint``.
 
 Helpers:
     is_local_path — Pure classifier distinguishing local paths from URLs.
@@ -33,6 +34,7 @@ from datetime import datetime  # noqa: TC003 — used by Protocol signatures at 
 from pathlib import Path
 from typing import Protocol
 
+from spectra.entities.ai_lint import AgentFileBundle
 from spectra.entities.audit import AuditEvent
 from spectra.entities.enums import AgentRole, Dimension
 from spectra.entities.memory import MemoryEvent
@@ -1015,4 +1017,18 @@ class MemoryPort(Protocol):
                 contract as :meth:`query_events`: callers decide
                 surface-vs-degrade, never silent empty results.
         """
+        ...
+
+
+class AgentFileSourcePort(Protocol):
+    """Port that reads in-scope files for ``spectra ai-lint``.
+
+    Implemented by ``FileAgentSource``. Contract: never execute, import or
+    start anything it reads; never apply ignore files to in-scope paths;
+    report any in-scope file it refuses to read via ``AgentFile.problem``
+    instead of dropping it (fail closed).
+    """
+
+    def collect(self, root: str) -> AgentFileBundle:
+        """Return every in-scope file under ``root`` plus unanalysed config paths."""
         ...

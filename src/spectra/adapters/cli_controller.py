@@ -27,6 +27,7 @@ from rich.console import Console
 from rich.table import Table
 
 from spectra import __version__
+from spectra.adapters.ai_lint_cli import ai_lint_command
 from spectra.adapters.analysis_presenter import present_scorecard
 from spectra.adapters.brand import AMBER, GREEN, RED, VIOLET
 from spectra.adapters.pr_comment_renderer import render_pr_comment
@@ -1147,6 +1148,10 @@ def _compute_score_card_hash(score_card: object) -> str:
 
 app.command("waive", help="Sign and append a waiver suppressing one finding")(waive_command)
 app.add_typer(approver_app, name="approver")
+
+# ── spectra ai-lint: keyless checks of AI agents in CI ───────
+
+app.command("ai-lint", help="Check workflows and agent files for AI-agent risks (no API key)")(ai_lint_command)
 
 
 # ── spectra cache subcommands ─────────────────────────────────
