@@ -558,6 +558,7 @@ async def _run_analysis(
     rate_coordinator = _build_rate_coordinator(rate_limit_rpm, rate_coordinator_url)
     notifier = _build_notifier_safe(notify_webhook)
     workspace_dir, owns_workspace = _allocate_workspace(repo_url)
+    ctx: PipelineContext | None = None
     try:
         workspace_dir, file_tree, source_files = await _ingest_workspace(
             git,
@@ -624,6 +625,7 @@ async def _run_analysis(
             await asyncio.to_thread(shutil.rmtree, workspace_dir, ignore_errors=True)
         await deps.adapter.close()
         _close_cache_quietly(cache)
+        _close_context_stores_quietly(ctx)
 
 
 # ── Policy + waiver loading (Capabilities #17 + #18) ─────────
@@ -967,6 +969,25 @@ def _build_cost_tracker(max_cost_per_hour: float | None) -> InMemoryCostTracker 
         run_id = os.urandom(8).hex()
         return SqliteCostTracker(db_path=default_cache_path(), run_id=run_id)
     return InMemoryCostTracker()
+
+
+def _close_context_stores_quietly(ctx: PipelineContext | None) -> None:
+    """Close the history store and cost tracker the composition root opened.
+
+    Both hold a SQLite connection for the run. Left open they leak until
+    garbage collection, which Python 3.13 reports as ``ResourceWarning``.
+    A failed close never fails the run.
+    """
+    if ctx is None:
+        return
+    for resource in (ctx.report_store, ctx.cost_tracker):
+        close = getattr(resource, "close", None)
+        if close is None:
+            continue
+        try:
+            close()
+        except Exception:
+            logging.getLogger("spectra").debug("Store close failed; ignoring", exc_info=True)
 
 
 def _close_cache_quietly(cache: _CACHE_BACKEND | None) -> None:

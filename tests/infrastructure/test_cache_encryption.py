@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3 as _stdlib_sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -93,7 +94,7 @@ class TestEncryptedCacheRoundTrip:
         adapter.close()
 
         # Plain sqlite3 cannot read the encrypted file.
-        with _stdlib_sqlite3.connect(str(cache_path)) as conn, pytest.raises(_stdlib_sqlite3.DatabaseError):
+        with closing(_stdlib_sqlite3.connect(str(cache_path))) as conn, pytest.raises(_stdlib_sqlite3.DatabaseError):
             conn.execute("SELECT name FROM sqlite_master").fetchall()
 
     def test_db_header_is_not_sqlite_format_3(self, cache_path: Path) -> None:

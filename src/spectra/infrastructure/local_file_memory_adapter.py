@@ -34,7 +34,7 @@ import json
 import logging
 import os
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -163,7 +163,7 @@ class LocalFileMemoryAdapter:
     def _append_event_sync(self, event: MemoryEvent) -> None:
         self._ensure_initialized()
         payload_json = json.dumps(event.payload, default=str, sort_keys=True)
-        with sqlite3.connect(str(self._db_path), isolation_level=None) as conn:
+        with closing(sqlite3.connect(str(self._db_path), isolation_level=None)) as conn, conn:
             cursor = conn.execute(
                 _INSERT_EVENT_SQL,
                 (
@@ -202,7 +202,7 @@ class LocalFileMemoryAdapter:
                 f"FROM events {where} ORDER BY occurred_at DESC LIMIT ?"
             )
             params.append(limit)
-            with sqlite3.connect(str(self._db_path)) as conn:
+            with closing(sqlite3.connect(str(self._db_path))) as conn, conn:
                 rows = conn.execute(sql, params).fetchall()
         return tuple(self._row_to_event(row) for row in rows)
 
@@ -210,7 +210,7 @@ class LocalFileMemoryAdapter:
         with _guard_read():
             self._ensure_initialized()
             fts_query = self._sanitize_fts_query(query)
-            with sqlite3.connect(str(self._db_path)) as conn:
+            with closing(sqlite3.connect(str(self._db_path))) as conn, conn:
                 rows = conn.execute(_SELECT_FTS_SQL, (fts_query, limit)).fetchall()
         return tuple(self._row_to_event(row) for row in rows)
 
@@ -221,7 +221,7 @@ class LocalFileMemoryAdapter:
             return
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._tighten_dir_perms()
-        with sqlite3.connect(str(self._db_path)) as conn:
+        with closing(sqlite3.connect(str(self._db_path))) as conn, conn:
             conn.executescript(_SCHEMA_DDL)
         self._tighten_db_perms()
         self._initialized = True
