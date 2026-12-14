@@ -49,9 +49,9 @@ class FileAgentSource:
         base = Path(root).resolve()
         files: list[AgentFile] = []
         unanalysed: set[str] = set()
-        for rel, is_dir_link in _walk(base):
-            if is_dir_link:
-                files.append(AgentFile(path=rel, kind="instructions", problem="symlinked directory; not followed"))
+        for rel, problem in _walk(base):
+            if problem:
+                files.append(AgentFile(path=rel, kind="instructions", problem=problem))
                 continue
             kind = classify_path(rel)
             if kind is not None:
@@ -61,18 +61,32 @@ class FileAgentSource:
         return AgentFileBundle(files=tuple(files), unanalysed=tuple(sorted(unanalysed)))
 
 
-def _walk(base: Path) -> list[tuple[str, bool]]:
-    """Return ``(relative_path, is_symlinked_agent_dir)`` for every file, sorted."""
-    found: list[tuple[str, bool]] = []
-    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+def _walk(base: Path) -> list[tuple[str, str]]:
+    """Return ``(relative_path, problem)`` for every file, sorted.
+
+    ``problem`` is "" for a normal file. Symlinked agent-config directories
+    and directories that could not be listed are returned with a problem so
+    the scan fails closed instead of treating a missing subtree as clean.
+    """
+    found: list[tuple[str, str]] = []
+
+    def on_error(exc: OSError) -> None:
+        failed = Path(exc.filename) if exc.filename else base
+        rel = failed.relative_to(base).as_posix() if failed.is_relative_to(base) else str(failed)
+        found.append((rel, "directory could not be listed"))
+
+    for dirpath, dirnames, filenames in os.walk(base, followlinks=False, onerror=on_error):
         dirnames[:] = sorted(d for d in dirnames if d not in _PRUNED_DIRS)
         rel_dir = Path(dirpath).relative_to(base)
-        for name in dirnames:
-            rel = (rel_dir / name).as_posix()
-            if (Path(dirpath) / name).is_symlink() and rel.startswith(_AGENT_DIR_PREFIXES):
-                found.append((rel, True))
-        found.extend(((rel_dir / name).as_posix(), False) for name in filenames)
+        found.extend(_symlinked_agent_dirs(Path(dirpath), rel_dir, dirnames))
+        found.extend(((rel_dir / name).as_posix(), "") for name in filenames)
     return sorted(found)
+
+
+def _symlinked_agent_dirs(dirpath: Path, rel_dir: Path, dirnames: list[str]) -> list[tuple[str, str]]:
+    links = [name for name in dirnames if (dirpath / name).is_symlink()]
+    rels = [(rel_dir / name).as_posix() for name in links]
+    return [(rel, "symlinked directory; not followed") for rel in rels if rel.startswith(_AGENT_DIR_PREFIXES)]
 
 
 def _load(base: Path, rel: str, kind: AgentFileKind) -> AgentFile:
@@ -122,6 +136,9 @@ def parse_yaml_tree(text: str) -> ScanNode | None:
         root = yaml.compose(text, Loader=yaml.SafeLoader)
     except yaml.YAMLError as exc:
         msg = f"invalid YAML: {str(exc).splitlines()[0]}"
+        raise AiLintParseError(msg) from exc
+    except RecursionError as exc:
+        msg = "YAML too deeply nested to parse"
         raise AiLintParseError(msg) from exc
     if root is None:
         return None

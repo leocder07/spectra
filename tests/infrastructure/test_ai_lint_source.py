@@ -126,3 +126,22 @@ def test_node_modules_and_git_are_pruned(tmp_path: Path) -> None:
     _write(tmp_path, "node_modules/pkg/AGENTS.md", "x\n")
     _write(tmp_path, ".git/AGENTS.md", "x\n")
     assert _by_path(tmp_path) == {}
+
+
+def test_deeply_nested_yaml_fails_closed_instead_of_crashing() -> None:
+    with pytest.raises(AiLintParseError):
+        parse_yaml_tree("a: " + "[" * 20000 + "]" * 20000 + "\n")
+
+
+def test_unlistable_directory_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wf_dir = tmp_path / ".github" / "workflows"
+    _write(tmp_path, ".github/workflows/ci.yml", WF)
+    real_scandir = os.scandir
+
+    def deny(path):
+        if Path(str(path)) == wf_dir:
+            raise PermissionError(13, "Permission denied", str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", deny)
+    assert _by_path(tmp_path) == {".github/workflows": "directory could not be listed"}

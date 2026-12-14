@@ -11,6 +11,7 @@ leading ``::`` (a GitHub Actions workflow command).
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass
 
@@ -29,7 +30,9 @@ _HIDDEN_RANGES: tuple[tuple[int, int, str], ...] = (
     (0xE0000, 0xE007F, "unicode tag"),
     (0xE0100, 0xE01EF, "variation selector supplement"),
 )
-_BLACK_FLAG = 0x1F3F4  # subdivision flag emoji legitimately use tag characters
+# A subdivision flag (e.g. Scotland) is U+1F3F4, 2-6 tag letters or digits,
+# then CANCEL TAG U+E007F. Only that exact shape is exempt from detection.
+_FLAG_SEQUENCE = re.compile("\U0001f3f4[\U000e0030-\U000e0039\U000e0061-\U000e007a]{2,6}\U000e007f")
 
 
 @dataclass(frozen=True)
@@ -74,13 +77,12 @@ def find_hidden_chars(text: str) -> HiddenCharHit | None:
     A BOM at offset 0 and tag characters inside a subdivision-flag emoji
     sequence are ignored. Returns ``None`` when the text is clean.
     """
+    exempt = {i for m in _FLAG_SEQUENCE.finditer(text) for i in range(m.start(), m.end())}
     first: tuple[int, int, str] | None = None
     count = 0
-    in_flag = False
     for index, ch in enumerate(text):
         codepoint = ord(ch)
-        in_flag = codepoint == _BLACK_FLAG or (in_flag and 0xE0000 <= codepoint <= 0xE007F)
-        label = _classify_hidden(codepoint, index, in_flag)
+        label = "" if index in exempt else _classify_hidden(codepoint, index)
         if label:
             count += 1
             first = first or (index, codepoint, label)
@@ -90,11 +92,9 @@ def find_hidden_chars(text: str) -> HiddenCharHit | None:
     return HiddenCharHit(line=line, codepoint=first[1], label=first[2], count=count)
 
 
-def _classify_hidden(codepoint: int, index: int, in_flag: bool) -> str:
+def _classify_hidden(codepoint: int, index: int) -> str:
     if codepoint == 0xFEFF:
         return "" if index == 0 else "zero-width no-break space"
-    if in_flag and codepoint != _BLACK_FLAG:
-        return ""
     return _hidden_label(codepoint)
 
 

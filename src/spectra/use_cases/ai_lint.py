@@ -54,6 +54,9 @@ _UNTRUSTED_TEXT = frozenset(
 # Triggers whose event payload has no attacker-written issue/PR/comment text.
 _NO_EVENT_TEXT = frozenset({"schedule", "workflow_dispatch"})
 _EXPRESSION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
+# github['event']['issue']['body'] is the same value as github.event.issue.body.
+_BRACKET_ACCESS = re.compile(r"\[\s*['\"]([\w-]+)['\"]\s*\]")
+_MAX_REUSABLE_DEPTH = 3
 _UNTRUSTED_CONTEXT = re.compile(
     r"github\.head_ref"
     r"|toJSON\(\s*github\.event\s*\)"
@@ -101,7 +104,8 @@ def scan_agent_files(bundle: AgentFileBundle) -> AgentScanReport:
         for item in _scan_file(agent_file, index):
             found.setdefault((item.rule_id, item.file_path, item.line, item.evidence), item)
     ordered = sorted(found.values(), key=lambda f: (_SEVERITY_ORDER[f.severity], f.file_path, f.line, f.rule_id))
-    return AgentScanReport(findings=tuple(ordered), files_scanned=len(bundle.files), unanalysed=bundle.unanalysed)
+    unanalysed = tuple(sanitize_untrusted(label, limit=300) for label in bundle.unanalysed)
+    return AgentScanReport(findings=tuple(ordered), files_scanned=len(bundle.files), unanalysed=unanalysed)
 
 
 def _scan_file(agent_file: AgentFile, index: Mapping[str, AgentFile]) -> list[AgentScanFinding]:
@@ -178,21 +182,29 @@ def _scan_job(ctx: _Context, job: ScanNode, line: int) -> list[AgentScanFinding]
     event_text = not ctx.triggers or not ctx.triggers <= _NO_EVENT_TEXT
     scope = _StepScope(ctx.path, ctx.actions, child(job, "env"), event_text)
     found.extend(_scan_steps(scope, steps))
-    if not ai_steps and not _local_reusable_is_ai(ctx, text_of(job, "uses")):
+    if not ai_steps and not _local_reusable_is_ai(ctx, text_of(job, "uses"), frozenset()):
         return found
     found.extend(_trigger_findings(ctx, job, ai_steps))
     if event_text:
-        found.extend(_env_text_findings(ctx.path, (ctx.workflow_env,)))
+        # Covers the workflow env and the inputs a reusable AI workflow receives.
+        found.extend(_env_text_findings(ctx.path, (ctx.workflow_env, child(job, "with"))))
     return found
 
 
-def _local_reusable_is_ai(ctx: _Context, uses: str) -> bool:
-    target = ctx.workflows.get(local_target(uses).split("@")[0])
-    if target is None or target.tree is None:
+def _local_reusable_is_ai(ctx: _Context, uses: str, seen: frozenset[str]) -> bool:
+    """True when a local reusable workflow reaches an AI step, following nested calls."""
+    path = local_target(uses).split("@")[0]
+    target = ctx.workflows.get(path)
+    if target is None or target.tree is None or path in seen or len(seen) >= _MAX_REUSABLE_DEPTH:
         return False
     jobs = child(target.tree, "jobs")
-    job_nodes = [j.value for j in jobs.entries] if jobs is not None else []
-    return any(is_ai_step(s, ctx.actions) for job in job_nodes for s in steps_of(job))
+    job_nodes = [j.value for j in jobs.entries] if jobs is not None and jobs.kind == "map" else []
+    nested = seen | {path}
+    return any(
+        any(is_ai_step(s, ctx.actions) for s in steps_of(job))
+        or _local_reusable_is_ai(ctx, text_of(job, "uses"), nested)
+        for job in job_nodes
+    )
 
 
 def _scan_steps(scope: _StepScope, steps: tuple[ScanNode, ...]) -> list[AgentScanFinding]:
@@ -233,17 +245,19 @@ def _head_checkout_line(steps: tuple[ScanNode, ...]) -> int:
 
 
 def _is_actor_gated(job: ScanNode, ai_steps: list[ScanNode]) -> bool:
-    conditions = [text_of(job, "if"), *(text_of(s, "if") for s in ai_steps)]
-    return any(_ACTOR_GATE.search(c) for c in conditions)
+    """A job-level check covers every step; otherwise every AI step needs its own."""
+    if _ACTOR_GATE.search(text_of(job, "if")):
+        return True
+    return bool(ai_steps) and all(_ACTOR_GATE.search(text_of(s, "if")) for s in ai_steps)
+
+
+def _expressions(text: str) -> list[str]:
+    """Return ``${{ }}`` bodies with bracket property access rewritten as dots."""
+    return [_BRACKET_ACCESS.sub(r".\1", expr) for expr in _EXPRESSION.findall(text)]
 
 
 def _untrusted_hits(nodes: Iterable[ScanNode]) -> list[ScanNode]:
-    hits: list[ScanNode] = []
-    for node in nodes:
-        expressions = _EXPRESSION.findall(node.scalar)
-        if any(_UNTRUSTED_CONTEXT.search(expr) for expr in expressions):
-            hits.append(node)
-    return hits
+    return [n for n in nodes if any(_UNTRUSTED_CONTEXT.search(e) for e in _expressions(n.scalar))]
 
 
 def _event_text_in_step(path: str, step: ScanNode) -> list[AgentScanFinding]:
@@ -277,7 +291,7 @@ def _ai_output_to_shell(path: str, steps: tuple[ScanNode, ...], ai_steps: list[S
     found: list[AgentScanFinding] = []
     for step in steps:
         run = child(step, "run")
-        if run is not None and any(pattern.search(e) for e in _EXPRESSION.findall(run.scalar)):
+        if run is not None and any(pattern.search(e) for e in _expressions(run.scalar)):
             found.append(_finding(rules.AI_OUTPUT_TO_SHELL, (path, run.line), run.scalar))
     return found
 

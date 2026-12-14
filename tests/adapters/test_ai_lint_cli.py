@@ -93,3 +93,15 @@ def test_rich_markup_in_paths_is_escaped(tmp_path: Path) -> None:
     md.write_text("hidden‮chars\n", encoding="utf-8")
     result = runner.invoke(app, ["ai-lint", str(tmp_path)])
     assert "[bold red]x[/].md" in result.output
+
+
+def test_sarif_uri_is_percent_encoded(tmp_path: Path) -> None:
+    md = tmp_path / "docs" / "#draft" / "AGENTS.md"
+    md.parent.mkdir(parents=True)
+    md.write_text("x\u202ey\n", encoding="utf-8")
+    result = runner.invoke(app, ["ai-lint", str(tmp_path), "--format", "json"])
+    assert result.exit_code == 0
+    out = tmp_path / "o.sarif"
+    runner.invoke(app, ["ai-lint", str(tmp_path), "--format", "sarif", "-o", str(out)])
+    uri = json.loads(out.read_text(encoding="utf-8"))["runs"][0]["results"][0]["locations"][0]
+    assert uri["physicalLocation"]["artifactLocation"]["uri"] == "docs/%23draft/AGENTS.md"

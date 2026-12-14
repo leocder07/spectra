@@ -7,6 +7,7 @@ also escapes Rich markup so a crafted path cannot inject console markup.
 from __future__ import annotations
 
 import json
+from urllib.parse import quote
 
 from rich.console import Console
 from rich.markup import escape
@@ -83,7 +84,7 @@ def _sarif_rule(rule: Rule) -> dict[str, object]:
 def _sarif_result(finding: AgentScanFinding) -> dict[str, object]:
     location = {
         "physicalLocation": {
-            "artifactLocation": {"uri": finding.file_path},
+            "artifactLocation": {"uri": quote(finding.file_path, safe="/")},
             "region": {"startLine": finding.line},
         }
     }
