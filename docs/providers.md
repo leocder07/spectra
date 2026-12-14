@@ -15,6 +15,9 @@ default. OpenAI is the second provider.
 | Prompt caching | explicit `cache_control` on the stable prefix | automatic; Spectra sends a `prompt_cache_key` derived from the stable prefix |
 | Stored by the provider | per Anthropic's API policy | `store: false` on every request |
 
+OpenAI is listed as a sub-processor (used only when selected) in
+[`docs/legal/SUBPROCESSORS.md`](legal/SUBPROCESSORS.md), with its retention terms.
+
 ## Quick start with OpenAI
 
 ```bash

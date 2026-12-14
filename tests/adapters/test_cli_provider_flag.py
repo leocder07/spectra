@@ -53,7 +53,7 @@ def factory() -> AsyncMock:
 
 
 class TestProviderFlag:
-    def test_default_run_does_not_add_provider_key(self, factory: AsyncMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    def test_default_run_does_not_add_provider_key(self, factory: AsyncMock, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("SPECTRA_PROVIDER", raising=False)
         result = runner.invoke(app, ["analyze", _REPO])
         assert result.exit_code == 0
@@ -64,7 +64,7 @@ class TestProviderFlag:
         assert result.exit_code == 0, result.output
         assert factory.call_args.kwargs["agent_overrides"]["provider"] == "openai"
 
-    def test_env_var_selects_provider(self, factory: AsyncMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    def test_env_var_selects_provider(self, factory: AsyncMock, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SPECTRA_PROVIDER", "openai")
         result = runner.invoke(app, ["analyze", _REPO])
         assert result.exit_code == 0, result.output
@@ -88,7 +88,9 @@ class TestProviderFlag:
         assert "not served by provider 'openai'" in _plain(result.output)
         factory.assert_not_called()
 
-    def test_openai_model_on_default_provider_rejected(self, factory: AsyncMock, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    def test_openai_model_on_default_provider_rejected(
+        self, factory: AsyncMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         monkeypatch.delenv("SPECTRA_PROVIDER", raising=False)
         result = runner.invoke(app, ["analyze", _REPO, "--model", "gpt-6.3-astra"])
         assert result.exit_code == 1

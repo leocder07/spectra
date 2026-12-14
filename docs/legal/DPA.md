@@ -34,8 +34,11 @@ For the purposes of this DPA:
 
 - **"Sub-Processor"** means a third party engaged by Spectra to Process
   Customer Data on Spectra's behalf. As of the version of this DPA listed
-  above, the sole Sub-Processor is **Anthropic, PBC** ("Anthropic"). The
-  current list is maintained in [`SUBPROCESSORS.md`](./SUBPROCESSORS.md).
+  above, the Sub-Processors are **Anthropic, PBC** ("Anthropic"), the
+  default LLM provider, and **OpenAI, L.L.C.** ("OpenAI"), used only when
+  the Customer selects `--provider openai`. Each scan uses exactly one of
+  them. The current list is maintained in
+  [`SUBPROCESSORS.md`](./SUBPROCESSORS.md).
 
 - **"Process" / "Processing"** has the meaning given in GDPR Article 4(2):
   any operation performed on Customer Data, including transmission to a
@@ -63,10 +66,12 @@ Spectra Processes Customer Data only to deliver the Service. Specifically:
 
 - **Repository contents at the analysed `HEAD`.** The six specialist
   agents transmit file contents — restricted to the working tree at the
-  commit the Customer scans — to Anthropic over TLS for LLM inference.
+  commit the Customer scans — to the selected LLM provider (Anthropic by
+  default, or OpenAI when the Customer selects `--provider openai`) over
+  TLS for LLM inference.
   The MetaPrompter agent receives only the file tree (paths and sizes),
   capped at 5,000 tokens, and never receives file bodies.
-- **Findings and reports.** Spectra renders the Anthropic responses into
+- **Findings and reports.** Spectra renders the LLM responses into
   HTML, JSON, and SARIF reports written to the Customer's filesystem.
 - **Local cache.** Spectra writes a per-user SQLite cache under
   `${XDG_CACHE_HOME:-~/.cache}/spectra/$UID/cache.db` (mode `0600`,
@@ -93,9 +98,10 @@ data plane. Specifically, Spectra does not:
 - **Aggregate Customer Data across customers or runs of other customers.**
   There is no multi-tenant data store. Each Customer's cache lives on the
   Customer's own filesystem.
-- **Transmit Customer Data to any third party other than Anthropic.** No
+- **Transmit Customer Data to any third party other than the selected
+  LLM provider** (Anthropic, or OpenAI when the Customer selects it). No
   analytics, no error reporters, no telemetry providers. The only
-  outbound network call is to Anthropic; the only inbound clone source is
+  outbound network call is to that provider; the only inbound clone source is
   the Customer-specified Git URL (or a local path).
 - **Read environment variables, files outside the workspace, or any host
   state beyond what is required to clone and analyze the named repository.**
@@ -122,7 +128,9 @@ For Data Subject requests under GDPR Articles 15 — 22:
   are removed by deleting the output path.
 - **Erasure of data already transmitted to Anthropic** is governed by
   Anthropic's own data retention policy (default 30 days, 0 days under
-  ZDR — see §4) and Anthropic's data-subject request process.
+  ZDR — see §4) and Anthropic's data-subject request process; for scans
+  run with `--provider openai`, by OpenAI's API data controls and
+  data-subject request process.
 - **Vulnerability and security reports about the Service itself** are
   routed via GitHub Private Vulnerability Reporting per
   [`SECURITY.md`](../../SECURITY.md). PVR is the only supported channel.
@@ -155,6 +163,15 @@ by a different policy:
   Spectra will surface ZDR enforcement via the `--zdr` flag (Q2 capability
   #15, in flight); use of `--zdr` will fail closed if the Customer's
   Anthropic API key is not associated with a ZDR-enabled organisation.
+- **OpenAI API retention** (only for scans run with `--provider openai`).
+  Content transmitted to OpenAI is retained per OpenAI's API data controls
+  in force at the time of the call. As of this revision, API data is not
+  used to train OpenAI models unless the API organisation opts in, and
+  abuse-monitoring logs are retained for up to thirty (30) days unless
+  longer retention is required by law; OpenAI's Zero Data Retention,
+  available subject to OpenAI's approval, excludes content from those
+  logs. Spectra sends `store: false` on every request so responses are
+  not kept as stored responses. The `--zdr` flag does not cover OpenAI.
 
 Spectra does not host, mirror, or replicate Customer Data on infrastructure
 under Spectra's control. There is no Spectra-side retention to expire.
@@ -165,9 +182,10 @@ under Spectra's control. There is no Spectra-side retention to expire.
 
 Spectra engages the Sub-Processors listed in
 [`SUBPROCESSORS.md`](./SUBPROCESSORS.md), which is hereby incorporated by
-reference. As of this DPA's effective date, the only Sub-Processor is
-Anthropic, PBC, which performs LLM inference for the six specialist
-agents, the MetaPrompter agent, and the CritiqueAgent.
+reference. As of this revision, the Sub-Processors are Anthropic, PBC
+(the default) and OpenAI, L.L.C. (only when the Customer selects
+`--provider openai`). The selected one performs LLM inference for the six
+specialist agents, the MetaPrompter agent, and the CritiqueAgent.
 
 Spectra will give the Customer at least thirty (30) days' prior written
 notice (via update to `SUBPROCESSORS.md` and a release note in
@@ -183,7 +201,11 @@ the Service for cause without penalty.
 
 The Service is a CLI; it executes on infrastructure controlled by the
 Customer, in the geographic location the Customer chooses to run it. The
-only outbound transfer is to Anthropic's API for LLM inference.
+only outbound transfer is to the selected LLM provider's API for
+inference: Anthropic by default, or OpenAI (which also operates from the
+United States) when the Customer selects `--provider openai`. The
+transfer-mechanism paragraph below applies to whichever provider the
+Customer selects.
 
 Anthropic operates from the United States and offers regional routing
 options (including EU regions via Amazon Bedrock and Google Vertex AI) to

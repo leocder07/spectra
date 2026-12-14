@@ -505,15 +505,15 @@ def _count_findings_at_or_above(report: object, threshold: str) -> int:
 
 
 def _gather_and_validate_overrides(
-    model_effort: tuple[str | None, str | None],
+    global_flags: tuple[str | None, str | None, str],
     per_role_models: dict[str, str | None],
     per_role_efforts: dict[str, str | None],
     json_overrides: tuple[str | None, str | None],
-    provider: str = "anthropic",
 ) -> dict[str, object]:
     """Validate every CLI input then build the resolver-ready overrides dict.
 
-    ``provider`` rides in the overrides dict (key ``provider``) only when it
+    ``global_flags`` is ``(--model, --effort, --provider)``. The provider
+    rides in the overrides dict (key ``provider``) only when it
     is not the ``anthropic`` default, so default runs build the same dict
     as before ``--provider`` existed.
 
@@ -521,7 +521,7 @@ def _gather_and_validate_overrides(
     (e.g. ``--documentation-model claude-haiku-4-5 --documentation-effort max``)
     before booting the analyzer chain, so users see a friendly CLI error.
     """
-    global_model, global_effort = model_effort
+    global_model, global_effort, provider = global_flags
     json_model_str, json_effort_str = json_overrides
     _validate_provider(provider)
     _validate_model(global_model)
@@ -840,7 +840,7 @@ def analyze(
 
     _validate_analyze_inputs(repo_url, fmt, fail_on, classification)
     overrides = _gather_and_validate_overrides(
-        model_effort=(model, effort),
+        global_flags=(model, effort, provider),
         per_role_models={
             "meta": meta_model,
             "critique": critique_model,
@@ -862,7 +862,6 @@ def analyze(
             "performance": performance_effort,
         },
         json_overrides=(model_overrides, effort_overrides),
-        provider=provider,
     )
 
     # Capability #56 — suffix the output path so confidential and public
