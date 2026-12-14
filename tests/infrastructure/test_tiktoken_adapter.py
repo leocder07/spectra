@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
+from tests.conftest import requires_tiktoken_data
+
+# These tests assert real cl100k_base token counts, so they need the encoding.
+pytestmark = requires_tiktoken_data
 
 
 class TestCountTokens:
