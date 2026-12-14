@@ -72,9 +72,9 @@ outputs:
 runs:
   using: composite
   steps:
-    # Pinned to v5.3.0
+    # Pinned to v6.3.0 (Node 24)
     - name: Set up Python
-      uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
       with:
         python-version: ${{ inputs.python-version }}
         cache: pip
@@ -153,10 +153,10 @@ runs:
         printf '\n[Workflow run](%s) · Re-runs on this PR update this comment.\n' "${RUN_URL}" >> "${BODY_FILE}"
         echo "body_file=${BODY_FILE}" >> "$GITHUB_OUTPUT"
 
-    # Pinned to v7.0.1
+    # Pinned to v8.0.0 (Node 24)
     - name: Post or update PR comment
       if: ${{ inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' }}
-      uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
       env:
         BODY_FILE: ${{ steps.comment_body.outputs.body_file }}
       with:
@@ -190,10 +190,10 @@ runs:
 
     # Upload SARIF to the code-scanning / Security tab. Runs only when the
     # caller asked for SARIF output; needs `security-events: write`. Pinned
-    # to codeql-action v3.36.2.
+    # to codeql-action v4.39.6 (v3 is being deprecated).
     - name: Upload SARIF to the Security tab
       if: ${{ inputs.format == 'sarif' && hashFiles(steps.run.outputs.report_path) != '' }}
-      uses: github/codeql-action/upload-sarif@dd903d2e4f5405488e5ef1422510ee31c8b32357
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
       with:
         sarif_file: ${{ steps.run.outputs.report_path }}
         category: spectra
