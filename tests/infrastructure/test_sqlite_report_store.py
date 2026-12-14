@@ -7,6 +7,7 @@ applied; runs in-process with zero infra.
 
 from __future__ import annotations
 
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -98,7 +99,7 @@ class TestSqliteReportStoreApplyMigrations:
         # Reopen with stdlib sqlite3 to inspect the schema.
         import sqlite3
 
-        with sqlite3.connect(str(db_path)) as conn:
+        with closing(sqlite3.connect(str(db_path))) as conn, conn:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         assert "reports" in tables
         assert "schema_migrations" in tables

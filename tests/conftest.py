@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from unittest.mock import AsyncMock
 
 import pytest
+import tiktoken
 
 from spectra.entities.enums import AgentRole, Dimension
 from spectra.entities.models import (
@@ -15,6 +17,62 @@ from spectra.entities.models import (
     ScoreCard,
     score_to_grade,
 )
+from spectra.infrastructure import tiktoken_adapter
+
+
+def _tiktoken_data_available() -> bool:
+    """True when the real ``cl100k_base`` BPE file can be loaded.
+
+    tiktoken downloads encodings from openaipublic.blob.core.windows.net on
+    first use and caches them on disk. Offline or behind a restrictive proxy
+    that download fails, so the suite falls back to a byte-level encoder.
+    """
+    try:
+        tiktoken.get_encoding("cl100k_base")
+    except Exception:  # any load failure means "offline"
+        return False
+    return True
+
+
+TIKTOKEN_DATA_AVAILABLE = _tiktoken_data_available()
+
+requires_tiktoken_data = pytest.mark.skipif(
+    not TIKTOKEN_DATA_AVAILABLE,
+    reason="needs the real cl100k_base encoding (network on first use)",
+)
+
+
+def _byte_level_encoding(name: str) -> tiktoken.Encoding:
+    """A real tiktoken Encoding with one token per byte and no merges."""
+    return tiktoken.Encoding(
+        name=f"offline-{name}",
+        pat_str=r"\S+|\s+",
+        mergeable_ranks={bytes([i]): i for i in range(256)},
+        special_tokens={},
+    )
+
+
+@pytest.fixture(autouse=True)
+def _offline_tiktoken(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Keep the suite hermetic when the tiktoken encoding can't be fetched.
+
+    With network access (CI) this does nothing. Offline, ``tiktoken.get_encoding``
+    returns a cached byte-level encoder per name, so code paths that only need
+    *a* token counter still run. Tests that assert exact cl100k token counts
+    use ``requires_tiktoken_data``.
+    """
+    if TIKTOKEN_DATA_AVAILABLE:
+        yield
+        return
+    cache: dict[str, tiktoken.Encoding] = {}
+
+    def fake_get_encoding(name: str) -> tiktoken.Encoding:
+        return cache.setdefault(name, _byte_level_encoding(name))
+
+    monkeypatch.setattr(tiktoken, "get_encoding", fake_get_encoding)
+    tiktoken_adapter.get_encoder.cache_clear()
+    yield
+    tiktoken_adapter.get_encoder.cache_clear()
 
 
 @pytest.fixture

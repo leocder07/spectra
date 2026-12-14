@@ -126,8 +126,12 @@ class TestSqliteRepoRegistryFailure:
     """SPEC-010: cache I/O failure raises ``AgentError`` so the CLI degrades cleanly."""
 
     def test_open_on_unwritable_directory_raises(self, tmp_path: Path) -> None:
-        # /proc on Linux is read-only; on macOS use a non-existent volume root.
-        bad = Path("/this/path/should/never/be/writable/spectra-test/portfolio.db")
+        # A regular file used as a parent directory can't be created into,
+        # even by root (a fixed absolute path was creatable under root and
+        # left stray directories at the filesystem root).
+        blocker = tmp_path / "not-a-dir"
+        blocker.write_text("")
+        bad = blocker / "spectra-test" / "portfolio.db"
         with pytest.raises((AgentError, OSError)):
             SqliteRepoRegistry(db_path=bad)
 
