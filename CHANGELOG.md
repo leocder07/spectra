@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — OpenAI provider
+
+- **`--provider openai`** (env `SPECTRA_PROVIDER`) runs all 8 agents on OpenAI's Responses API with `gpt-6.3-astra`, using `OPENAI_API_KEY`. Anthropic stays the default; default runs behave exactly as before. See [`docs/providers.md`](docs/providers.md).
+- New `OpenAIAdapter` (Layer 4) implements the existing `LLMGateway` port behind the same `LoggingDecorator → RetryDecorator` chain (ADR-026 sibling-adapter pattern). Effort maps to `reasoning.effort`; the cacheable prompt prefix maps to `prompt_cache_key`; requests send `store: false`.
+- Per-provider agent defaults (`DEFAULT_AGENT_CONFIGS_BY_PROVIDER`) with the same per-role effort. A model from the other provider is rejected before the run starts.
+- The provider is part of the cache key, so cached reports never cross providers. Anthropic cache keys are unchanged.
+- `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
+
 ## [0.9.2] - 2026-12-14
 
 First release after six months. It gets CI green on current dependencies,

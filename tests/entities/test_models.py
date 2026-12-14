@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from spectra.entities.models import (
     _DEFAULT_AGENT_CONFIGS,
+    DEFAULT_AGENT_CONFIGS_BY_PROVIDER,
     DEFAULT_DIMENSION_SCORE,
     EXCELLENT_SCORE,
     MIN_CONFIDENCE,
@@ -30,6 +31,7 @@ from spectra.entities.models import (
     ScoreCard,
     TokenBudget,
     estimate_cost,
+    provider_for_model,
     score_to_grade,
 )
 
@@ -1477,3 +1479,25 @@ class TestAgentRunConfig:
     def test_agent_run_config_task_budget_optional(self):
         cfg = AgentRunConfig(model="claude-opus-4-7", effort="high")
         assert cfg.task_budget_tokens is None
+
+
+class TestOpenAIModels:
+    """OpenAI provider model ids in ``AgentRunConfig`` + ``provider_for_model``."""
+
+    @pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+    def test_gpt_6_3_astra_accepts_every_effort(self, effort):
+        assert AgentRunConfig(model="gpt-6.3-astra", effort=effort).effort == effort
+
+    def test_provider_for_model(self):
+        assert provider_for_model("claude-opus-4-7") == "anthropic"
+        assert provider_for_model("claude-haiku-4-5") == "anthropic"
+        assert provider_for_model("gpt-6.3-astra") == "openai"
+
+    def test_provider_for_unknown_model_raises(self):
+        with pytest.raises(ValueError, match="unknown model"):
+            provider_for_model("gpt-4")
+
+    def test_every_default_map_matches_its_provider(self):
+        for provider, configs in DEFAULT_AGENT_CONFIGS_BY_PROVIDER.items():
+            assert set(configs) == set(_DEFAULT_AGENT_CONFIGS)
+            assert {provider_for_model(cfg.model) for cfg in configs.values()} == {provider}
