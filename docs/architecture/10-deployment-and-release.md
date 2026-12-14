@@ -25,7 +25,7 @@ Maintainers cutting a release. Customers verifying release integrity. Integrator
 
 Source: [`diagrams/10-publish-pipeline.puml`](./diagrams/10-publish-pipeline.puml)
 
-[`.github/workflows/publish.yml`](../../.github/workflows/publish.yml). Triggered on `push: tags: ["v*"]`. Four jobs:
+[`.github/workflows/publish.yml`](../../.github/workflows/publish.yml). Triggered on `push: tags: ["v[0-9]+.[0-9]+.[0-9]+"]` (full semver tags only, so moving the floating `v1` Action tag does not publish). Four jobs:
 
 ### 1. `build`
 

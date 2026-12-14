@@ -1,11 +1,7 @@
-# Spectra CI — Test, Lint, and Self-Analysis
+# Spectra CI — lint and test on every push to main and every PR.
 #
-# This workflow serves two purposes:
-#   1. Standard CI: lint + test on every push and PR
-#   2. Integration demo: Spectra analyzes itself on PRs
-#
-# Other repos can copy the "spectra-analysis" job or use the
-# reusable workflow at .github/workflows/spectra-analyze.yml
+# Spectra's own GitHub Action (action.yml) is exercised separately; see the
+# README for the "uses: leocder07/spectra@v1" snippet.
 
 name: CI
 
@@ -27,9 +23,9 @@ jobs:
     name: Test & Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
