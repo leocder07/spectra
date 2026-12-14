@@ -5,11 +5,11 @@ Run Spectra on every pull request. 8 AI agents analyze your codebase across
 maintainability, performance — and post a single, idempotent PR comment
 with the grade and top findings.
 
-> **Note on this repo's own CI:** Spectra does not dogfood itself on its own
-> pull requests. Exposing `ANTHROPIC_API_KEY` to a `pull_request` workflow
-> means anyone who opens a PR could trigger LLM calls and exhaust the
-> maintainer's token quota. The recipes below are for **your** repo, where
-> you control who can open PRs (or use `pull_request_target` patterns).
+> **Spectra runs this Action on its own pull requests.** See
+> [dogfooding.md](dogfooding.md) for the workflow, the secret it needs, and
+> how fork PRs are handled. In short: on the `pull_request` event GitHub
+> does not pass repository secrets to workflows from forks, so outside
+> contributors cannot spend your key; their PRs simply skip the job.
 
 ## Quickstart
 
@@ -154,11 +154,22 @@ input (open an issue if you need it).
 - **Comment not posted** — check that the workflow grants
   `pull-requests: write` and that the secret name is exactly
   `ANTHROPIC_API_KEY`.
+- **`SPEC-011: N secrets found`** — the pre-flight secret scan found
+  credential-shaped strings and stopped before any API call. If they are
+  test fixtures or placeholders, list those files in a root
+  `.spectraignore` (same syntax as `.gitignore`). This repo's own
+  [`.spectraignore`](../.spectraignore) is an example. If they are real,
+  rotate them first.
+- **Grade shows `N/A`** — the report file was not written. Check the
+  "Run Spectra" step log for the `✗` line. Older versions of this Action
+  read `spectra-report.json`, while the CLI (since the report
+  classification change) writes `spectra-report-confidential.json`, so
+  the grade, comment and SARIF upload were silently skipped. Use a ref
+  of the Action that includes the fix.
 - **Timeout** — the default runner timeout is 15 minutes. Public repos
   with very large codebases may need `quick-mode: "true"`.
 
 ## Source
 
-- Workflow: [`.github/workflows/spectra.yml`](../.github/workflows/spectra.yml)
 - Action manifest: [`action.yml`](../action.yml)
-- Example consumer: [`.github/workflows/example-usage.yml`](../.github/workflows/example-usage.yml)
+- This repo's own consumer: [`.github/workflows/spectra-dogfood.yml`](../.github/workflows/spectra-dogfood.yml)

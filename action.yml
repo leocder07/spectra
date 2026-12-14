@@ -98,7 +98,12 @@ runs:
         TARGET="${{ inputs.path }}"
 
         EXT="${{ inputs.format }}"
-        REPORT_PATH="spectra-report.${EXT}"
+        # `spectra analyze` suffixes --output with the report classification
+        # (capability #56): `--output spectra-report.json` is written to
+        # `spectra-report-confidential.json`. Read back the suffixed path, or
+        # the grade, PR comment and SARIF upload all miss the report.
+        OUTPUT_ARG="spectra-report.${EXT}"
+        REPORT_PATH="spectra-report-confidential.${EXT}"
 
         QUICK_FLAG=""
         if [ "${{ inputs.quick-mode }}" = "true" ]; then
@@ -108,11 +113,15 @@ runs:
         spectra analyze "${TARGET}" \
           ${QUICK_FLAG} \
           --format "${EXT}" \
-          --output "${REPORT_PATH}" \
+          --output "${OUTPUT_ARG}" \
           --fail-on "${{ inputs.fail-on }}" \
           --min-score "${{ inputs.min-score }}"
         EXIT_CODE=$?
         set -e
+
+        if [ ! -f "${REPORT_PATH}" ]; then
+          echo "::warning::Spectra did not write ${REPORT_PATH} (exit ${EXIT_CODE}); skipping grade, comment and SARIF"
+        fi
 
         echo "report_path=${REPORT_PATH}" >> "$GITHUB_OUTPUT"
         echo "exit_code=${EXIT_CODE}" >> "$GITHUB_OUTPUT"
@@ -139,7 +148,7 @@ runs:
     # PR comment surface (Red Team T3).
     - name: Render safe PR comment body
       id: comment_body
-      if: ${{ inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' }}
+      if: ${{ inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && hashFiles(steps.run.outputs.report_path) != '' }}
       shell: bash
       env:
         REPORT_PATH: ${{ steps.run.outputs.report_path }}
@@ -155,7 +164,7 @@ runs:
 
     # Pinned to v7.0.1
     - name: Post or update PR comment
-      if: ${{ inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' }}
+      if: ${{ inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && hashFiles(steps.run.outputs.report_path) != '' }}
       uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
       env:
         BODY_FILE: ${{ steps.comment_body.outputs.body_file }}

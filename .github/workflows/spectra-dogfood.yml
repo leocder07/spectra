@@ -1,0 +1,106 @@
+# Spectra on Spectra — run this repo's own GitHub Action on its own PRs.
+#
+# What it does: on every non-draft PR that touches code, runs the Action
+# defined in this checkout (`uses: ./`, so a PR that changes action.yml is
+# tested by its own change) against the PR's code, posts the grade as a PR
+# comment, and fails the check on any critical finding.
+#
+# Setup and cost notes: docs/dogfooding.md.
+#
+# Secret required: ANTHROPIC_API_KEY (repository secret). Without it the
+# job is skipped, not failed.
+#
+# Why `pull_request` and not `pull_request_target`: GitHub does not give
+# secrets to workflows triggered by PRs from forks, so outside contributors
+# cannot spend the key. Fork PRs skip this job. To grade one, a maintainer
+# reads the diff, pushes it to a branch in this repo, and starts
+# "Run workflow" (workflow_dispatch) on that branch.
+
+name: Spectra on Spectra
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "src/**"
+      - "templates/**"
+      - "action.yml"
+      - "pyproject.toml"
+      - ".spectraignore"
+      - ".github/workflows/spectra-dogfood.yml"
+  workflow_dispatch:
+    inputs:
+      quick-mode:
+        description: "Skip the CritiqueAgent (cheaper, faster)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spectra-dogfood-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spectra:
+    name: Spectra grade
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    # Skip drafts, fork PRs (no secrets) and dependency-bot PRs (cost).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.draft == false &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       !endsWith(github.actor, '[bot]'))
+    steps:
+      - name: Check for the API key
+        id: key
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          echo "present=${HAS_KEY}" >> "$GITHUB_OUTPUT"
+          if [ "${HAS_KEY}" != "true" ]; then
+            echo "::notice::ANTHROPIC_API_KEY is not set; skipping Spectra. See docs/dogfooding.md"
+          fi
+
+      # Pinned to v5.1.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        if: steps.key.outputs.present == 'true'
+
+      - name: Run Spectra (this repo's action.yml)
+        if: steps.key.outputs.present == 'true'
+        id: spectra
+        uses: ./
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          path: "."
+          format: json
+          quick-mode: ${{ github.event_name == 'pull_request' || inputs.quick-mode }}
+          comment-on-pr: "true"
+          fail-on: critical
+
+      - name: Keep the full report
+        if: always() && steps.key.outputs.present == 'true'
+        # Pinned to v6.0.0
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: spectra-report
+          path: spectra-report-confidential.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Summary
+        if: always() && steps.key.outputs.present == 'true'
+        run: |
+          {
+            echo "### Spectra on Spectra"
+            echo ""
+            echo "Grade: **${{ steps.spectra.outputs.grade }}** (score ${{ steps.spectra.outputs.score }})"
+            echo ""
+            echo "Full JSON report: the \`spectra-report\` artifact on this run."
+          } >> "$GITHUB_STEP_SUMMARY"

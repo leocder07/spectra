@@ -1,0 +1,21 @@
+# .spectraignore — files Spectra skips when it analyzes this repository.
+#
+# Same syntax as .gitignore. Spectra's pre-flight secret scan (SPEC-011)
+# aborts a run when it finds credential-shaped strings. These files hold
+# deliberately fake credentials: test fixtures for the secret scanner,
+# the report redactor and the webhook notifiers, plus the placeholder key
+# in .env.example. Without this list, `spectra analyze .` on this repo
+# stops at pre-flight with "SPEC-011: 48 secrets found in 9 files".
+#
+# Keep this list narrow. Add a file here only when its "secrets" are
+# fixtures, never to silence a real finding.
+
+.env.example
+tests/adapters/test_cli_notifier_flags.py
+tests/infrastructure/test_json_output.py
+tests/infrastructure/test_main.py
+tests/infrastructure/test_notifier_factory.py
+tests/infrastructure/test_regex_secret_scanner.py
+tests/infrastructure/test_report_adapter.py
+tests/infrastructure/test_slack_webhook_adapter.py
+tests/integration/test_preflight_integration.py
