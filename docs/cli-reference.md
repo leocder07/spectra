@@ -90,7 +90,14 @@ JSON overrides win over per-flag overrides when both are present.
 
 ## `spectra cache`
 
-Spectra writes a SQLite cache to `${XDG_CACHE_HOME:-~/.cache}/spectra/$UID/cache.db` (WAL mode, AES-256 via SQLCipher in v0.6.0). Five subcommands manage it:
+Spectra writes a SQLite cache to `${XDG_CACHE_HOME:-~/.cache}/spectra/$UID/cache.db` (WAL mode). Every row carries an HMAC for integrity. Five subcommands manage it:
+
+> **At-rest encryption is optional.** The default install uses plain SQLite
+> plus the per-row HMAC, and prints one WARN at startup. To encrypt cache
+> contents with SQLCipher (AES-256), install the extra:
+> `pip install "spectra-ai[encryption]"`. It pulls `pysqlcipher3`, which
+> builds against `libsqlcipher`: run `brew install sqlcipher` on macOS or
+> `apt-get install libsqlcipher-dev` on Debian/Ubuntu first.
 
 | Subcommand | What it does |
 |------------|--------------|

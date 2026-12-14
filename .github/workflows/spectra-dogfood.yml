@@ -51,12 +51,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    # Skip drafts, fork PRs (no secrets) and dependency-bot PRs (cost).
+    # Skip drafts, fork PRs (no secrets) and bot PRs (cost): check both who
+    # opened the PR and who triggered this run (e.g. a maintainer pushing to
+    # a Renovate branch).
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.pull_request.draft == false &&
        github.event.pull_request.head.repo.full_name == github.repository &&
-       !endsWith(github.actor, '[bot]'))
+       !endsWith(github.actor, '[bot]') &&
+       !endsWith(github.event.pull_request.user.login, '[bot]'))
     steps:
       - name: Check for the API key
         id: key
