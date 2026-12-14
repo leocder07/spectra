@@ -24,7 +24,7 @@ import logging
 import os
 import sqlite3 as _sqlite
 import threading
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -61,7 +61,7 @@ def apply_migrations(db_path: Path) -> tuple[str, ...]:
     """
     db_path.parent.mkdir(parents=True, exist_ok=True)
     applied: list[str] = []
-    with _connect(db_path) as conn:
+    with closing(_connect(db_path)) as conn, conn:
         conn.execute(_CREATE_SCHEMA_MIGRATIONS)
         seen = {r[0] for r in conn.execute("SELECT version FROM schema_migrations").fetchall()}
         for version, path in list_migrations():

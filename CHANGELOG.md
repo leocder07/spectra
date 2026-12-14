@@ -15,14 +15,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The provider is part of the cache key, so cached reports never cross providers. Anthropic cache keys are unchanged.
 - `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
 
-## [0.9.2] - Unreleased
+## [0.9.2] - 2026-12-14
 
-Maintenance release after six months without one. No new features and no
-behaviour change in `spectra analyze`. It gets CI green on current
-dependencies and keeps the GitHub Action working after GitHub removes
-Node 20 from its runners.
+First release after six months. It gets CI green on current dependencies,
+keeps the GitHub Action working after GitHub removed Node 20 from its
+runners, fixes the Action's report lookup, and adds `spectra ai-lint`.
+
+### Added
+- **`spectra ai-lint [PATH]`** (#98). Keyless, offline checks for GitHub
+  Actions workflows, local composite actions and agent instruction files
+  (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`) where untrusted issue, PR or
+  comment text can reach an AI agent that holds secrets. Nine rules with
+  fixed severities, SARIF output, and fail-closed handling of unreadable,
+  oversized or symlinked inputs. Findings are not part of the Security
+  grade yet. See `docs/ai-lint.md`.
+- **Dogfooding** (#97). `.github/workflows/spectra-dogfood.yml` runs the
+  repo's own Action on its PRs (quick mode, same-repo PRs that touch code).
+  It skips cleanly when `ANTHROPIC_API_KEY` is not set. `.spectraignore`
+  lists the nine deliberate secret fixtures so the repo can scan itself.
 
 ### Fixed
+- **GitHub Action read the wrong report file** (#97). `spectra analyze`
+  appends the classification to `--output`, so the Action looked for
+  `spectra-report.<ext>` while the CLI wrote
+  `spectra-report-confidential.<ext>`. For every `@v1` user the `grade`
+  and `score` outputs were `N/A` and `0`, the PR comment step failed and
+  SARIF upload was skipped. The Action now reads the right file and warns
+  when no report was written.
+- **SQLite connections left open** (#99). `with sqlite3.connect(...)`
+  commits but never closes. The memory adapter, history migrations, and
+  the run's history store and cost tracker now close their connections.
 - **Publish workflow no longer fires on the floating `v1` Action tag.**
   `publish.yml` matched `v*`, so moving `v1` in June 2026 re-ran a PyPI
   publish of 0.9.1 and failed. It now matches full semver tags only
@@ -50,6 +72,10 @@ Node 20 from its runners.
   unchanged.
 - pytest config sets `asyncio_default_fixture_loop_scope = "function"`
   explicitly, ahead of pytest-asyncio making it required.
+- **README rewritten** around the use case, with a quickstart and live CI
+  and PyPI badges. Reference sections moved to `docs/` (#97).
+- **Tests run offline and as root** (#99). Without network, a byte-level
+  tiktoken encoder stands in and only the two exact-count tests skip.
 
 ## [0.9.1] - 2026-05-22
 
