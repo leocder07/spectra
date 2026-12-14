@@ -163,7 +163,7 @@ name: Publish to PyPI
 on:
   push:
     tags:
-      - "v*"
+      - "v[0-9]+.[0-9]+.[0-9]+"  # full semver only; moving the floating v1 Action tag must not publish
 
 permissions:
   contents: read
