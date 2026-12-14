@@ -18,6 +18,14 @@ All public symbols are re-exported here via ``__all__`` for convenient access
 from outer layers (e.g. ``from spectra.entities import Finding, ScoreCard``).
 """
 
+from spectra.entities.ai_lint import (
+    AgentFile,
+    AgentFileBundle,
+    AgentScanFinding,
+    AgentScanReport,
+    ScanEntry,
+    ScanNode,
+)
 from spectra.entities.audit import (
     FORBIDDEN_PAYLOAD_KEYS,
     AuditEvent,
@@ -110,9 +118,13 @@ __all__ = [
     "PASSING_SCORE",
     "AgentContext",
     "AgentError",
+    "AgentFile",
+    "AgentFileBundle",
     "AgentOutput",
     "AgentRole",
     "AgentRunConfig",
+    "AgentScanFinding",
+    "AgentScanReport",
     "AnalysisReport",
     "AnalysisRequest",
     "Approver",
@@ -149,6 +161,8 @@ __all__ = [
     "Policy",
     "RepoCacheKey",
     "ReportSummary",
+    "ScanEntry",
+    "ScanNode",
     "ScanReceipt",
     "SchemaVersion",
     "ScoreCard",
