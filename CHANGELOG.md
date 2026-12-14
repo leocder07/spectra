@@ -15,6 +15,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The provider is part of the cache key, so cached reports never cross providers. Anthropic cache keys are unchanged.
 - `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
 
+## [0.9.2] - Unreleased
+
+Maintenance release after six months without one. No new features and no
+behaviour change in `spectra analyze`. It gets CI green on current
+dependencies and keeps the GitHub Action working after GitHub removes
+Node 20 from its runners.
+
+### Fixed
+- **Publish workflow no longer fires on the floating `v1` Action tag.**
+  `publish.yml` matched `v*`, so moving `v1` in June 2026 re-ran a PyPI
+  publish of 0.9.1 and failed. It now matches full semver tags only
+  (`v[0-9]+.[0-9]+.[0-9]+`).
+- **CI lint failure on current ruff.** Newer ruff releases promoted
+  `PLR0917` (too many positional arguments), which flagged 29 call sites.
+  It is ignored for the same reason as the already-ignored `PLR0913`, and
+  ruff is capped at `<0.18` so future rule promotions arrive through a
+  reviewed bump.
+- **CI test failure on current Typer.** Typer now renders the `analyze`
+  argument as `{repo_url}` in `--help`; the help-text test accepts both
+  spellings.
+
+### Changed
+- **GitHub Action (`action.yml`) moved to Node 24 actions:**
+  `actions/setup-python` v6.3.0, `actions/github-script` v8.0.0 and
+  `github/codeql-action/upload-sarif` v4.39.6, all still pinned by commit
+  SHA. Callers need no change.
+- **Workflows moved to Node 24 actions:** `actions/checkout` v5,
+  `actions/setup-python` v6, `actions/upload-artifact` and
+  `actions/download-artifact` v6, `actions/attest-build-provenance` v3.
+- **`requirements.lock` regenerated** against current releases (for
+  example `anthropic` 0.97.0 to 0.125.0, `pydantic` 2.13.3 to 2.14.4,
+  `typer` 0.25.0 to 0.29.3). Runtime bounds in `pyproject.toml` are
+  unchanged.
+- pytest config sets `asyncio_default_fixture_loop_scope = "function"`
+  explicitly, ahead of pytest-asyncio making it required.
+
 ## [0.9.1] - 2026-05-22
 
 ### Added — MemoryPort wiring (#50 part 2, ADR-025)

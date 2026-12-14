@@ -169,7 +169,10 @@ class TestCLIController:
     def test_analyze_help(self):
         result = runner.invoke(app, ["analyze", "--help"])
         assert result.exit_code == 0
-        assert "repo-url" in result.output.lower() or "REPO_URL" in result.output
+        # Typer <0.20 renders the argument as REPO_URL; newer releases render
+        # it as {repo_url}. Accept any of the spellings.
+        out = result.output.lower()
+        assert any(name in out for name in ("repo-url", "repo_url"))
 
     def test_analyze_help_contains_quick_option(self):
         result = runner.invoke(app, ["analyze", "--help"])
