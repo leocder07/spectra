@@ -16,7 +16,7 @@ from __future__ import annotations
 import bisect
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -850,20 +850,47 @@ def score_to_grade(score: float) -> Grade:
 
 # ── Per-Agent Run Configuration ───────────────────────────────
 
-ModelId = Literal[
+LLMProvider = Literal["anthropic", "openai"]
+"""LLM backends accepted by Spectra's --provider flag."""
+
+AnthropicModelId = Literal[
     "claude-opus-4-7",
     "claude-opus-4-6",
     "claude-sonnet-4-6",
     "claude-haiku-4-5",
 ]
-"""Anthropic model identifiers accepted by Spectra's --model flag."""
+"""Anthropic model identifiers (``--provider anthropic``, the default)."""
+
+OpenAIModelId = Literal["gpt-6.3-astra"]
+"""OpenAI model identifiers (``--provider openai``)."""
+
+ModelId = Literal[AnthropicModelId, OpenAIModelId]
+"""Every model identifier accepted by Spectra's --model flag."""
 
 EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
 """Reasoning effort levels accepted by Spectra's --effort flag."""
 
-# Effort levels reserved for Opus-tier models (Sonnet/Haiku reject these).
-_OPUS_TIER_MODELS: frozenset[str] = frozenset({"claude-opus-4-7", "claude-opus-4-6"})
-_OPUS_ONLY_EFFORTS: frozenset[str] = frozenset({"xhigh", "max"})
+_ANTHROPIC_MODELS: frozenset[str] = frozenset(get_args(AnthropicModelId))
+_OPENAI_MODELS: frozenset[str] = frozenset(get_args(OpenAIModelId))
+
+# Models that accept the top effort levels (``xhigh``, ``max``). Sonnet and
+# Haiku reject them; Opus 4.6+/4.7 and GPT-6.3 Astra accept them.
+_TOP_EFFORT_MODELS: frozenset[str] = frozenset({"claude-opus-4-7", "claude-opus-4-6", "gpt-6.3-astra"})
+_TOP_ONLY_EFFORTS: frozenset[str] = frozenset({"xhigh", "max"})
+
+
+def provider_for_model(model: str) -> LLMProvider:
+    """Return the provider that serves ``model``.
+
+    Raises:
+        ValueError: If ``model`` is not a known Spectra model id.
+    """
+    if model in _ANTHROPIC_MODELS:
+        return "anthropic"
+    if model in _OPENAI_MODELS:
+        return "openai"
+    msg = f"unknown model {model!r}"
+    raise ValueError(msg)
 
 
 class AgentRunConfig(BaseModel, frozen=True):
@@ -871,14 +898,14 @@ class AgentRunConfig(BaseModel, frozen=True):
 
     Frozen so the resolved configs can be shared across asyncio tasks
     without risk of mutation. The ``model``/``effort`` validation rejects
-    unknown models, unknown effort levels, and the Opus-tier-only effort
-    levels (``xhigh``, ``max``) when paired with a Sonnet or Haiku model.
+    unknown models, unknown effort levels, and the top effort levels
+    (``xhigh``, ``max``) when paired with a model that does not accept them.
 
     Attributes:
-        model: Anthropic model id (one of ``ModelId``).
+        model: Model id (one of ``ModelId``).
         effort: Reasoning effort level (one of ``EffortLevel``).
         task_budget_tokens: Adaptive-thinking budget in tokens; only
-            populated for the CritiqueAgent today.
+            populated for the CritiqueAgent on the Anthropic provider.
     """
 
     model_config = ConfigDict(frozen=True, protected_namespaces=())
@@ -888,13 +915,13 @@ class AgentRunConfig(BaseModel, frozen=True):
     task_budget_tokens: int | None = None
 
     @model_validator(mode="after")
-    def _validate_opus_tier_effort(self) -> AgentRunConfig:
-        """Reject ``xhigh``/``max`` effort on non-Opus models."""
-        if self.effort in _OPUS_ONLY_EFFORTS and self.model not in _OPUS_TIER_MODELS:
+    def _validate_top_tier_effort(self) -> AgentRunConfig:
+        """Reject ``xhigh``/``max`` effort on models that do not accept them."""
+        if self.effort in _TOP_ONLY_EFFORTS and self.model not in _TOP_EFFORT_MODELS:
             msg = (
-                f"effort={self.effort!r} is Opus-tier only — "
+                f"effort={self.effort!r} is top-tier only — "
                 f"model={self.model!r} does not support it. "
-                f"Use one of: {sorted(_OPUS_TIER_MODELS)}."
+                f"Use one of: {sorted(_TOP_EFFORT_MODELS)}."
             )
             raise ValueError(msg)
         return self
@@ -915,6 +942,21 @@ _DEFAULT_AGENT_CONFIGS: dict[AgentRole, AgentRunConfig] = {
     ),
 }
 """Hardcoded defaults — every agent's model + effort prior to PR #31."""
+
+_DEFAULT_OPENAI_AGENT_CONFIGS: dict[AgentRole, AgentRunConfig] = {
+    role: AgentRunConfig(model="gpt-6.3-astra", effort=cfg.effort) for role, cfg in _DEFAULT_AGENT_CONFIGS.items()
+}
+"""``--provider openai`` defaults: same effort per role, GPT-6.3 Astra model.
+
+The CritiqueAgent's ``task_budget_tokens`` is dropped: it is an Anthropic
+beta feature with no OpenAI equivalent.
+"""
+
+DEFAULT_AGENT_CONFIGS_BY_PROVIDER: dict[LLMProvider, dict[AgentRole, AgentRunConfig]] = {
+    "anthropic": _DEFAULT_AGENT_CONFIGS,
+    "openai": _DEFAULT_OPENAI_AGENT_CONFIGS,
+}
+"""Per-provider default agent configs; the resolver picks one map per run."""
 
 
 # ── Cost Estimation ───────────────────────────────────────────

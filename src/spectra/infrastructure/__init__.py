@@ -42,6 +42,7 @@ from spectra.infrastructure.notifiers import (
     TeamsWebhookAdapter,
     notifier_from_url,
 )
+from spectra.infrastructure.openai_adapter import OpenAIAdapter
 from spectra.infrastructure.redis_rate_adapter import RedisRateAdapter
 from spectra.infrastructure.report_adapter import ReportAdapter
 from spectra.infrastructure.retry_decorator import RetryDecorator, SpectraRetryError
@@ -59,6 +60,7 @@ __all__ = [
     "InMemoryRateAdapter",
     # decorator chain
     "LoggingDecorator",
+    "OpenAIAdapter",
     "RedisRateAdapter",
     "ReportAdapter",
     "ReportError",

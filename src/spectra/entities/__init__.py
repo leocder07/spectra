@@ -52,6 +52,7 @@ from spectra.entities.errors import (
     strip_code_fence,
 )
 from spectra.entities.models import (
+    DEFAULT_AGENT_CONFIGS_BY_PROVIDER,
     DEFAULT_DIMENSION_SCORE,
     EXCELLENT_SCORE,
     MIN_CONFIDENCE,
@@ -61,6 +62,7 @@ from spectra.entities.models import (
     AgentRunConfig,
     AnalysisReport,
     AnalysisRequest,
+    AnthropicModelId,
     Approver,
     BatchCacheKey,
     BatchHandle,
@@ -79,8 +81,10 @@ from spectra.entities.models import (
     EmptyPolicy,
     FileLocation,
     Finding,
+    LLMProvider,
     ModelId,
     NotifierMessage,
+    OpenAIModelId,
     Policy,
     RepoCacheKey,
     ReportSummary,
@@ -95,11 +99,13 @@ from spectra.entities.models import (
     compute_finding_signature,
     estimate_cache_savings,
     estimate_cost,
+    provider_for_model,
     score_to_grade,
 )
 from spectra.entities.receipt import ScanReceipt
 
 __all__ = [
+    "DEFAULT_AGENT_CONFIGS_BY_PROVIDER",
     "DEFAULT_DIMENSION_SCORE",
     "DISCLAIMER_TEXT",
     "DISCLAIMER_URL",
@@ -115,6 +121,7 @@ __all__ = [
     "AgentRunConfig",
     "AnalysisReport",
     "AnalysisRequest",
+    "AnthropicModelId",
     "Approver",
     "AuditEvent",
     "AuditEventType",
@@ -143,8 +150,10 @@ __all__ = [
     "Identity",
     "IdentityConfidence",
     "IdentitySource",
+    "LLMProvider",
     "ModelId",
     "NotifierMessage",
+    "OpenAIModelId",
     "PipelineState",
     "Policy",
     "RepoCacheKey",
@@ -168,6 +177,7 @@ __all__ = [
     "estimate_cache_savings",
     "estimate_cost",
     "new_event_id",
+    "provider_for_model",
     "score_to_grade",
     "strip_code_fence",
 ]
