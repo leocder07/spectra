@@ -506,13 +506,14 @@ def _count_findings_at_or_above(report: object, threshold: str) -> int:
 
 def _gather_and_validate_overrides(
     global_flags: tuple[str | None, str | None, str],
-    per_role_models: dict[str, str | None],
-    per_role_efforts: dict[str, str | None],
+    per_role: dict[str, dict[str, str | None]],
     json_overrides: tuple[str | None, str | None],
 ) -> dict[str, object]:
     """Validate every CLI input then build the resolver-ready overrides dict.
 
-    ``global_flags`` is ``(--model, --effort, --provider)``. The provider
+    ``global_flags`` is ``(--model, --effort, --provider)``; ``per_role`` maps
+    ``"models"`` / ``"efforts"`` to the per-role ``--<role>-model`` /
+    ``--<role>-effort`` values. The provider
     rides in the overrides dict (key ``provider``) only when it
     is not the ``anthropic`` default, so default runs build the same dict
     as before ``--provider`` existed.
@@ -526,6 +527,8 @@ def _gather_and_validate_overrides(
     _validate_provider(provider)
     _validate_model(global_model)
     _validate_effort(global_effort)
+    per_role_models = per_role["models"]
+    per_role_efforts = per_role["efforts"]
     _validate_per_role_values(per_role_models, _validate_model)
     _validate_per_role_values(per_role_efforts, _validate_effort)
     json_models = _parse_overrides_json(json_model_str, "model-overrides")
@@ -841,25 +844,27 @@ def analyze(
     _validate_analyze_inputs(repo_url, fmt, fail_on, classification)
     overrides = _gather_and_validate_overrides(
         global_flags=(model, effort, provider),
-        per_role_models={
-            "meta": meta_model,
-            "critique": critique_model,
-            "architecture": architecture_model,
-            "security": security_model,
-            "quality": quality_model,
-            "documentation": documentation_model,
-            "dependency": dependency_model,
-            "performance": performance_model,
-        },
-        per_role_efforts={
-            "meta": meta_effort,
-            "critique": critique_effort,
-            "architecture": architecture_effort,
-            "security": security_effort,
-            "quality": quality_effort,
-            "documentation": documentation_effort,
-            "dependency": dependency_effort,
-            "performance": performance_effort,
+        per_role={
+            "models": {
+                "meta": meta_model,
+                "critique": critique_model,
+                "architecture": architecture_model,
+                "security": security_model,
+                "quality": quality_model,
+                "documentation": documentation_model,
+                "dependency": dependency_model,
+                "performance": performance_model,
+            },
+            "efforts": {
+                "meta": meta_effort,
+                "critique": critique_effort,
+                "architecture": architecture_effort,
+                "security": security_effort,
+                "quality": quality_effort,
+                "documentation": documentation_effort,
+                "dependency": dependency_effort,
+                "performance": performance_effort,
+            },
         },
         json_overrides=(model_overrides, effort_overrides),
     )

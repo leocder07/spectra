@@ -17,6 +17,8 @@ already wins over per-flag at that seam.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from spectra.entities.enums import AgentRole
 from spectra.entities.models import (
     _DEFAULT_AGENT_CONFIGS,
@@ -72,10 +74,8 @@ def resolve_agent_configs(
     global_model = _coerce_optional_str(overrides.get("global_model"))
     global_effort = _coerce_optional_str(overrides.get("global_effort"))
 
-    resolved = {
-        role: _resolve_one(role, defaults[role], per_model, per_effort, (global_model, global_effort))
-        for role in defaults
-    }
+    inputs = _OverrideInputs(per_model, per_effort, global_model, global_effort)
+    resolved = {role: _resolve_one(role, defaults[role], inputs) for role in defaults}
     _reject_cross_provider_models(resolved, provider)
     return resolved
 
@@ -106,13 +106,17 @@ def _reject_cross_provider_models(
         raise ValueError(msg)
 
 
-def _resolve_one(
-    role: AgentRole,
-    default: AgentRunConfig,
-    per_model: dict[str, str],
-    per_effort: dict[str, str],
-    global_model_effort: tuple[str | None, str | None],
-) -> AgentRunConfig:
+@dataclass(frozen=True)
+class _OverrideInputs:
+    """Normalized CLI overrides shared by every role's resolution."""
+
+    per_model: dict[str, str]
+    per_effort: dict[str, str]
+    global_model: str | None
+    global_effort: str | None
+
+
+def _resolve_one(role: AgentRole, default: AgentRunConfig, inputs: _OverrideInputs) -> AgentRunConfig:
     """Compose the final AgentRunConfig for a single role.
 
     Auto-downgrade rule: when the model changed but effort did not, and
@@ -120,9 +124,8 @@ def _resolve_one(
     Explicit user effort overrides are never silently rewritten — they
     fail fast via Pydantic validation instead.
     """
-    global_model, global_effort = global_model_effort
-    model_override = per_model.get(role) or _global_for_role(role, global_model)
-    effort_override = per_effort.get(role) or _global_for_role(role, global_effort)
+    model_override = inputs.per_model.get(role) or _global_for_role(role, inputs.global_model)
+    effort_override = inputs.per_effort.get(role) or _global_for_role(role, inputs.global_effort)
     model = model_override or default.model
     effort = _coerce_effort(model, effort_override, default.effort, explicit=effort_override is not None)
     return AgentRunConfig(
