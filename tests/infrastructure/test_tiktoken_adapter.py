@@ -5,9 +5,6 @@ from __future__ import annotations
 from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 from tests.conftest import requires_tiktoken_data
 
-# These tests assert real cl100k_base token counts, so they need the encoding.
-pytestmark = requires_tiktoken_data
-
 
 class TestCountTokens:
     def test_empty_string_returns_zero(self):
@@ -19,6 +16,7 @@ class TestCountTokens:
         count = adapter.count("Hello, world!")
         assert count > 0
 
+    @requires_tiktoken_data  # asserts real cl100k_base counts
     def test_known_string_approximate(self):
         adapter = TiktokenAdapter()
         # "The quick brown fox" — expect roughly 4-6 tokens
@@ -31,6 +29,7 @@ class TestCountTokens:
         long = adapter.count("hi " * 100)
         assert long > short
 
+    @requires_tiktoken_data  # asserts real cl100k_base counts
     def test_single_word(self):
         adapter = TiktokenAdapter()
         count = adapter.count("hello")
