@@ -15,7 +15,7 @@ This release adds **OpenAI, L.L.C.** to [`docs/legal/SUBPROCESSORS.md`](docs/leg
 - **What OpenAI receives when selected:** the same data Anthropic receives today, which is the file tree and the file contents at the analysed `HEAD`, after `.gitignore`, `.spectraignore` and the secret pre-flight have filtered them. It is sent over TLS under the customer's own `OPENAI_API_KEY`, with `store: false`.
 - **Retention:** per OpenAI's API data controls. API data is not used for training by default. Abuse-monitoring logs are kept up to 30 days. Zero Data Retention is available subject to OpenAI's approval. Spectra's `--zdr` flag does not cover OpenAI.
 - **Region:** United States by default.
-- **Objections:** customers with a signed DPA can object under DPA §5 within 30 days of this release by opening an issue or emailing the maintainer. Until then, keep the default provider, which needs no action.
+- **Objections:** customers with a signed DPA can object under DPA §5 within 30 days of this release by opening an issue at github.com/leocder07/spectra. Until then, keep the default provider, which needs no action.
 
 ### Added — OpenAI provider
 
