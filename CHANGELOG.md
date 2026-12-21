@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Sub-processor notice — OpenAI, L.L.C.
+
+This release adds **OpenAI, L.L.C.** to [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md) as a sub-processor for LLM inference, under the change procedure in that file and DPA §5.
+
+- **Who is affected:** only users who choose `--provider openai` (or set `SPECTRA_PROVIDER=openai`). The default provider is still Anthropic. A scan that does not select OpenAI sends nothing to OpenAI. Upgrading changes no existing data flow.
+- **What OpenAI receives when selected:** the same data Anthropic receives today, which is the file tree and the file contents at the analysed `HEAD`, after `.gitignore`, `.spectraignore` and the secret pre-flight have filtered them. It is sent over TLS under the customer's own `OPENAI_API_KEY`, with `store: false`.
+- **Retention:** per OpenAI's API data controls. API data is not used for training by default. Abuse-monitoring logs are kept up to 30 days. Zero Data Retention is available subject to OpenAI's approval. Spectra's `--zdr` flag does not cover OpenAI.
+- **Region:** United States by default.
+- **Objections:** customers with a signed DPA can object under DPA §5 within 30 days of this release by opening an issue or emailing the maintainer. Until then, keep the default provider, which needs no action.
+
 ### Added — OpenAI provider
 
 - **`--provider openai`** (env `SPECTRA_PROVIDER`) runs all 8 agents on OpenAI's Responses API with `gpt-6.3-astra`, using `OPENAI_API_KEY`. Anthropic stays the default; default runs behave exactly as before. See [`docs/providers.md`](docs/providers.md).

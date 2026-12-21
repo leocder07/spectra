@@ -1,8 +1,8 @@
 # Sub-Processors
 
 **Status:** Authoritative list — versioned in this repository.
-**Version:** 0.1 (initial declaration, v0.5.0 baseline)
-**Last reviewed:** 2026-04-29
+**Version:** 0.2 (adds OpenAI, L.L.C., used only when the Customer selects it)
+**Last reviewed:** 2026-12-21
 **Owner:** Spectra Engineering (Vivek Kumar, Head of Engineering)
 
 This document declares every Sub-Processor that Processes Customer Data on
@@ -78,6 +78,15 @@ Spectra does not enforce ZDR on the Customer's behalf today. Q2 capability
 key is not associated with a ZDR-enabled organisation; once shipped, this
 gives the Customer a deterministic enforcement point rather than a
 trust-but-verify posture.
+
+---
+
+## Change history
+
+| Version | Release | Change | Notice |
+|---|---|---|---|
+| 0.2 | next release after 0.9.2 | Added **OpenAI, L.L.C.** for LLM inference, used only when the Customer selects `--provider openai`. The default provider and every existing data flow are unchanged. | Announced in `CHANGELOG.md` with the release. Because nothing reaches OpenAI unless the Customer opts in, the 30-day period works as an objection window, not a wait before data flows. |
+| 0.1 | v0.5.0 | Initial declaration: Anthropic, PBC. | — |
 
 ---
 
