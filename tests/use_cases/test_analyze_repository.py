@@ -2291,12 +2291,12 @@ class TestPhase3PipelineCacheIntegration:
 
 
 def _expected_batch_id(file_paths: tuple[str, ...]) -> str:
-    """Mirror the production batch_id: blake2b(sorted(file_hashes)).
+    """Mirror the production batch_id: blake2b(sorted((path, file_hash))).
 
     Tests use ``_make_phase3_git_port`` which returns path-dependent
     bytes (``# content of <path>``). compute_file_hashes uses
     blake2b(file_bytes, digest_size=16). batch_id then uses
-    blake2b(sorted(file_hashes), digest_size=8).
+    blake2b(sorted((path, file_hash)), digest_size=8).
     """
     from hashlib import blake2b as _blake2b
 
@@ -2304,9 +2304,8 @@ def _expected_batch_id(file_paths: tuple[str, ...]) -> str:
     for path in file_paths:
         h = _blake2b(digest_size=16)
         h.update(f"# content of {path}".encode())
-        file_hashes.append(h.hexdigest())
+        file_hashes.append((path, h.hexdigest()))
     digest = _blake2b(digest_size=8)
-    for fh in sorted(file_hashes):
-        digest.update(fh.encode("utf-8"))
-        digest.update(b"\x00")
+    for path, fh in sorted(file_hashes):
+        digest.update(f"{path}\x00{fh}\x00".encode())
     return digest.hexdigest()

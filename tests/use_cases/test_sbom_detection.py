@@ -103,7 +103,14 @@ class TestNpmDetector:
 """,
         }
         result = detect_npm_components(tuple(files.keys()), _reader(files))
-        assert any(c.name == "@anthropic-ai/sdk" for c in result)
+        assert [(c.name, c.purl) for c in result] == [
+            ("@anthropic-ai/sdk", "pkg:npm/%40anthropic-ai/sdk@0.30.0"),
+        ]
+
+    def test_scoped_package_without_version(self) -> None:
+        files = {"package.json": '{"dependencies": {"@scope/name": "latest", "lodash": "4.17.21"}}'}
+        result = detect_npm_components(tuple(files.keys()), _reader(files))
+        assert [c.purl for c in result] == ["pkg:npm/%40scope/name", "pkg:npm/lodash@4.17.21"]
 
     def test_no_package_json_returns_empty(self) -> None:
         result = detect_npm_components(("README.md",), _reader({}))

@@ -51,7 +51,7 @@ Source: [`diagrams/08-data-flow.puml`](./diagrams/08-data-flow.puml)
 | CLI → cache | per-row HMAC | `findings_cache.repo_signature`, `full_report_cache.repo_signature` | Until `spectra cache prune` or user deletion |
 | CLI → audit log (Q2) | optional TLS (OTLP) | `audit.jsonl` | Default 365d via logrotate |
 
-**`repo_signature`** is `blake2b(file_tree)` — a 32-hex-char digest of the sorted file path list. It is *not* a hash of file contents; two repos with the same file structure produce the same signature. The audit log stores this digest, never the URL or paths.
+**`repo_signature`** is `blake2b(file_tree)` — a 32-hex-char digest of the sorted file path list. It is *not* a hash of file contents; two repos with the same file structure produce the same signature. The audit log stores this digest, never the URL or paths. The exception is `full_report_cache.repo_signature`, which also covers file contents and run settings so an edited file misses the cache.
 
 ## Findings
 

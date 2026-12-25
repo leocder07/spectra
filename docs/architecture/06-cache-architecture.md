@@ -31,7 +31,7 @@ Parent directory `chmod 0700`. WAL/SHM siblings tightened to 0600. Per-`$UID` na
 | Phase | Table | Granularity | Purpose |
 |-------|-------|-------------|---------|
 | 1 | `findings_cache` | Per `(file_hash, dimension)` | Per-file Phase 1 cache; legacy from PR #16 |
-| 2 | `full_report_cache` | Per `(repo_signature, model_versions, prompt_versions, schema_version, spectra_version)` | Repo-level short-circuit — when the file tree + every version key matches, the entire `AnalysisReport` is returned and Stages 3-5 are skipped |
+| 2 | `full_report_cache` | Per `(repo_signature, model_versions, prompt_versions, schema_version, spectra_version)` | Repo-level short-circuit — when the file contents, run settings and every version key match, the entire `AnalysisReport` is returned and Stages 3-5 are skipped |
 | 3 | `findings_batches` | Per `(batch_id, dimension, model_version, prompt_version, schema_version, spectra_version)` | Per-`focus_area` batch — the killer feature; `partition_by_cache` splits each agent's batches into cached + fresh and runs only the fresh batches against the LLM |
 | — | `hit_log` | Append-only telemetry | One row per cache lookup; `(ts, hit, dimension, batch_id)`. Drives `CacheStats.hit_rate_last_100` and the per-dimension breakdown |
 
@@ -57,6 +57,13 @@ The atomic four-tuple binding eliminates the half-bound state of the Phase 1 `se
 A stale row never matches a current-context lookup — bumping any of model, prompt, schema, or spectra version naturally misses without touching disk. **Physical deletion is deferred to `spectra cache prune`** (Phase 4 — PR #19). This is the architectural commitment: **invalidation is implicit, not policy.**
 
 The Phase 2 `RepoCacheKey` and Phase 3 `BatchCacheKey` ([`entities/models.py`](../../src/spectra/entities/models.py)) are frozen value objects that bundle the four-tuple plus the per-phase identifier (`repo_signature` or `batch_id` + `dimension`). Two keys compare equal iff every field matches.
+
+The use case adds the inputs that vary per run ([`use_cases/cache_identity.py`](../../src/spectra/use_cases/cache_identity.py)):
+
+- **`RepoCacheKey.repo_signature`** digests every path with its content hash, quick mode, and active and expired waivers. It differs from the path-only `repo_signature` that history, audit and receipts use to identify a repo. It is computed once, before any agent runs.
+- **`RepoCacheKey.model_versions`** adds every agent's resolved `role=model@effort`; **`BatchCacheKey.model_version`** adds only that specialist's, so changing one role's effort reruns one role's batches.
+- **`batch_id`** digests `(path, content hash)` pairs. A plan without focus areas digests the full prompt instead.
+- A finding is stored only under the batch that contains its file. If one belongs to no batch, the role's batches are not cached, because a later all-hit run would lose it.
 
 ## Per-row HMAC (ADR-012)
 
