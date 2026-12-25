@@ -31,7 +31,9 @@ inputs:
     required: false
     default: "analyze"
   anthropic-api-key:
-    description: Anthropic API key. Pass via `${{ secrets.ANTHROPIC_API_KEY }}`. Required for `analyze`, unused by `ai-lint`.
+    # No expression syntax in descriptions: the runner evaluates it, and an
+    # unknown context such as `secrets` makes the whole Action fail to load.
+    description: Anthropic API key. Pass the `ANTHROPIC_API_KEY` repository secret. Required for `analyze`, unused by `ai-lint`.
     required: false
     default: ""
   path:

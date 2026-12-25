@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `anthropic-api-key` is now an optional Action input. `analyze` still needs it.
 
 ### Fixed
+- **The GitHub Action could not start.** An input description contained
+  `${{ secrets.ANTHROPIC_API_KEY }}`. The runner evaluates that text and refused
+  to load `action.yml` with "Unrecognized named-value: 'secrets'".
 - **ai-lint false alarms.** It no longer reports event text that is only tested
   (`contains(github.event.comment.body, '@bot')`), wildcard users on workflows
   that only run manually or on a schedule, a missing actor check when the action

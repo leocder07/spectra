@@ -108,6 +108,14 @@ class TestActionManifestSmoke:
         assert "spectra analyze" in script
 
 
+def test_manifest_text_holds_no_expressions(action_manifest):
+    # GitHub evaluates expressions everywhere in the manifest. `secrets` in an
+    # input description made the runner refuse to load the Action at all.
+    for name, spec in {**action_manifest["inputs"], **action_manifest["outputs"]}.items():
+        assert "${{" not in spec["description"], name
+    assert "secrets." not in str(action_manifest)
+
+
 # ── Keyless mode ─────────────────────────────────────────────
 
 RISKY_WORKFLOW = """
