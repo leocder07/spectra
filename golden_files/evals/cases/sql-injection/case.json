@@ -1,0 +1,19 @@
+{
+  "id": "sql-injection",
+  "description": "A search term is formatted into the SQL text.",
+  "label": {
+    "file": "app/store.py",
+    "line_start": 12,
+    "line_end": 13,
+    "dimensions": [
+      "security"
+    ],
+    "severities": [
+      "critical",
+      "high"
+    ],
+    "keywords": [
+      "injection"
+    ]
+  }
+}

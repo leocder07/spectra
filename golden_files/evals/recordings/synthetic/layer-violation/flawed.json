@@ -1,0 +1,123 @@
+{
+  "meta_prompter": {
+    "response": {
+      "repo_language": "python",
+      "repo_framework": "none",
+      "focus_areas": [
+        {
+          "agent": "architecture",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "security",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "quality",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "documentation",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "dependency",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "performance",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        }
+      ],
+      "token_allocation": {}
+    }
+  },
+  "architecture": {
+    "response": {
+      "findings": [
+        {
+          "title": "Domain layer depends on infrastructure",
+          "severity": "critical",
+          "description": "orders.py imports and constructs PostgresOrders.",
+          "file_path": "shop/domain/orders.py",
+          "line_start": 1,
+          "line_end": 1,
+          "recommendation": "Accept a storage protocol instead.",
+          "confidence": 0.95,
+          "estimated_hours": 1.0
+        }
+      ],
+      "dimension_score": 80
+    }
+  },
+  "security": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "quality": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "documentation": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "dependency": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "performance": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "critique": {
+    "response": {
+      "validated_findings": [],
+      "rejected_findings": [],
+      "severity_adjustments": [
+        {
+          "id": "arch-000",
+          "original_severity": "critical",
+          "adjusted_severity": "medium",
+          "reason": "One call site."
+        }
+      ],
+      "cross_cutting_insights": [],
+      "compromised_findings": []
+    }
+  }
+}

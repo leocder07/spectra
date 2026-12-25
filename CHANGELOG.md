@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Offline eval harness** (maintainer tool, not in the wheel).
+  `python -m evals` replays stored agent responses through the real
+  pipeline and scores the reports against six labelled repos, each with a
+  flawed and a fixed version. It makes no API calls. The only set so far is
+  hand-written, so it checks Spectra's own scoring code, not a model. See
+  `golden_files/evals/README.md`.
+
 ## [0.9.3] - 2026-12-25
 
 Repairs the GitHub Action, which could not start in v0.9.2, and lets

@@ -44,14 +44,27 @@ pytest tests/ --cov=spectra --cov-report=html
 open htmlcov/index.html
 ```
 
+## Grading Evals
+
+If you change scoring, critique handling, merging or finding parsing, run the
+offline eval. It needs no API key and makes no network calls.
+
+```bash
+python -m evals run      # show the result
+python -m evals check    # compare it with the committed baseline
+```
+
+See [`golden_files/evals/README.md`](golden_files/evals/README.md) for what the
+numbers mean and how to accept an intended change.
+
 ## Linting and Type Checking
 
 ```bash
 # Lint
-ruff check src/ tests/
+ruff check src/ tests/ evals/
 
 # Auto-format
-ruff format src/ tests/
+ruff format src/ tests/ evals/
 
 # Type check
 mypy src/
@@ -287,7 +300,7 @@ async def test_run_specialists_timeout():
 1. **Branch** — Create a feature branch from `main`
 2. **Implement** — Follow the architecture rules and code style
 3. **Test** — All tests must pass (`pytest tests/ -v`)
-4. **Lint** — No ruff or mypy errors (`ruff check src/ tests/ && mypy src/`)
+4. **Lint** — No ruff or mypy errors (`ruff check src/ tests/ evals/ && mypy src/`)
 5. **Document** — Add docstrings to new public APIs
 6. **PR** — Open a PR with a clear description of changes
 7. **Review** — Address review feedback
@@ -295,7 +308,7 @@ async def test_run_specialists_timeout():
 ### PR Checklist
 
 - [ ] Tests pass (`pytest tests/ -v`)
-- [ ] No lint errors (`ruff check src/ tests/`)
+- [ ] No lint errors (`ruff check src/ tests/ evals/`)
 - [ ] Type check passes (`mypy src/`)
 - [ ] Docstrings added for new public APIs
 - [ ] Module-level docstrings on every new `.py` file
