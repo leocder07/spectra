@@ -387,31 +387,39 @@ def _print_banner() -> None:
     console.print(_SCAN_LINE)
 
 
-def _print_run_header(
-    repo_url: str,
-    output_path: str,
-    fmt: str,
-    classification: str,
-    *,
-    quick: bool,
-    provider: str = "anthropic",
-) -> None:
+@dataclass(frozen=True)
+class _RunHeader:
+    """Inputs for the per-run banner, bundled to keep the renderer at one argument."""
+
+    repo_url: str
+    output_path: str
+    fmt: str
+    classification: str
+    quick: bool
+    provider: str = "anthropic"
+
+
+def _classification_label(classification: str) -> str:
+    """Return the banner label for a report classification."""
+    if classification == "public":
+        return "public [dim](redacted summary)[/]"
+    return "confidential [dim](full findings)[/]"
+
+
+def _print_run_header(header: _RunHeader) -> None:
     """Render the per-run banner: target, mode, provider, classification, output."""
     _print_banner()
-    repo_name = _derive_display_name(repo_url)
-    console.print(f"  [{AMBER}]target:[/] {repo_name}  [dim]({repo_url})[/]")
+    repo_name = _derive_display_name(header.repo_url)
+    console.print(f"  [{AMBER}]target:[/] {repo_name}  [dim]({header.repo_url})[/]")
+    quick = header.quick
     mode_label = "quick scan [dim](no critique)[/]" if quick else "full analysis [dim](8 agents)[/]"
     console.print(f"  [{AMBER}]mode:[/]   {mode_label}")
-    if provider != "anthropic":
-        console.print(f"  [{AMBER}]llm:[/]    {provider} [dim](OPENAI_API_KEY)[/]")
-    if classification == "public":
-        cls_label = "public [dim](redacted summary)[/]"
-    else:
-        cls_label = "confidential [dim](full findings)[/]"
-    console.print(f"  [{AMBER}]class:[/]  {cls_label}")
-    console.print(f"  [{AMBER}]output:[/] {output_path}  [dim]({fmt})[/]")
+    if header.provider != "anthropic":
+        console.print(f"  [{AMBER}]llm:[/]    {header.provider} [dim](OPENAI_API_KEY)[/]")
+    console.print(f"  [{AMBER}]class:[/]  {_classification_label(header.classification)}")
+    console.print(f"  [{AMBER}]output:[/] {header.output_path}  [dim]({header.fmt})[/]")
     console.print()
-    if not quick and provider == "anthropic":
+    if not quick and header.provider == "anthropic":
         console.print(_PIPELINE_INFO)
     console.print()
 
@@ -879,7 +887,16 @@ def analyze(
     # artifacts can coexist on disk (and never overwrite each other).
     suffixed_output = _classification_filename(str(output), classification)
 
-    _print_run_header(repo_url, suffixed_output, fmt, classification, quick=quick, provider=provider)
+    _print_run_header(
+        _RunHeader(
+            repo_url=repo_url,
+            output_path=suffixed_output,
+            fmt=fmt,
+            classification=classification,
+            quick=quick,
+            provider=provider,
+        )
+    )
     if max_cost_usd is not None:
         _emit_cost_preflight_warning(max_cost_usd)
 
