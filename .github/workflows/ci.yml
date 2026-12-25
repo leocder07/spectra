@@ -41,10 +41,10 @@ jobs:
         run: pip install -e ".[dev,encryption]"
 
       - name: Lint — ruff check
-        run: ruff check src/ tests/
+        run: ruff check src/ tests/ evals/
 
       - name: Lint — ruff format
-        run: ruff format --check src/ tests/
+        run: ruff format --check src/ tests/ evals/
 
       - name: Test with coverage
         run: |

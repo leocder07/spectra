@@ -1,0 +1,21 @@
+{
+  "id": "unpinned-install",
+  "description": "The deploy script installs whatever version is newest.",
+  "label": {
+    "file": "deploy.sh",
+    "line_start": 5,
+    "line_end": 5,
+    "dimensions": [
+      "maintainability"
+    ],
+    "severities": [
+      "high",
+      "medium",
+      "low"
+    ],
+    "keywords": [
+      "pin",
+      "version"
+    ]
+  }
+}

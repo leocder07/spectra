@@ -1,0 +1,179 @@
+{
+  "set_name": "synthetic",
+  "kind": "synthetic",
+  "models": [],
+  "summary": {
+    "cases": 6,
+    "found_by_specialists": 5,
+    "found": 4,
+    "severity_ok": 3,
+    "false_alarms": 1,
+    "fixed_scores_higher": 2,
+    "unlabelled_findings": 1,
+    "failed_agents": 0
+  },
+  "cases": [
+    {
+      "case_id": "layer-violation",
+      "dimension": "architecture",
+      "status": "found",
+      "severity": "medium",
+      "severity_ok": true,
+      "false_alarm": false,
+      "fixed_scores_higher": false,
+      "flawed": {
+        "found_by_specialists": true,
+        "in_report": true,
+        "severity": "medium",
+        "unlabelled_findings": 0,
+        "dimension_score": 97.2,
+        "overall_score": 76.8,
+        "failed_agents": []
+      },
+      "fixed": {
+        "found_by_specialists": false,
+        "in_report": false,
+        "severity": null,
+        "unlabelled_findings": 0,
+        "dimension_score": 70.0,
+        "overall_score": 70.0,
+        "failed_agents": []
+      }
+    },
+    {
+      "case_id": "query-per-row",
+      "dimension": "performance",
+      "status": "found",
+      "severity": "high",
+      "severity_ok": true,
+      "false_alarm": false,
+      "fixed_scores_higher": true,
+      "flawed": {
+        "found_by_specialists": true,
+        "in_report": true,
+        "severity": "high",
+        "unlabelled_findings": 0,
+        "dimension_score": 92.4,
+        "overall_score": 72.2,
+        "failed_agents": []
+      },
+      "fixed": {
+        "found_by_specialists": false,
+        "in_report": false,
+        "severity": null,
+        "unlabelled_findings": 1,
+        "dimension_score": 99.2,
+        "overall_score": 72.9,
+        "failed_agents": []
+      }
+    },
+    {
+      "case_id": "sql-injection",
+      "dimension": "security",
+      "status": "found",
+      "severity": "critical",
+      "severity_ok": true,
+      "false_alarm": false,
+      "fixed_scores_higher": false,
+      "flawed": {
+        "found_by_specialists": true,
+        "in_report": true,
+        "severity": "critical",
+        "unlabelled_findings": 0,
+        "dimension_score": 85.5,
+        "overall_score": 73.9,
+        "failed_agents": []
+      },
+      "fixed": {
+        "found_by_specialists": true,
+        "in_report": false,
+        "severity": null,
+        "unlabelled_findings": 0,
+        "dimension_score": 70.0,
+        "overall_score": 70.0,
+        "failed_agents": []
+      }
+    },
+    {
+      "case_id": "stale-docs",
+      "dimension": "documentation",
+      "status": "missed",
+      "severity": null,
+      "severity_ok": false,
+      "false_alarm": false,
+      "fixed_scores_higher": false,
+      "flawed": {
+        "found_by_specialists": false,
+        "in_report": false,
+        "severity": null,
+        "unlabelled_findings": 0,
+        "dimension_score": 70.0,
+        "overall_score": 70.0,
+        "failed_agents": []
+      },
+      "fixed": {
+        "found_by_specialists": false,
+        "in_report": false,
+        "severity": null,
+        "unlabelled_findings": 0,
+        "dimension_score": 70.0,
+        "overall_score": 70.0,
+        "failed_agents": []
+      }
+    },
+    {
+      "case_id": "swallowed-error",
+      "dimension": "quality",
+      "status": "lost",
+      "severity": null,
+      "severity_ok": false,
+      "false_alarm": false,
+      "fixed_scores_higher": false,
+      "flawed": {
+        "found_by_specialists": true,
+        "in_report": false,
+        "severity": null,
+        "unlabelled_findings": 0,
+        "dimension_score": 70.0,
+        "overall_score": 70.0,
+        "failed_agents": []
+      },
+      "fixed": {
+        "found_by_specialists": false,
+        "in_report": false,
+        "severity": null,
+        "unlabelled_findings": 0,
+        "dimension_score": 70.0,
+        "overall_score": 70.0,
+        "failed_agents": []
+      }
+    },
+    {
+      "case_id": "unpinned-install",
+      "dimension": "maintainability",
+      "status": "found",
+      "severity": "critical",
+      "severity_ok": false,
+      "false_alarm": true,
+      "fixed_scores_higher": true,
+      "flawed": {
+        "found_by_specialists": true,
+        "in_report": true,
+        "severity": "critical",
+        "unlabelled_findings": 0,
+        "dimension_score": 86.5,
+        "overall_score": 71.7,
+        "failed_agents": []
+      },
+      "fixed": {
+        "found_by_specialists": true,
+        "in_report": true,
+        "severity": "medium",
+        "unlabelled_findings": 0,
+        "dimension_score": 97.3,
+        "overall_score": 72.7,
+        "failed_agents": []
+      }
+    }
+  ]
+}

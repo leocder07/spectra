@@ -1,0 +1,121 @@
+{
+  "meta_prompter": {
+    "response": {
+      "repo_language": "python",
+      "repo_framework": "none",
+      "focus_areas": [
+        {
+          "agent": "architecture",
+          "files": [
+            "billing/checkout.py",
+            "billing/gateway.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "security",
+          "files": [
+            "billing/checkout.py",
+            "billing/gateway.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "quality",
+          "files": [
+            "billing/checkout.py",
+            "billing/gateway.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "documentation",
+          "files": [
+            "billing/checkout.py",
+            "billing/gateway.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "dependency",
+          "files": [
+            "billing/checkout.py",
+            "billing/gateway.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "performance",
+          "files": [
+            "billing/checkout.py",
+            "billing/gateway.py"
+          ],
+          "concerns": []
+        }
+      ],
+      "token_allocation": {}
+    }
+  },
+  "architecture": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "security": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "quality": {
+    "response": {
+      "findings": [
+        {
+          "title": "Payment errors are swallowed",
+          "severity": "high",
+          "description": "A bare except hides failures and returns True.",
+          "file_path": "billing/checkout.py",
+          "line_start": 8,
+          "line_end": 10,
+          "recommendation": "Return False on a declined card.",
+          "confidence": 0.92,
+          "estimated_hours": 1.0
+        }
+      ],
+      "dimension_score": 80
+    }
+  },
+  "documentation": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "dependency": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "performance": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "critique": {
+    "response": {
+      "validated_findings": [],
+      "rejected_findings": [
+        {
+          "id": "qual-000",
+          "reason": "Treated as intentional."
+        }
+      ],
+      "severity_adjustments": [],
+      "cross_cutting_insights": [],
+      "compromised_findings": []
+    }
+  }
+}

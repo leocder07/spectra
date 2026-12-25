@@ -1,0 +1,121 @@
+{
+  "meta_prompter": {
+    "response": {
+      "repo_language": "python",
+      "repo_framework": "none",
+      "focus_areas": [
+        {
+          "agent": "architecture",
+          "files": [
+            "app/routes.py",
+            "app/store.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "security",
+          "files": [
+            "app/routes.py",
+            "app/store.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "quality",
+          "files": [
+            "app/routes.py",
+            "app/store.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "documentation",
+          "files": [
+            "app/routes.py",
+            "app/store.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "dependency",
+          "files": [
+            "app/routes.py",
+            "app/store.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "performance",
+          "files": [
+            "app/routes.py",
+            "app/store.py"
+          ],
+          "concerns": []
+        }
+      ],
+      "token_allocation": {}
+    }
+  },
+  "architecture": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "security": {
+    "response": {
+      "findings": [
+        {
+          "title": "SQL injection in customer search",
+          "severity": "critical",
+          "description": "The search term reaches the query text.",
+          "file_path": "app/store.py",
+          "line_start": 12,
+          "line_end": 13,
+          "recommendation": "Bind the term as a parameter.",
+          "confidence": 0.75,
+          "estimated_hours": 1.0
+        }
+      ],
+      "dimension_score": 80
+    }
+  },
+  "quality": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "documentation": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "dependency": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "performance": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "critique": {
+    "response": {
+      "validated_findings": [],
+      "rejected_findings": [
+        {
+          "id": "sec-000",
+          "reason": "The term is bound as a parameter."
+        }
+      ],
+      "severity_adjustments": [],
+      "cross_cutting_insights": [],
+      "compromised_findings": []
+    }
+  }
+}

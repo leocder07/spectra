@@ -1,0 +1,22 @@
+{
+  "id": "layer-violation",
+  "description": "A domain module builds its own database client.",
+  "label": {
+    "file": "shop/domain/orders.py",
+    "line_start": 1,
+    "line_end": 7,
+    "dimensions": [
+      "architecture"
+    ],
+    "severities": [
+      "high",
+      "medium"
+    ],
+    "keywords": [
+      "domain",
+      "layer",
+      "dependency rule",
+      "infrastructure"
+    ]
+  }
+}

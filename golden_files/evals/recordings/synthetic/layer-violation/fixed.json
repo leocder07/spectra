@@ -1,0 +1,104 @@
+{
+  "meta_prompter": {
+    "response": {
+      "repo_language": "python",
+      "repo_framework": "none",
+      "focus_areas": [
+        {
+          "agent": "architecture",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "security",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "quality",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "documentation",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "dependency",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        },
+        {
+          "agent": "performance",
+          "files": [
+            "shop/domain/orders.py",
+            "shop/infrastructure/postgres.py"
+          ],
+          "concerns": []
+        }
+      ],
+      "token_allocation": {}
+    }
+  },
+  "architecture": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "security": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "quality": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "documentation": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "dependency": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "performance": {
+    "response": {
+      "findings": [],
+      "dimension_score": 80
+    }
+  },
+  "critique": {
+    "response": {
+      "validated_findings": [],
+      "rejected_findings": [],
+      "severity_adjustments": [],
+      "cross_cutting_insights": [],
+      "compromised_findings": []
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "stale-docs",
+  "description": "The README documents a flag the tool does not have.",
+  "label": {
+    "file": "README.md",
+    "line_start": 8,
+    "line_end": 11,
+    "dimensions": [
+      "documentation"
+    ],
+    "severities": [
+      "high",
+      "medium",
+      "low"
+    ],
+    "keywords": [
+      "--size",
+      "flag",
+      "option"
+    ]
+  }
+}
