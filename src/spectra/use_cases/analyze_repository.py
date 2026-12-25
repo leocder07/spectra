@@ -733,9 +733,9 @@ def _try_serve_from_cache(ctx: PipelineContext, key: RepoCacheKey | None) -> Ana
     Notifies the observer with a CACHE stage marker on a hit so callers
     surface the "served from cache" message to the user.
     """
-    if key is None or ctx.force_cache_bypass:
+    if ctx.cache_port is None or key is None or ctx.force_cache_bypass:
         return None
-    cached = ctx.cache_port.get_full_report(key)  # type: ignore[union-attr]
+    cached = ctx.cache_port.get_full_report(key)
     if cached is None:
         return None
     _notify(
@@ -754,9 +754,9 @@ def _store_in_cache(ctx: PipelineContext, key: RepoCacheKey | None, report: Anal
     cache. ``--force`` still triggers a write so the next run benefits
     from the freshly-computed result.
     """
-    if report.is_degraded or key is None:
+    if report.is_degraded or ctx.cache_port is None or key is None:
         return
-    ctx.cache_port.put_full_report(key, report)  # type: ignore[union-attr]
+    ctx.cache_port.put_full_report(key, report)
 
 
 async def _resolve_cache_key(ctx: PipelineContext) -> RepoCacheKey | None:
@@ -1048,6 +1048,8 @@ def _split_batches_by_cache(
     batches: dict[AgentRole, list[BatchPrompt]],
 ) -> tuple[dict[AgentRole, tuple[Finding, ...]], dict[AgentRole, list[BatchPrompt]]]:
     """Partition each agent's batches into cached findings + fresh batches."""
+    if ctx.cache_port is None:
+        return {}, batches
     cached_per_role: dict[AgentRole, tuple[Finding, ...]] = {}
     fresh_per_role: dict[AgentRole, list[BatchPrompt]] = {}
     for spec in ctx.specialists:
@@ -1055,7 +1057,7 @@ def _split_batches_by_cache(
         dim = _role_to_dimension(spec.role)
         cached, fresh = partition_by_cache(
             role_batches,
-            ctx.cache_port,  # type: ignore[arg-type]
+            ctx.cache_port,
             CacheScope(dim, _config_version_for(ctx, spec.role)),
         )
         cached_per_role[spec.role] = cached
@@ -1092,9 +1094,9 @@ def _write_batch_findings(
 ) -> None:
     """Persist a single batch's findings under its composite key."""
     key = _build_batch_cache_key(ctx, role, batch_id)
-    if key is None:
+    if ctx.cache_port is None or key is None:
         return
-    ctx.cache_port.put_batch_findings(key, findings)  # type: ignore[union-attr]
+    ctx.cache_port.put_batch_findings(key, findings)
 
 
 def _assemble_phase3_result(
