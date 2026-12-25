@@ -63,7 +63,8 @@ async def run_pipeline(files: dict[str, str], gateways: Mapping[AgentRole, EvalG
 
 def evaluate(store: Store, set_name: str) -> EvalResult:
     """Replay a recording set over every case."""
-    return asyncio.run(_evaluate(store, set_name))
+    # An explicit factory leaves the caller's current event loop alone.
+    return asyncio.run(_evaluate(store, set_name), loop_factory=asyncio.new_event_loop)
 
 
 async def _evaluate(store: Store, set_name: str) -> EvalResult:

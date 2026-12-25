@@ -97,7 +97,7 @@ async def test_capture_stores_model_effort_and_hash():
 
 
 def test_recorded_set_replays_and_then_goes_stale(store):
-    asyncio.run(_record_set(store, "fake"))
+    asyncio.run(_record_set(store, "fake"), loop_factory=asyncio.new_event_loop)
     result = evaluate(store, "fake")
     assert result.kind == "recorded"
     assert result.models == ("claude-opus-4-7",)
