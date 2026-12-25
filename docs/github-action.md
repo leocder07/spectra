@@ -118,7 +118,6 @@ the previous result.
 `mode: ai-lint` runs [`spectra ai-lint`](ai-lint.md). It looks for untrusted
 issue, PR or comment text reaching an AI agent that holds secrets. It makes no
 model call and needs no secret, so it also runs on pull requests from forks.
-It needs the first release after v0.9.2.
 
 ```yaml
 jobs:

@@ -25,7 +25,7 @@ Exit codes: `0` clean or below `--fail-on` (default `none`), `1` gate failed,
 ## Run it in CI without an API key
 
 The GitHub Action has a keyless mode. It needs no secret, so it also works on pull
-requests from forks. It needs the first release after v0.9.2.
+requests from forks.
 
 ```yaml
 name: ai-lint
@@ -48,12 +48,12 @@ Findings are printed in the job log. For the Security tab, set `format: sarif` a
 
 ## Run it before each commit
 
-With [pre-commit](https://pre-commit.com/), from the first release after v0.9.2:
+With [pre-commit](https://pre-commit.com/):
 
 ```yaml
 repos:
   - repo: https://github.com/leocder07/spectra
-    rev: vX.Y.Z                # a release after v0.9.2
+    rev: v0.9.3
     hooks:
       - id: spectra-ai-lint
 ```
@@ -133,7 +133,7 @@ dependencies, so they are not a random sample. We read every finding:
 | | Findings | Correct | False alarms |
 |---|---|---|---|
 | v0.9.2 | 12 | 7 | 5 |
-| With the fixes those 5 led to | 7 | 7 | 0 |
+| v0.9.3, with the fixes those 5 led to | 7 | 7 | 0 |
 
 The second row is measured on the same packages the fixes came from, so expect some false
 alarms elsewhere. Twelve findings are too few for a per-rule rate. No finding came from

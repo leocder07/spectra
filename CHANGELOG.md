@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-25
+
+Repairs the GitHub Action, which could not start in v0.9.2, and lets
+`spectra ai-lint` run in CI and before each commit without an API key.
+
 ### Added
 - **Keyless GitHub Action mode.** `mode: ai-lint` runs `spectra ai-lint` with no
   API key, so it also works on fork PRs. JSON or SARIF output, gated by
