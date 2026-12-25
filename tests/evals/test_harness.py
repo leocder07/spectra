@@ -172,6 +172,20 @@ def test_compare_lists_changed_cases(store, monkeypatch, capsys):
     _edit_response(store, "sql-injection/flawed", "security", {"findings": []})
     assert cli.main(["compare", "synthetic", "other"]) == 0
     out = capsys.readouterr().out
-    assert "- sql-injection" in out
-    assert "+ sql-injection" in out
+    assert "sql-injection\n  status: missed -> found\n" in out
     assert "stale-docs" not in out
+
+
+def test_compare_shows_changes_the_table_has_no_column_for(store):
+    before = evaluate(store, "synthetic")
+    _edit_response(store, "stale-docs/fixed", "critique", "no JSON here")
+    after = evaluate(store, "synthetic")
+    assert "stale-docs\n  fixed.failed_agents: none -> critique" in render_comparison(before, after)
+
+
+def test_output_fits_80_columns(store, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "Store", lambda: store)
+    _edit_response(store, "sql-injection/flawed", "security", {"findings": []})
+    for argv in (["run"], ["check"], ["compare", "synthetic", "synthetic"]):
+        cli.main(argv)
+    assert max(len(line) for line in capsys.readouterr().out.splitlines()) <= 80

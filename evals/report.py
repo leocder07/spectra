@@ -12,7 +12,7 @@ SYNTHETIC_NOTICE = (
 
 def render(result: EvalResult) -> str:
     """Describe one result."""
-    lines = [*_header(result), "", f"{'case':<20}{'status':<9}{'severity':<13}{'false alarm':<13}score: flawed, fixed"]
+    lines = [*_header(result), "", f"{'case':<20}{'status':<9}{'severity':<15}{'false alarm':<13}score: flawed, fixed"]
     lines += [_case_line(c) for c in result.cases]
     lines += ["", *(f"{name:<34}{value}" for name, value in _rows(result.summary))]
     return "\n".join(lines)
@@ -50,7 +50,7 @@ def _case_line(c: CaseResult) -> str:
     severity = "-" if c.severity is None else f"{c.severity}{'' if c.severity_ok else ' (off)'}"
     order = "ok" if c.fixed_scores_higher else "not higher"
     scores = f"{_score(c.flawed.dimension_score)}, {_score(c.fixed.dimension_score)} {order}"
-    return f"{c.case_id:<20}{c.status:<9}{severity:<13}{'yes' if c.false_alarm else 'no':<13}{scores}"
+    return f"{c.case_id:<20}{c.status:<9}{severity:<15}{'yes' if c.false_alarm else 'no':<13}{scores}"
 
 
 def _score(value: float | None) -> str:
@@ -58,6 +58,22 @@ def _score(value: float | None) -> str:
 
 
 def _changed_cases(before: EvalResult, after: EvalResult) -> list[str]:
-    old = {c.case_id: _case_line(c) for c in before.cases}
-    changed = [(old[c.case_id], _case_line(c)) for c in after.cases if old[c.case_id] != _case_line(c)]
-    return [line for a, b in changed for line in (f"- {a}", f"+ {b}")] or ["no case changed"]
+    old = {c.case_id: _facts(c) for c in before.cases}
+    lines = []
+    for case in after.cases:
+        changes = [
+            f"  {name}: {was} -> {now}"
+            for (name, was), (_, now) in zip(old[case.case_id], _facts(case), strict=True)
+            if was != now
+        ]
+        lines += [case.case_id, *changes] if changes else []
+    return lines or ["no case changed"]
+
+
+def _facts(c: CaseResult) -> list[tuple[str, str]]:
+    """Flatten every result field, so a comparison can't hide a change."""
+    facts = [(k, str(v)) for k, v in c.model_dump(exclude={"case_id", "flawed", "fixed"}).items()]
+    for name, run in (("flawed", c.flawed), ("fixed", c.fixed)):
+        values = run.model_dump(mode="json").items()
+        facts += [(f"{name}.{k}", ", ".join(v) or "none" if isinstance(v, list) else str(v)) for k, v in values]
+    return facts

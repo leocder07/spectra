@@ -57,7 +57,7 @@ def _check(store: Store, args: argparse.Namespace) -> int:
     if path.read_text("utf-8") == current:
         _print(f"✓ {args.set} matches its baseline")
         return 0
-    _print(f"✗ {args.set} differs from its baseline: review with 'run', then accept with 'check --update'")
+    _print(f"✗ {args.set} differs from its baseline\n  Review it with 'run', then accept it with 'check --update'")
     return 1
 
 
