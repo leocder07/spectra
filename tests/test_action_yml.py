@@ -11,6 +11,10 @@ shelling out to ``yq`` so they run anywhere ``pyyaml`` is installed
 
 from __future__ import annotations
 
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -102,3 +106,111 @@ class TestActionManifestSmoke:
     def test_run_step_invokes_spectra_analyze(self, action_manifest):
         script = _run_step_script(action_manifest)
         assert "spectra analyze" in script
+
+
+def test_manifest_text_holds_no_expressions(action_manifest):
+    # GitHub evaluates expressions everywhere in the manifest. `secrets` in an
+    # input description made the runner refuse to load the Action at all.
+    for name, spec in {**action_manifest["inputs"], **action_manifest["outputs"]}.items():
+        assert "${{" not in spec["description"], name
+    assert "secrets." not in str(action_manifest)
+
+
+# ── Keyless mode ─────────────────────────────────────────────
+
+RISKY_WORKFLOW = """
+on: pull_request_target
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/run-gemini-cli@v0
+"""
+
+
+def _step(manifest: dict, name: str) -> dict:
+    return next(s for s in manifest["runs"]["steps"] if s.get("name") == name)
+
+
+def _run_script(script: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run a step the way the runner does, with this checkout's CLI on PATH."""
+    bash = shutil.which("bash")
+    assert bash is not None
+    bin_dir = cwd.parent / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    launcher = bin_dir / "spectra"
+    launcher.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" -c "from spectra.infrastructure.main import cli; cli()" "$@"\n',
+        encoding="utf-8",
+    )
+    launcher.chmod(0o755)
+    full_env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "PYTHONPATH": str(REPO_ROOT / "src"),
+        "GITHUB_OUTPUT": str(cwd.parent / "output"),
+        **env,
+    }
+    command = [bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script]
+    return subprocess.run(command, cwd=cwd, env=full_env, capture_output=True, text=True, check=False)  # noqa: S603
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    return root
+
+
+def _add_workflow(root: Path) -> None:
+    target = root / ".github" / "workflows" / "ai.yml"
+    target.parent.mkdir(parents=True)
+    target.write_text(RISKY_WORKFLOW, encoding="utf-8")
+
+
+class TestAiLintMode:
+    def test_analyze_stays_the_default_and_key_is_optional(self, action_manifest):
+        assert action_manifest["inputs"]["mode"]["default"] == "analyze"
+        assert action_manifest["inputs"]["anthropic-api-key"]["required"] is False
+
+    def test_no_step_that_runs_in_ai_lint_mode_sees_the_key(self, action_manifest):
+        for step in action_manifest["runs"]["steps"]:
+            if "anthropic-api-key" in str(step):
+                assert "inputs.mode == 'analyze'" in step["if"]
+
+    def test_keyless_steps_never_interpolate_inputs_into_the_script(self, action_manifest):
+        for name in ("Check mode", "Run ai-lint", "Enforce ai-lint gate"):
+            assert "${{" not in _step(action_manifest, name)["run"]
+
+    def test_setup_python_does_not_need_a_python_project(self, action_manifest):
+        assert "cache" not in _step(action_manifest, "Set up Python")["with"]
+
+    @pytest.mark.parametrize(("mode", "code"), [("analyze", 0), ("ai-lint", 0), ("ailint", 2), ("", 2)])
+    def test_unknown_mode_fails(self, action_manifest, workspace, mode, code):
+        result = _run_script(_step(action_manifest, "Check mode")["run"], workspace, {"MODE": mode})
+        assert result.returncode == code
+
+    @pytest.mark.parametrize(("fail_on", "code"), [("high", "1"), ("critical", "0"), ("none", "0")])
+    def test_gate_code_and_report_are_recorded(self, action_manifest, workspace, fail_on, code):
+        _add_workflow(workspace)
+        env = {"TARGET": ".", "FORMAT": "sarif", "FAIL_ON": fail_on}
+        result = _run_script(_step(action_manifest, "Run ai-lint")["run"], workspace, env)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "ai-workflow-privileged-trigger" in result.stdout
+        outputs = (workspace.parent / "output").read_text(encoding="utf-8").splitlines()
+        assert outputs == ["report_path=spectra-ai-lint.sarif", f"exit_code={code}"]
+        assert (workspace / "spectra-ai-lint.sarif").is_file()
+
+    def test_gate_step_re_raises_the_code(self, action_manifest, workspace):
+        script = _step(action_manifest, "Enforce ai-lint gate")["run"]
+        assert _run_script(script, workspace, {"CODE": "1", "FAIL_ON": "high"}).returncode == 1
+        assert _run_script(script, workspace, {"CODE": "0", "FAIL_ON": "high"}).returncode == 0
+
+    @pytest.mark.parametrize(
+        ("target", "output_format"),
+        [(".", "json"), ("https://example.com/repo", "json"), (".", "html")],
+        ids=["empty-workspace", "url", "html"],
+    )
+    def test_setup_mistakes_fail_the_step(self, action_manifest, workspace, target, output_format):
+        env = {"TARGET": target, "FORMAT": output_format, "FAIL_ON": "none"}
+        assert _run_script(_step(action_manifest, "Run ai-lint")["run"], workspace, env).returncode == 2

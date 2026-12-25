@@ -1,0 +1,84 @@
+- id: response-in-run-script
+  why: The shell parses text the model wrote.
+  expect: [ai-workflow-ai-output-to-shell]
+  files:
+    .github/workflows/notes.yml: |
+      on: pull_request
+      jobs:
+        notes:
+          runs-on: ubuntu-latest
+          steps:
+            - id: ai
+              uses: actions/ai-inference@v1
+              with:
+                prompt: Summarise the diff
+            - run: echo "${{ steps.ai.outputs.response }}" >> notes.md
+- id: response-through-env
+  why: The shell receives the text as a quoted variable, so it is never parsed.
+  expect: []
+  files:
+    .github/workflows/notes.yml: |
+      on: pull_request
+      jobs:
+        notes:
+          runs-on: ubuntu-latest
+          steps:
+            - id: ai
+              uses: actions/ai-inference@v1
+              with:
+                prompt: Summarise the diff
+            - env:
+                RESPONSE: ${{ steps.ai.outputs.response }}
+              run: printf '%s\n' "$RESPONSE" >> notes.md
+- id: output-of-an-ordinary-step
+  why: The output does not come from a model.
+  expect: []
+  files:
+    .github/workflows/notes.yml: |
+      on: pull_request
+      jobs:
+        notes:
+          runs-on: ubuntu-latest
+          steps:
+            - id: version
+              run: echo "v=1.2.3" >> "$GITHUB_OUTPUT"
+            - uses: actions/ai-inference@v1
+              with:
+                prompt: Summarise the diff
+            - run: echo "${{ steps.version.outputs.v }}"
+- id: fixed-vocabulary-output
+  why: The output is set by the action to success or failure, not by the model.
+  expect: []
+  known_gap: The tool does not know which outputs of an AI action carry model text.
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - id: ai
+              uses: anthropics/claude-code-action@v1
+            - run: echo "result ${{ steps.ai.outputs.conclusion }}"
+- id: response-through-a-job-output
+  why: The text crosses to another job, then the shell parses it.
+  expect: [ai-workflow-ai-output-to-shell]
+  known_gap: The tool does not follow outputs between jobs.
+  files:
+    .github/workflows/notes.yml: |
+      on: pull_request
+      jobs:
+        ask:
+          runs-on: ubuntu-latest
+          outputs:
+            response: ${{ steps.ai.outputs.response }}
+          steps:
+            - id: ai
+              uses: actions/ai-inference@v1
+              with:
+                prompt: Summarise the diff
+        write:
+          needs: ask
+          runs-on: ubuntu-latest
+          steps:
+            - run: echo "${{ needs.ask.outputs.response }}" >> notes.md

@@ -1,0 +1,33 @@
+# Keyless self-check: runs this checkout's action.yml in `mode: ai-lint` on
+# every PR, fork PRs included, because it needs no secret and no write token.
+#
+# The Action installs `spectra-ai` from PyPI, so this job tests the Action
+# itself. ci.yml runs the same check with the code in the PR.
+
+name: Spectra ai-lint
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ai-lint:
+    name: ai-lint (no API key)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Pinned to v5.1.0
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+
+      - name: Run ai-lint (this repo's action.yml)
+        uses: ./
+        with:
+          mode: ai-lint
+          fail-on: high

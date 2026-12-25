@@ -1,0 +1,30 @@
+- id: duplicate-key
+  why: Parsers disagree on which "on" wins, so a reviewer cannot trust either.
+  expect: [ai-lint-unreadable]
+  files:
+    .github/workflows/ci.yml: |
+      on: pull_request
+      on: pull_request_target
+      jobs: {}
+- id: invalid-yaml
+  why: The file cannot be checked, and saying nothing would read as clean.
+  expect: [ai-lint-unreadable]
+  files:
+    .github/workflows/ci.yml: "on: [push\njobs: {}\n"
+- id: anchors-and-merges
+  why: Ordinary anchors are valid and cheap to expand.
+  expect: []
+  files:
+    .github/workflows/ci.yml: |
+      on: push
+      jobs:
+        a: &job
+          runs-on: ubuntu-latest
+          steps:
+            - run: make
+        b: *job
+- id: broken-yaml-outside-scope
+  why: ai-lint does not read this file, so it has nothing to report.
+  expect: []
+  files:
+    config/app.yml: "a: [1\n"

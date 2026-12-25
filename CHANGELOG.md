@@ -28,6 +28,41 @@ This notice adds **OpenAI, L.L.C.** to [`docs/legal/SUBPROCESSORS.md`](docs/lega
 - The provider is part of the cache key, so cached reports never cross providers. Anthropic cache keys are unchanged.
 - `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
 
+## [0.9.3] - 2026-12-25
+
+Repairs the GitHub Action, which could not start in v0.9.2, and lets
+`spectra ai-lint` run in CI and before each commit without an API key.
+
+### Added
+- **Keyless GitHub Action mode.** `mode: ai-lint` runs `spectra ai-lint` with no
+  API key, so it also works on fork PRs. JSON or SARIF output, gated by
+  `fail-on`. The default mode is still `analyze`.
+- **pre-commit hook** `spectra-ai-lint`. See `docs/ai-lint.md`.
+- **Labelled ai-lint corpus** in `golden_files/ai_lint/`: 49 risky and safe
+  cases across the nine rules, with known false alarms and misses recorded.
+
+### Changed
+- `anthropic-api-key` is now an optional Action input. `analyze` still needs it.
+
+### Fixed
+- **The GitHub Action could not start.** An input description contained
+  `${{ secrets.ANTHROPIC_API_KEY }}`. The runner evaluates that text and refused
+  to load `action.yml` with "Unrecognized named-value: 'secrets'".
+- **ai-lint false alarms.** It no longer reports event text that is only tested
+  (`contains(github.event.comment.body, '@bot')`), wildcard users on workflows
+  that only run manually or on a schedule, a missing actor check when the action
+  checks write access itself, or reusable workflows whose name merely contains
+  "ai" (`send-email.yml`).
+- **ai-lint misses.** It now catches PR code fetched with
+  `git fetch origin pull/N/head`, an agent started by the repository's root
+  action (`uses: ./`), and an `if:` that only excludes a bot.
+- **ai-lint output in CI logs.** Long lines are no longer wrapped. Wrapping could
+  put attacker-written `::command::` text at the start of a line, where the
+  GitHub runner would execute it.
+- **The Action no longer needs a Python project in the calling repository.** It
+  asked `setup-python` for a pip cache, which looks for a `requirements.txt` or
+  `pyproject.toml` there.
+
 ## [0.9.2] - 2026-12-14
 
 First release after six months. It gets CI green on current dependencies,
