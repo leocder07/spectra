@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from spectra.entities.models import _DEFAULT_AGENT_CONFIGS, AgentRunConfig
-from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
+from spectra.entities.models import _DEFAULT_AGENT_CONFIGS, DEFAULT_AGENT_CONFIGS_BY_PROVIDER, AgentRunConfig
+from spectra.use_cases.resolve_agent_configs import resolve_agent_configs, resolve_provider
 
 
 class TestResolveAgentConfigs:
@@ -92,3 +92,40 @@ class TestResolveAgentConfigs:
                     "efforts": {"documentation": "max"},
                 }
             )
+
+
+class TestProviderSelection:
+    """``provider`` override picks the per-provider default map (OpenAI support)."""
+
+    def test_default_provider_is_anthropic(self):
+        assert resolve_provider({}) == "anthropic"
+        assert resolve_agent_configs({}) == _DEFAULT_AGENT_CONFIGS
+
+    def test_openai_provider_uses_openai_defaults(self):
+        resolved = resolve_agent_configs({"provider": "openai"})
+        assert resolved == DEFAULT_AGENT_CONFIGS_BY_PROVIDER["openai"]
+        assert {cfg.model for cfg in resolved.values()} == {"gpt-6.3-astra"}
+
+    def test_openai_defaults_keep_per_role_effort(self):
+        resolved = resolve_agent_configs({"provider": "openai"})
+        for role, cfg in resolved.items():
+            assert cfg.effort == _DEFAULT_AGENT_CONFIGS[role].effort
+
+    def test_openai_critique_has_no_anthropic_task_budget(self):
+        assert resolve_agent_configs({"provider": "openai"})["critique"].task_budget_tokens is None
+
+    def test_openai_accepts_max_effort_override(self):
+        resolved = resolve_agent_configs({"provider": "openai", "global_effort": "max"})
+        assert resolved["security"].effort == "max"
+
+    def test_unknown_provider_raises(self):
+        with pytest.raises(ValueError, match="Unknown provider"):
+            resolve_agent_configs({"provider": "gemini"})
+
+    def test_claude_model_on_openai_provider_raises(self):
+        with pytest.raises(ValueError, match="not served by provider 'openai'"):
+            resolve_agent_configs({"provider": "openai", "models": {"security": "claude-opus-4-7"}})
+
+    def test_openai_model_on_anthropic_provider_raises(self):
+        with pytest.raises(ValueError, match="not served by provider 'anthropic'"):
+            resolve_agent_configs({"models": {"critique": "gpt-6.3-astra"}})

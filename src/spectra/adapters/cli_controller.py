@@ -160,7 +160,10 @@ _ALLOWED_MODELS: tuple[str, ...] = (
     "claude-opus-4-6",
     "claude-sonnet-4-6",
     "claude-haiku-4-5",
+    "gpt-6.3-astra",
 )
+_ALLOWED_PROVIDERS: tuple[str, ...] = ("anthropic", "openai")
+_TOP_EFFORT_NOTE = "xhigh/max: Opus 4.6+ or GPT-6.3 Astra only"
 _ALLOWED_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 _ALLOWED_CLASSIFICATIONS: tuple[str, ...] = ("confidential", "public")
 _PER_AGENT_ROLES: tuple[str, ...] = (
@@ -191,12 +194,12 @@ def _model_help(role: str) -> str:
 def _effort_help(role: str) -> str:
     """Return ``help=`` text for a per-role ``--<role>-effort`` flag.
 
-    Includes the allowed-effort list and the Opus-tier constraint
-    (``xhigh``/``max`` are only valid on Opus models). Validated against
+    Includes the allowed-effort list and the top-tier constraint
+    (``xhigh``/``max`` are only valid on Opus 4.6+ and GPT-6.3 Astra). Validated against
     ``_ALLOWED_EFFORTS`` so help text and validator stay in lock-step.
     """
     allowed = ", ".join(_ALLOWED_EFFORTS)
-    return f"Override {role} effort. Allowed: {allowed} (xhigh/max Opus-tier only)"
+    return f"Override {role} effort. Allowed: {allowed} ({_TOP_EFFORT_NOTE})"
 
 
 _ERROR_DOCS_BASE = "https://github.com/leocder07/spectra/blob/main/docs/error-codes.md"
@@ -384,28 +387,39 @@ def _print_banner() -> None:
     console.print(_SCAN_LINE)
 
 
-def _print_run_header(
-    repo_url: str,
-    output_path: str,
-    fmt: str,
-    classification: str,
-    *,
-    quick: bool,
-) -> None:
-    """Render the per-run banner: target, mode, classification, output."""
+@dataclass(frozen=True)
+class _RunHeader:
+    """Inputs for the per-run banner, bundled to keep the renderer at one argument."""
+
+    repo_url: str
+    output_path: str
+    fmt: str
+    classification: str
+    quick: bool
+    provider: str = "anthropic"
+
+
+def _classification_label(classification: str) -> str:
+    """Return the banner label for a report classification."""
+    if classification == "public":
+        return "public [dim](redacted summary)[/]"
+    return "confidential [dim](full findings)[/]"
+
+
+def _print_run_header(header: _RunHeader) -> None:
+    """Render the per-run banner: target, mode, provider, classification, output."""
     _print_banner()
-    repo_name = _derive_display_name(repo_url)
-    console.print(f"  [{AMBER}]target:[/] {repo_name}  [dim]({repo_url})[/]")
+    repo_name = _derive_display_name(header.repo_url)
+    console.print(f"  [{AMBER}]target:[/] {repo_name}  [dim]({header.repo_url})[/]")
+    quick = header.quick
     mode_label = "quick scan [dim](no critique)[/]" if quick else "full analysis [dim](8 agents)[/]"
     console.print(f"  [{AMBER}]mode:[/]   {mode_label}")
-    if classification == "public":
-        cls_label = "public [dim](redacted summary)[/]"
-    else:
-        cls_label = "confidential [dim](full findings)[/]"
-    console.print(f"  [{AMBER}]class:[/]  {cls_label}")
-    console.print(f"  [{AMBER}]output:[/] {output_path}  [dim]({fmt})[/]")
+    if header.provider != "anthropic":
+        console.print(f"  [{AMBER}]llm:[/]    {header.provider} [dim](OPENAI_API_KEY)[/]")
+    console.print(f"  [{AMBER}]class:[/]  {_classification_label(header.classification)}")
+    console.print(f"  [{AMBER}]output:[/] {header.output_path}  [dim]({header.fmt})[/]")
     console.print()
-    if not quick:
+    if not quick and header.provider == "anthropic":
         console.print(_PIPELINE_INFO)
     console.print()
 
@@ -416,6 +430,15 @@ def _validate_model(value: str | None) -> None:
         return
     allowed = ", ".join(_ALLOWED_MODELS)
     console.print(f"[{RED}]✗[/] Invalid model: {value!r}: not allowed: use one of: {allowed}")
+    raise typer.Exit(code=1)
+
+
+def _validate_provider(value: str) -> None:
+    """Reject unknown providers with a friendly allowed-list."""
+    if value in _ALLOWED_PROVIDERS:
+        return
+    allowed = ", ".join(_ALLOWED_PROVIDERS)
+    console.print(f"[{RED}]✗[/] Invalid provider: {value!r}: not supported: use one of: {allowed}")
     raise typer.Exit(code=1)
 
 
@@ -491,37 +514,53 @@ def _count_findings_at_or_above(report: object, threshold: str) -> int:
 
 
 def _gather_and_validate_overrides(
-    model_effort: tuple[str | None, str | None],
-    per_role_models: dict[str, str | None],
-    per_role_efforts: dict[str, str | None],
+    global_flags: tuple[str | None, str | None, str],
+    per_role: dict[str, dict[str, str | None]],
     json_overrides: tuple[str | None, str | None],
 ) -> dict[str, object]:
     """Validate every CLI input then build the resolver-ready overrides dict.
+
+    ``global_flags`` is ``(--model, --effort, --provider)``; ``per_role`` maps
+    ``"models"`` / ``"efforts"`` to the per-role ``--<role>-model`` /
+    ``--<role>-effort`` values. The provider
+    rides in the overrides dict (key ``provider``) only when it
+    is not the ``anthropic`` default, so default runs build the same dict
+    as before ``--provider`` existed.
 
     Calls ``resolve_agent_configs`` once eagerly to catch composite errors
     (e.g. ``--documentation-model claude-haiku-4-5 --documentation-effort max``)
     before booting the analyzer chain, so users see a friendly CLI error.
     """
-    global_model, global_effort = model_effort
+    global_model, global_effort, provider = global_flags
+    _validate_flag_values(global_flags, per_role)
     json_model_str, json_effort_str = json_overrides
-    _validate_model(global_model)
-    _validate_effort(global_effort)
-    _validate_per_role_values(per_role_models, _validate_model)
-    _validate_per_role_values(per_role_efforts, _validate_effort)
-    json_models = _parse_overrides_json(json_model_str, "model-overrides")
-    json_efforts = _parse_overrides_json(json_effort_str, "effort-overrides")
     overrides = _collect_agent_overrides(
         global_model,
         global_effort,
         {
-            "models": per_role_models,
-            "efforts": per_role_efforts,
-            "json_models": json_models,
-            "json_efforts": json_efforts,
+            "models": per_role["models"],
+            "efforts": per_role["efforts"],
+            "json_models": _parse_overrides_json(json_model_str, "model-overrides"),
+            "json_efforts": _parse_overrides_json(json_effort_str, "effort-overrides"),
         },
     )
+    if provider != "anthropic":
+        overrides["provider"] = provider
     _eager_validate_overrides(overrides)
     return overrides
+
+
+def _validate_flag_values(
+    global_flags: tuple[str | None, str | None, str],
+    per_role: dict[str, dict[str, str | None]],
+) -> None:
+    """Exit 1 on any unknown provider, model or effort among the CLI flags."""
+    global_model, global_effort, provider = global_flags
+    _validate_provider(provider)
+    _validate_model(global_model)
+    _validate_effort(global_effort)
+    _validate_per_role_values(per_role["models"], _validate_model)
+    _validate_per_role_values(per_role["efforts"], _validate_effort)
 
 
 def _validate_per_role_values(
@@ -669,6 +708,15 @@ def analyze(
         "--verbose",
         help="Show debug output",
     ),
+    provider: str = typer.Option(
+        "anthropic",
+        "--provider",
+        envvar="SPECTRA_PROVIDER",
+        help=(
+            "LLM provider for all 8 agents: anthropic (ANTHROPIC_API_KEY, default) "
+            "or openai (OPENAI_API_KEY, gpt-6.3-astra)"
+        ),
+    ),
     model: str | None = typer.Option(
         None,
         "--model",
@@ -677,9 +725,7 @@ def analyze(
     effort: str | None = typer.Option(
         None,
         "--effort",
-        help=(
-            f"Default effort for the 6 specialists. Allowed: {', '.join(_ALLOWED_EFFORTS)} (xhigh/max Opus-tier only)"
-        ),
+        help=(f"Default effort for the 6 specialists. Allowed: {', '.join(_ALLOWED_EFFORTS)} ({_TOP_EFFORT_NOTE})"),
     ),
     meta_model: str | None = typer.Option(None, "--meta-model", help=_model_help("MetaPrompter")),
     meta_effort: str | None = typer.Option(None, "--meta-effort", help=_effort_help("MetaPrompter")),
@@ -811,26 +857,28 @@ def analyze(
 
     _validate_analyze_inputs(repo_url, fmt, fail_on, classification)
     overrides = _gather_and_validate_overrides(
-        model_effort=(model, effort),
-        per_role_models={
-            "meta": meta_model,
-            "critique": critique_model,
-            "architecture": architecture_model,
-            "security": security_model,
-            "quality": quality_model,
-            "documentation": documentation_model,
-            "dependency": dependency_model,
-            "performance": performance_model,
-        },
-        per_role_efforts={
-            "meta": meta_effort,
-            "critique": critique_effort,
-            "architecture": architecture_effort,
-            "security": security_effort,
-            "quality": quality_effort,
-            "documentation": documentation_effort,
-            "dependency": dependency_effort,
-            "performance": performance_effort,
+        global_flags=(model, effort, provider),
+        per_role={
+            "models": {
+                "meta": meta_model,
+                "critique": critique_model,
+                "architecture": architecture_model,
+                "security": security_model,
+                "quality": quality_model,
+                "documentation": documentation_model,
+                "dependency": dependency_model,
+                "performance": performance_model,
+            },
+            "efforts": {
+                "meta": meta_effort,
+                "critique": critique_effort,
+                "architecture": architecture_effort,
+                "security": security_effort,
+                "quality": quality_effort,
+                "documentation": documentation_effort,
+                "dependency": dependency_effort,
+                "performance": performance_effort,
+            },
         },
         json_overrides=(model_overrides, effort_overrides),
     )
@@ -839,7 +887,16 @@ def analyze(
     # artifacts can coexist on disk (and never overwrite each other).
     suffixed_output = _classification_filename(str(output), classification)
 
-    _print_run_header(repo_url, suffixed_output, fmt, classification, quick=quick)
+    _print_run_header(
+        _RunHeader(
+            repo_url=repo_url,
+            output_path=suffixed_output,
+            fmt=fmt,
+            classification=classification,
+            quick=quick,
+            provider=provider,
+        )
+    )
     if max_cost_usd is not None:
         _emit_cost_preflight_warning(max_cost_usd)
 

@@ -1,8 +1,8 @@
 # Sub-Processors
 
 **Status:** Authoritative list — versioned in this repository.
-**Version:** 0.1 (initial declaration, v0.5.0 baseline)
-**Last reviewed:** 2026-04-29
+**Version:** 0.2 (adds OpenAI, L.L.C., used only when the Customer selects it)
+**Last reviewed:** 2026-12-23
 **Owner:** Spectra Engineering (Vivek Kumar, Head of Engineering)
 
 This document declares every Sub-Processor that Processes Customer Data on
@@ -21,25 +21,30 @@ will be announced in [`CHANGELOG.md`](../../CHANGELOG.md) at least thirty
 
 | Sub-processor       | Service     | Purpose                                            | Region                                                        | Retention                                                          | Customer can opt out                                  |
 | ------------------- | ----------- | -------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------- |
-| **Anthropic, PBC**  | Claude API  | LLM inference for the eight specialist agents      | United States (default); EU via Amazon Bedrock or Google Vertex AI (Q4 capability #14) | Per Anthropic's Commercial Terms — default 30 days, 0 days under ZDR | Yes — `--zdr` flag (Q2 capability #15, in flight)     |
+| **Anthropic, PBC**  | Claude API  | LLM inference for the eight specialist agents (default provider) | United States (default); EU via Amazon Bedrock or Google Vertex AI (Q4 capability #14) | Per Anthropic's Commercial Terms — default 30 days, 0 days under ZDR | Yes — `--zdr` flag (Q2 capability #15, in flight)     |
+| **OpenAI, L.L.C.**  | OpenAI API (Responses) | LLM inference for the eight agents, **only when the Customer selects `--provider openai`** | United States (default); regional options per OpenAI's data residency terms | Per OpenAI's API data controls — abuse-monitoring logs up to 30 days, excluded under OpenAI ZDR (approval-gated); not used for training by default; Spectra sends `store: false` | Yes — it is off unless selected; the default provider is Anthropic |
 
 ---
 
 ## Notes
 
 **Spectra has no other Sub-Processors.** No analytics provider, no error
-reporter, no telemetry pipeline, no third-party logging service. The only
-outbound network calls Spectra makes during a scan are:
+reporter, no telemetry pipeline, no third-party logging service. Each scan
+uses exactly one LLM provider, chosen by the Customer. The only outbound
+network calls Spectra makes during a scan are:
 
 1. To the Customer-specified Git host (`git clone --depth 1 --no-tags`),
    which is a Customer relationship and not a Spectra Sub-Processor.
-2. To Anthropic's API for LLM inference, as declared above.
+2. To the selected LLM provider's API for inference, as declared above:
+   Anthropic by default, or OpenAI when the Customer passes
+   `--provider openai` (or sets `SPECTRA_PROVIDER=openai`). A scan on one
+   provider sends nothing to the other.
 
 No Customer Data is transmitted to PyPI, GitHub Actions infrastructure,
 or any other third party as part of normal Service operation. Spectra
 does not aggregate Customer code across customers, persist it on Spectra
-infrastructure, or transmit it outside the single Anthropic API call per
-agent invocation. The local SQLite cache lives on the Customer's machine
+infrastructure, or transmit it outside the single LLM API call per agent
+invocation. The local SQLite cache lives on the Customer's machine
 under `${XDG_CACHE_HOME:-~/.cache}/spectra/$UID/cache.db`; no Spectra
 process ever reads from a Customer's cache.
 
@@ -73,6 +78,15 @@ Spectra does not enforce ZDR on the Customer's behalf today. Q2 capability
 key is not associated with a ZDR-enabled organisation; once shipped, this
 gives the Customer a deterministic enforcement point rather than a
 trust-but-verify posture.
+
+---
+
+## Change history
+
+| Version | Release | Change | Notice |
+|---|---|---|---|
+| 0.2 | no earlier than 2027-01-22 | Added **OpenAI, L.L.C.** for LLM inference, used only when the Customer selects `--provider openai`. The default provider and every existing data flow are unchanged. | Announced in `CHANGELOG.md` on 2026-12-23. The first release that includes it ships at least 30 days after that notice. |
+| 0.1 | v0.5.0 | Initial declaration: Anthropic, PBC. | — |
 
 ---
 

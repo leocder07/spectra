@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from hashlib import blake2b
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.adapters.cli_controller import (
@@ -69,6 +69,7 @@ from spectra.entities.disclaimer import disclaimer_payload
 from spectra.entities.enums import AgentRole
 from spectra.entities.errors import ERRORS, AgentError, PolicyGateError, SpectraError
 from spectra.entities.models import (
+    DEFAULT_AGENT_CONFIGS_BY_PROVIDER,
     AgentRunConfig,
     AnalysisReport,
     AnalysisRequest,
@@ -108,6 +109,7 @@ from spectra.infrastructure.local_file_memory_adapter import LocalFileMemoryAdap
 from spectra.infrastructure.logging_decorator import LoggingDecorator
 from spectra.infrastructure.memory_paths import memory_db_for, resolve_memory_dir
 from spectra.infrastructure.observability import OtelTracerAdapter
+from spectra.infrastructure.openai_adapter import OpenAIAdapter
 from spectra.infrastructure.pathspec_filter_adapter import PathspecFilterAdapter
 from spectra.infrastructure.receipt_signer import ReceiptSigner
 from spectra.infrastructure.redis_cache_adapter import RedisCacheAdapter
@@ -120,9 +122,9 @@ from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
 from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
 from spectra.use_cases.identity_resolver import resolve_actor
-from spectra.use_cases.interfaces import ReportStorePort, TracerPort, is_local_path
+from spectra.use_cases.interfaces import LLMGateway, ReportStorePort, TracerPort, is_local_path
 from spectra.use_cases.preflight import PreflightConfig, run_preflight
-from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
+from spectra.use_cases.resolve_agent_configs import resolve_agent_configs, resolve_provider
 from spectra.use_cases.source_file_selection import (
     MAX_HEURISTIC_FILES,
     MAX_HEURISTIC_TOKENS,
@@ -132,8 +134,24 @@ from spectra.use_cases.source_file_selection import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from spectra.use_cases.interfaces import AuditPort, CachePort, LLMGateway
+    from spectra.entities.models import LLMProvider
+    from spectra.use_cases.interfaces import AuditPort, CachePort
     from spectra.use_cases.orchestrate_agents import AnalysisAgent
+
+
+class _ClosableAdapter(LLMGateway, Protocol):
+    """Raw provider adapter: the innermost gateway plus pool cleanup."""
+
+    async def close(self) -> None:
+        """Release the adapter's HTTP connection pool."""
+        ...
+
+
+# Environment variable holding the API key for each ``--provider``.
+_API_KEY_ENV: dict[str, str] = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
+}
 
 # CLI flag default — when --otel-endpoint is omitted, no tracer is wired
 # (NoopTracerAdapter via PipelineContext default). This keeps the install
@@ -196,15 +214,22 @@ class _DepBundle:
     """
 
     observer: RichProgressReporter
-    adapter: AnthropicAdapter
+    adapter: _ClosableAdapter
     gateway: LLMGateway
 
 
-def _wire_dependencies(api_key: str) -> _DepBundle:
+def _build_adapter(api_key: str, provider: LLMProvider) -> _ClosableAdapter:
+    """Build the raw provider adapter (ADR-026 sibling adapters)."""
+    if provider == "openai":
+        return OpenAIAdapter(api_key=api_key)
+    return AnthropicAdapter(api_key=api_key)
+
+
+def _wire_dependencies(api_key: str, provider: LLMProvider = "anthropic") -> _DepBundle:
     """Build the LLM decorator chain and bundle it with the observer.
 
     Decorator chain (innermost → outermost):
-        AnthropicAdapter (raw API)
+        AnthropicAdapter or OpenAIAdapter (raw API, per ``provider``)
         → RetryDecorator     (exponential backoff 1s/2s/4s, max 3)
         → LoggingDecorator   (call logging + timing)
 
@@ -214,7 +239,7 @@ def _wire_dependencies(api_key: str) -> _DepBundle:
     its httpx connection pool in the ``finally`` block.
     """
     observer = RichProgressReporter()
-    adapter = AnthropicAdapter(api_key=api_key)
+    adapter = _build_adapter(api_key, provider)
     retry = RetryDecorator(adapter, max_retries=3, backoff_base=1.0)
     gateway = LoggingDecorator(retry, observer=observer)
     return _DepBundle(observer=observer, adapter=adapter, gateway=gateway)
@@ -275,7 +300,7 @@ def _assemble_context(
         observer=deps.observer,
         source_files=source_files,
         cache_port=_as_cache_port(cache),
-        cache_key_factory=_make_cache_key_factory() if cache else None,
+        cache_key_factory=_make_cache_key_factory(resolve_provider(agent_overrides or {})) if cache else None,
         force_cache_bypass=force,
         audit_port=audit_port,
         actor=actor,
@@ -540,21 +565,24 @@ async def _run_analysis(
         Completed analysis report.
 
     Raises:
-        RuntimeError: If ``ANTHROPIC_API_KEY`` is not set.
+        RuntimeError: If the provider's API key (``ANTHROPIC_API_KEY`` or
+            ``OPENAI_API_KEY``) is not set.
         ReportError: If report rendering fails (SPEC-009).
         SecretDetectedError: SPEC-011 when secrets are detected and
             ``allow_secrets`` is False.
         PolicyGateError: SPEC-013 when the policy gate rejects the report.
     """
-    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    provider = resolve_provider(agent_overrides or {})
+    key_env = _API_KEY_ENV[provider]
+    api_key = os.environ.get(key_env, "")
     if not api_key:
-        msg = "ANTHROPIC_API_KEY environment variable is required"
+        msg = f"{key_env} environment variable is required"
         raise RuntimeError(msg)
 
-    deps = _wire_dependencies(api_key)
+    deps = _wire_dependencies(api_key, provider)
     git = GitAdapter()
     report_renderer = ReportAdapter()
-    cache = _provision_cache(no_cache=no_cache, cache_remote=cache_remote)
+    cache = _provision_cache(no_cache=no_cache, cache_remote=cache_remote, provider=provider)
     tracer = _build_tracer(otel_endpoint, team)
     rate_coordinator = _build_rate_coordinator(rate_limit_rpm, rate_coordinator_url)
     notifier = _build_notifier_safe(notify_webhook)
@@ -815,6 +843,7 @@ def _provision_cache(
     *,
     no_cache: bool,
     cache_remote: str | None = None,
+    provider: LLMProvider = "anthropic",
 ) -> _CACHE_BACKEND | None:
     """Build the cache adapter (when enabled) and bind the Phase 3 run context.
 
@@ -834,7 +863,7 @@ def _provision_cache(
         local=local,
         secret=_resolve_cache_secret(),
     )
-    _bind_cache_run_context(cache)
+    _bind_cache_run_context(cache, provider)
     return cache
 
 
@@ -1011,7 +1040,7 @@ def _close_cache_quietly(cache: _CACHE_BACKEND | None) -> None:
 # ── Phase 2: cache key composition ───────────────────────────
 
 
-def _make_cache_key_factory() -> Callable[[str], RepoCacheKey]:
+def _make_cache_key_factory(provider: LLMProvider = "anthropic") -> Callable[[str], RepoCacheKey]:
     """Return a factory binding model + prompt + spectra + schema versions.
 
     The factory only takes the per-run ``repo_signature``; everything
@@ -1019,7 +1048,7 @@ def _make_cache_key_factory() -> Callable[[str], RepoCacheKey]:
     root preserves the dependency rule — the use case never imports
     ``specialist_prompts`` or ``critique_agent``.
     """
-    model_versions = _composite_model_versions()
+    model_versions = _composite_model_versions(provider)
     prompt_versions = _composite_prompt_versions()
 
     def _factory(repo_signature: str) -> RepoCacheKey:
@@ -1034,15 +1063,22 @@ def _make_cache_key_factory() -> Callable[[str], RepoCacheKey]:
     return _factory
 
 
-@lru_cache(maxsize=1)
-def _composite_model_versions() -> str:
+@lru_cache(maxsize=2)
+def _composite_model_versions(provider: LLMProvider = "anthropic") -> str:
     """Canonical sort of model IDs across all 8 agents.
 
-    Memoized: the model IDs and ``SPECIALIST_CONFIGS`` are import-time
-    constants, so the composition is deterministic for the lifetime of
-    the process. Avoids repeating the sort + set-dedup on every cache
-    bind / key-factory build.
+    Memoized per provider: the model IDs and ``SPECIALIST_CONFIGS`` are
+    import-time constants, so the composition is deterministic for the
+    lifetime of the process. Avoids repeating the sort + set-dedup on
+    every cache bind / key-factory build.
+
+    The provider is part of the key so a report cached from one provider
+    never serves a run on the other. The Anthropic string is unchanged
+    from earlier releases, so existing caches stay valid.
     """
+    if provider != "anthropic":
+        defaults = DEFAULT_AGENT_CONFIGS_BY_PROVIDER[provider]
+        return provider + ":" + "|".join(sorted({cfg.model for cfg in defaults.values()}))
     models = sorted({cfg[3] for cfg in SPECIALIST_CONFIGS.values()})
     # Add MetaPrompter and Critique model IDs (both Opus 4.7 today; sort dedups).
     models.append("claude-opus-4-7")  # MetaPrompter
@@ -1069,10 +1105,10 @@ def _composite_prompt_versions() -> str:
     return digest.hexdigest()
 
 
-def _bind_cache_run_context(cache: _CACHE_BACKEND) -> None:
+def _bind_cache_run_context(cache: _CACHE_BACKEND, provider: LLMProvider = "anthropic") -> None:
     """Atomically bind the four versions used by every Phase 3 cache key."""
     cache.bind_run_context(
-        model_versions=_composite_model_versions(),
+        model_versions=_composite_model_versions(provider),
         prompt_versions=_composite_prompt_versions(),
         schema_version=SCHEMA_VERSION,
         spectra_version=_SPECTRA_VERSION,

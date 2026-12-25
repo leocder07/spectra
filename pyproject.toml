@@ -12,7 +12,7 @@ requires-python = ">=3.12"
 authors = [
     {name = "Vivek Kumar", email = "vivek@proxie.in"},
 ]
-keywords = ["code-analysis", "ai-agents", "code-review", "clean-architecture", "claude", "anthropic", "multi-agent"]
+keywords = ["code-analysis", "ai-agents", "code-review", "clean-architecture", "claude", "anthropic", "openai", "codex", "multi-agent"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -32,6 +32,10 @@ dependencies = [
     # current pre-1.0 stream so a future v1.0 (which can break us) needs
     # an explicit PR rather than a transitive lockfile bump.
     "anthropic>=0.40,<1.0",
+    # OpenAI provider (--provider openai). 2.45 is the first SDK release
+    # that types reasoning effort "max"; <3.0 keeps the next major behind
+    # an explicit PR.
+    "openai>=2.45,<3.0",
     "typer>=0.12,<1.0",
     "rich>=13,<15",
     "pydantic>=2.5,<3.0",
