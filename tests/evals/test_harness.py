@@ -38,6 +38,11 @@ def store(tmp_path) -> Store:
     return Store(tmp_path / "evals")
 
 
+def _run(coro):
+    """Run ``coro`` on its own loop, leaving no loop behind for later tests."""
+    return asyncio.run(coro, loop_factory=asyncio.new_event_loop)
+
+
 async def _record_set(store: Store, name: str) -> None:
     for case in store.cases():
         for variant in VARIANTS:
@@ -89,15 +94,15 @@ def test_prompt_hash_ignores_only_the_fence_token():
     assert prompt_sha256("s", "x") != prompt_sha256("t", "x")
 
 
-async def test_capture_stores_model_effort_and_hash():
+def test_capture_stores_model_effort_and_hash():
     store, model = Store(), _FakeModel()
-    responses = await capture_responses(store.files(store.cases()[0], "flawed"), model)
+    responses = _run(capture_responses(store.files(store.cases()[0], "flawed"), model))
     assert model.calls == len(ROLES)
     assert all(r.model and r.effort and r.prompt_sha256 for r in responses.values())
 
 
 def test_recorded_set_replays_and_then_goes_stale(store):
-    asyncio.run(_record_set(store, "fake"), loop_factory=asyncio.new_event_loop)
+    _run(_record_set(store, "fake"))
     result = evaluate(store, "fake")
     assert result.kind == "recorded"
     assert result.models == ("claude-opus-4-7",)
