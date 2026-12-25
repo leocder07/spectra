@@ -24,6 +24,7 @@ import logging
 import re
 import tomllib
 from collections.abc import Callable, Iterable
+from urllib.parse import quote
 
 from spectra.entities.sbom import SbomComponent
 
@@ -119,9 +120,7 @@ def detect_npm_components(
                 if not isinstance(name, str) or not isinstance(version_spec, str):
                     continue
                 version = _strip_npm_range(version_spec)
-                # Scoped packages (``@anthropic-ai/sdk``) keep their full
-                # name in the purl after URL-encoding the slash.
-                purl_name = name.replace("/", "%2F") if name.startswith("@") else name
+                purl_name = _npm_purl_name(name)
                 purl = f"pkg:npm/{purl_name}@{version}" if version else f"pkg:npm/{purl_name}"
                 out.append(
                     SbomComponent(
@@ -133,6 +132,15 @@ def detect_npm_components(
                     ),
                 )
     return tuple(out)
+
+
+def _npm_purl_name(name: str) -> str:
+    """Percent-encode an npm name for a purl: ``@scope/pkg`` → ``%40scope/pkg``.
+
+    The purl spec makes the scope a namespace segment, so its ``@`` is
+    encoded and the ``/`` after it stays a separator.
+    """
+    return quote(name, safe="/")
 
 
 def _strip_npm_range(spec: str) -> str | None:

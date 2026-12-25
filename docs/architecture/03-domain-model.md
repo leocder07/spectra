@@ -77,7 +77,7 @@ Aggregate root for the pipeline result. Carries the deduplicated findings, the s
 
 ### `Codebase` ([`models.py:284`](../../src/spectra/entities/models.py))
 
-Representation of the cloned (or local) repository. `file_tree` is a sorted tuple — order matters because it feeds `compute_repo_signature(file_tree)` and any path drift would invalidate the cache. The MetaPrompter never receives the contents — only this `file_tree` ([CLAUDE.md — Agent Hard Rule #1](../../CLAUDE.md)).
+Representation of the cloned (or local) repository. `file_tree` is a sorted tuple — order matters because it feeds `compute_repo_signature(file_tree)` and any path drift changes the repo's identity in history and audit. The report cache also hashes file contents. The MetaPrompter never receives the contents — only this `file_tree` ([CLAUDE.md — Agent Hard Rule #1](../../CLAUDE.md)).
 
 ## Cache entities
 

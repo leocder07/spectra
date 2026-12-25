@@ -2028,7 +2028,7 @@ class TestPhase3PartitionByCache:
         sample_finding,
     ):
         from spectra.entities.models import BatchPrompt
-        from spectra.use_cases.analyze_repository import partition_by_cache
+        from spectra.use_cases.analyze_repository import CacheScope, partition_by_cache
 
         batch_a = BatchPrompt(
             batch_id="a",
@@ -2043,7 +2043,7 @@ class TestPhase3PartitionByCache:
             prompt_text="prompt-b",
         )
         cache = _make_batch_cache_mock(hits={("security", "a"): (sample_finding,)})
-        cached, fresh = partition_by_cache([batch_a, batch_b], cache, "security")
+        cached, fresh = partition_by_cache([batch_a, batch_b], cache, CacheScope("security"))
         assert cached == (sample_finding,)
         assert fresh == [batch_b]
 
@@ -2244,7 +2244,7 @@ class TestPhase3PipelineCacheIntegration:
         # (mimicking a critique-prompt edit) and assert no batch hits.
         from spectra.entities.models import BatchPrompt
         from spectra.infrastructure.cache_adapter import SqliteCacheAdapter
-        from spectra.use_cases.analyze_repository import partition_by_cache
+        from spectra.use_cases.analyze_repository import CacheScope, partition_by_cache
 
         path = codebase.local_path
         del path  # unused; just keeping the fixture wired
@@ -2284,19 +2284,19 @@ class TestPhase3PipelineCacheIntegration:
                 file_hashes=("h",),
                 prompt_text="p",
             )
-            cached, fresh = partition_by_cache([batch], adapter, "security")
+            cached, fresh = partition_by_cache([batch], adapter, CacheScope("security"))
             assert cached == ()
             assert fresh == [batch]
             adapter.close()
 
 
 def _expected_batch_id(file_paths: tuple[str, ...]) -> str:
-    """Mirror the production batch_id: blake2b(sorted(file_hashes)).
+    """Mirror the production batch_id: blake2b(sorted((path, file_hash))).
 
     Tests use ``_make_phase3_git_port`` which returns path-dependent
     bytes (``# content of <path>``). compute_file_hashes uses
     blake2b(file_bytes, digest_size=16). batch_id then uses
-    blake2b(sorted(file_hashes), digest_size=8).
+    blake2b(sorted((path, file_hash)), digest_size=8).
     """
     from hashlib import blake2b as _blake2b
 
@@ -2304,9 +2304,8 @@ def _expected_batch_id(file_paths: tuple[str, ...]) -> str:
     for path in file_paths:
         h = _blake2b(digest_size=16)
         h.update(f"# content of {path}".encode())
-        file_hashes.append(h.hexdigest())
+        file_hashes.append((path, h.hexdigest()))
     digest = _blake2b(digest_size=8)
-    for fh in sorted(file_hashes):
-        digest.update(fh.encode("utf-8"))
-        digest.update(b"\x00")
+    for path, fh in sorted(file_hashes):
+        digest.update(f"{path}\x00{fh}\x00".encode())
     return digest.hexdigest()
