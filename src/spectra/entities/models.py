@@ -46,8 +46,10 @@ suitable for sharing outside the organization. See capability #56.
 EXCELLENT_SCORE: float = 90.0
 """Threshold for an excellent dimension score."""
 
-DEFAULT_DIMENSION_SCORE: float = 70.0
-"""Score assigned to a dimension with zero findings."""
+DEFAULT_DIMENSION_SCORE: float = 100.0
+"""Score for a dimension whose agent ran and reported nothing. Failed agents are
+left out of the grade instead. Must not be lower than any score with findings,
+or fixing the last finding would lower the grade."""
 
 MIN_CONFIDENCE: float = 0.7
 """Minimum confidence for a finding to be included in the report."""
