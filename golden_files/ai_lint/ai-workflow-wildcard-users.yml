@@ -1,0 +1,73 @@
+- id: any-user-may-trigger
+  why: The wildcard turns off the action's write-access check.
+  expect: [ai-workflow-wildcard-users, ai-workflow-ungated-comment-trigger]
+  files:
+    .github/workflows/triage.yml: |
+      on: issues
+      jobs:
+        triage:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+              with:
+                allowed_non_write_users: "*"
+                prompt: Triage the issue
+- id: any-bot-on-pull-request
+  why: Any GitHub App can act as a bot on a public repository.
+  expect: [ai-workflow-wildcard-users]
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+              with:
+                allowed_bots: "*"
+- id: wildcard-on-manual-runs-only
+  why: Only people with write access can start workflow_dispatch.
+  expect: []
+  files:
+    .github/workflows/review.yml: |
+      on: workflow_dispatch
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+              with:
+                allowed_bots: "*"
+- id: named-bot
+  why: One named bot is allowed, not everyone.
+  expect: []
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+              with:
+                allowed_bots: "renovate[bot]"
+- id: wildcard-in-an-action-only-run-manually
+  why: The only workflow that calls the action is started by people with write access.
+  expect: []
+  known_gap: A local action is checked on its own, because other workflows or repositories may call it.
+  files:
+    .github/actions/review/action.yml: |
+      runs:
+        using: composite
+        steps:
+          - uses: anthropics/claude-code-action@v1
+            with:
+              allowed_bots: "*"
+    .github/workflows/review.yml: |
+      on: workflow_dispatch
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+            - uses: ./.github/actions/review

@@ -5,6 +5,10 @@ Action is broken, Spectra's maintainers find out before users do.
 
 Workflow: [`.github/workflows/spectra-dogfood.yml`](../.github/workflows/spectra-dogfood.yml)
 
+A second workflow, [`spectra-ai-lint.yml`](../.github/workflows/spectra-ai-lint.yml),
+runs the Action in its keyless `ai-lint` mode on every PR, forks included. The
+rest of this page is about the graded run, which needs an API key.
+
 ## What runs, and when
 
 | Trigger | What happens |

@@ -105,3 +105,15 @@ def test_sarif_uri_is_percent_encoded(tmp_path: Path) -> None:
     runner.invoke(app, ["ai-lint", str(tmp_path), "--format", "sarif", "-o", str(out)])
     uri = json.loads(out.read_text(encoding="utf-8"))["runs"][0]["results"][0]["locations"][0]
     assert uri["physicalLocation"]["artifactLocation"]["uri"] == "docs/%23draft/AGENTS.md"
+
+
+def test_wrapping_cannot_create_a_workflow_command(tmp_path: Path) -> None:
+    # 80 columns would otherwise break the line right before "::stop-commands".
+    padding = "a " * 40
+    step = f'      - uses: anthropics/claude-code-action@v1\n        with:\n          prompt: "{padding}'
+    text = "on: pull_request\njobs:\n  r:\n    runs-on: x\n    steps:\n" + step
+    text += '::stop-commands::x ##[add-mask]y ${{ github.event.pull_request.title }}"\n'
+    result = runner.invoke(app, ["ai-lint", str(_repo(tmp_path, text))])
+    assert "::stop-commands" in result.output
+    assert not any(line.lstrip().startswith("::") for line in result.output.splitlines())
+    assert "##[" not in result.output
