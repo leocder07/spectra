@@ -3,6 +3,9 @@
 ``ReplayGateway`` holds no client and no key, so a replay cannot reach a
 model. ``CapturingGateway`` wraps a gateway the caller supplies; nothing in
 this package builds a live one.
+
+The gateway methods exceed the project's 3-parameter limit because they
+implement ``LLMGateway``, whose signature the agents call.
 """
 
 from __future__ import annotations

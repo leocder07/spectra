@@ -6,7 +6,7 @@ from evals.models import CaseResult, EvalError, EvalResult, Summary
 
 SYNTHETIC_NOTICE = (
     "SYNTHETIC: these responses were written by hand. The numbers check the\n"
-    "harness and Spectra's own scoring code. They say nothing about any model."
+    "harness and Spectra's own scoring code. They say nothing about any model"
 )
 
 
