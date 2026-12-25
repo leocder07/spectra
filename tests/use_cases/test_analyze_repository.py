@@ -800,6 +800,13 @@ class TestSeverityAdjustments:
         assert result[0].severity == "critical"
         assert result[0].validated_by_critique is True
 
+    @pytest.mark.parametrize(("raw", "expected"), [("High", "high"), (" LOW ", "low"), ("severe", "critical")])
+    def test_normalises_adjusted_severity(self, raw, expected):
+        """An unrecognised severity would score as no penalty at all."""
+        finding = _finding("security", "critical")
+        critique = json.dumps({"severity_adjustments": [{"id": finding.id, "adjusted_severity": raw}]})
+        assert _apply_critique((finding,), critique)[0].severity == expected
+
     def test_adjusts_and_rejects(self):
         f1 = _finding("security", "high", line=1)
         f2 = _finding("quality", "medium", line=2)

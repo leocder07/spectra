@@ -25,7 +25,7 @@ from hashlib import blake2b
 from typing import TYPE_CHECKING, cast, get_args
 
 from spectra.entities.audit import AuditEvent, AuditTarget, Identity, new_event_id
-from spectra.entities.enums import AgentRole, Dimension
+from spectra.entities.enums import AgentRole, Dimension, coerce_severity
 from spectra.entities.errors import ERRORS, strip_code_fence
 from spectra.entities.models import (
     DEFAULT_DIMENSION_SCORE,
@@ -1901,12 +1901,16 @@ def _adjust_finding(
     finding: Finding,
     adj_map: dict[str, str],
 ) -> Finding:
-    """Apply severity adjustment to a single finding."""
+    """Apply severity adjustment to a single finding.
+
+    ``model_copy`` skips validation, and an unknown severity carries no
+    penalty, so normalise here and keep the original when unrecognised.
+    """
     if finding.id not in adj_map:
         return finding
     return finding.model_copy(
         update={
-            "severity": adj_map[finding.id],
+            "severity": coerce_severity(adj_map[finding.id], default=finding.severity),
             "validated_by_critique": True,
         },
     )
