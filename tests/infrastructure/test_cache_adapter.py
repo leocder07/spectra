@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import secrets
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -53,8 +54,8 @@ def _peek_connect(path: Path, secret: bytes | None = None):
         conn = _cipher.connect(str(path))
         key_hex = _derive_encryption_key(CacheSecret(value=secret))
         conn.execute(f"PRAGMA key = \"x'{key_hex}'\"")
-        return conn
-    return sqlite3.connect(str(path))
+        return closing(conn)
+    return closing(sqlite3.connect(str(path)))
 
 
 # ── Helpers ────────────────────────────────────────────────────
@@ -85,8 +86,10 @@ def cache_path(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def adapter(cache_path: Path) -> SqliteCacheAdapter:
-    return SqliteCacheAdapter(db_path=cache_path)
+def adapter(cache_path: Path) -> Iterator[SqliteCacheAdapter]:
+    built = SqliteCacheAdapter(db_path=cache_path)
+    yield built
+    built.close()
 
 
 # ── Schema initialization ──────────────────────────────────────
@@ -94,7 +97,7 @@ def adapter(cache_path: Path) -> SqliteCacheAdapter:
 
 class TestInitSchema:
     def test_init_creates_schema(self, cache_path: Path):
-        SqliteCacheAdapter(db_path=cache_path)
+        SqliteCacheAdapter(db_path=cache_path).close()
         assert cache_path.exists()
         with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -102,14 +105,14 @@ class TestInitSchema:
         assert "hit_log" in tables
 
     def test_concurrent_reads_via_wal(self, cache_path: Path):
-        SqliteCacheAdapter(db_path=cache_path)
+        SqliteCacheAdapter(db_path=cache_path).close()
         with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
         assert mode.lower() == "wal"
 
     def test_creates_parent_directory(self, tmp_path: Path):
         nested = tmp_path / "deep" / "nested" / "cache.db"
-        SqliteCacheAdapter(db_path=nested)
+        SqliteCacheAdapter(db_path=nested).close()
         assert nested.exists()
 
 
@@ -448,7 +451,7 @@ class TestPhase3Schema:
         self,
         cache_path: Path,
     ):
-        SqliteCacheAdapter(db_path=cache_path)
+        SqliteCacheAdapter(db_path=cache_path).close()
         with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert "findings_cache" in tables
@@ -457,7 +460,7 @@ class TestPhase3Schema:
     def test_init_schema_creates_portfolio_repos_table(self, cache_path: Path):
         # #26 — opening the cache adapter co-creates the portfolio registry
         # table so a single ``cache.db`` file backs both subsystems.
-        SqliteCacheAdapter(db_path=cache_path)
+        SqliteCacheAdapter(db_path=cache_path).close()
         with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert "portfolio_repos" in tables
@@ -588,7 +591,7 @@ class TestHitLogSchemaMigration:
         cache_path: Path,
     ):
         """hit_log gains dimension + batch_id columns at fresh-install time."""
-        SqliteCacheAdapter(db_path=cache_path)
+        SqliteCacheAdapter(db_path=cache_path).close()
         with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             cols = {row[1] for row in conn.execute("PRAGMA table_info(hit_log)")}
         assert "dimension" in cols
@@ -623,7 +626,7 @@ class TestHitLogSchemaMigration:
             conn.commit()
         # The adapter must run an ALTER TABLE migration and tolerate the
         # legacy row, defaulting its dimension/batch_id to "".
-        SqliteCacheAdapter(db_path=cache_path)
+        SqliteCacheAdapter(db_path=cache_path).close()
         with closing(sqlite3.connect(str(cache_path))) as conn, conn:
             rows = conn.execute("SELECT dimension, batch_id, hit FROM hit_log").fetchall()
         assert rows == [("", "", 1)]
@@ -852,9 +855,11 @@ def _secret(value: bytes | None = None) -> CacheSecret:
 
 
 @pytest.fixture
-def hmac_adapter(cache_path: Path) -> SqliteCacheAdapter:
-    """Return an adapter with a stable per-test HMAC secret bound."""
-    return SqliteCacheAdapter(db_path=cache_path, secret=_secret(b"\x01" * 32))
+def hmac_adapter(cache_path: Path) -> Iterator[SqliteCacheAdapter]:
+    """Yield an adapter with a stable per-test HMAC secret bound; close on teardown."""
+    built = SqliteCacheAdapter(db_path=cache_path, secret=_secret(b"\x01" * 32))
+    yield built
+    built.close()
 
 
 _FIXED_PEEK_SECRET = b"\x33" * 32
@@ -862,26 +867,26 @@ _FIXED_PEEK_SECRET = b"\x33" * 32
 
 class TestMacColumnSchema:
     def test_findings_cache_has_mac_column(self, cache_path: Path):
-        SqliteCacheAdapter(db_path=cache_path, secret=_secret(_FIXED_PEEK_SECRET))
+        SqliteCacheAdapter(db_path=cache_path, secret=_secret(_FIXED_PEEK_SECRET)).close()
         with _peek_connect(cache_path, _FIXED_PEEK_SECRET) as conn:
             cols = {row[1] for row in conn.execute("PRAGMA table_info(findings_cache)")}
         assert "mac" in cols
 
     def test_full_report_cache_has_mac_column(self, cache_path: Path):
-        SqliteCacheAdapter(db_path=cache_path, secret=_secret(_FIXED_PEEK_SECRET))
+        SqliteCacheAdapter(db_path=cache_path, secret=_secret(_FIXED_PEEK_SECRET)).close()
         with _peek_connect(cache_path, _FIXED_PEEK_SECRET) as conn:
             cols = {row[1] for row in conn.execute("PRAGMA table_info(full_report_cache)")}
         assert "mac" in cols
 
     def test_findings_batches_has_mac_column(self, cache_path: Path):
-        SqliteCacheAdapter(db_path=cache_path, secret=_secret(_FIXED_PEEK_SECRET))
+        SqliteCacheAdapter(db_path=cache_path, secret=_secret(_FIXED_PEEK_SECRET)).close()
         with _peek_connect(cache_path, _FIXED_PEEK_SECRET) as conn:
             cols = {row[1] for row in conn.execute("PRAGMA table_info(findings_batches)")}
         assert "mac" in cols
 
     def test_hit_log_does_not_have_mac_column(self, cache_path: Path):
         """hit_log is telemetry, not authenticated payload."""
-        SqliteCacheAdapter(db_path=cache_path, secret=_secret(_FIXED_PEEK_SECRET))
+        SqliteCacheAdapter(db_path=cache_path, secret=_secret(_FIXED_PEEK_SECRET)).close()
         with _peek_connect(cache_path, _FIXED_PEEK_SECRET) as conn:
             cols = {row[1] for row in conn.execute("PRAGMA table_info(hit_log)")}
         assert "mac" not in cols
@@ -1010,6 +1015,7 @@ class TestHmacRekeyMigration:
         got = adapter_b.get_findings("h", "security")
         assert got is not None
         assert got[0].id == "F-NEW"
+        adapter_b.close()
 
 
 class TestHmacBackwardCompat:
@@ -1024,6 +1030,7 @@ class TestHmacBackwardCompat:
         adapter.set_prompt_version("security", "p")
         adapter.put_findings("h", "security", (_make_finding(),), "m", "p")
         assert adapter.get_findings("h", "security") is not None
+        adapter.close()
 
 
 # ── ADR-012: Per-UID directory layout ──────────────────────────
@@ -1063,7 +1070,7 @@ class TestPerUidPath:
     ):
         """SqliteCacheAdapter creates its parent dir with mode 0700."""
         nested = tmp_path / "uid-7" / "cache.db"
-        SqliteCacheAdapter(db_path=nested)
+        SqliteCacheAdapter(db_path=nested).close()
         # Mask out anything beyond the permission bits.
         mode = nested.parent.stat().st_mode & 0o777
         assert mode == 0o700, f"expected 0700, got {oct(mode)}"
@@ -1074,7 +1081,7 @@ class TestPerUidPath:
     ):
         """The cache.db file is chmodded to 0600 after open."""
         nested = tmp_path / "uid-7" / "cache.db"
-        SqliteCacheAdapter(db_path=nested)
+        SqliteCacheAdapter(db_path=nested).close()
         mode = nested.stat().st_mode & 0o777
         assert mode == 0o600, f"expected 0600, got {oct(mode)}"
 
@@ -1122,6 +1129,7 @@ class TestCrossUserIsolation:
         adapter_b.set_prompt_version("security", "p")
         # UID-B opened a different file under .../1002/cache.db.
         assert adapter_b.get_findings("hash-uid-a", "security") is None
+        adapter_b.close()
 
 
 # ── ADR-012: Old-path migration ────────────────────────────────

@@ -9,6 +9,9 @@ file is safe.
 
 from __future__ import annotations
 
+import inspect
+import sqlite3
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -21,9 +24,11 @@ _NOW = datetime(2026, 4, 30, 12, 0, 0, tzinfo=UTC)
 
 
 @pytest.fixture
-def registry(tmp_path: Path) -> SqliteRepoRegistry:
-    """Open a fresh SQLite registry on a temp file."""
-    return SqliteRepoRegistry(db_path=tmp_path / "portfolio.db")
+def registry(tmp_path: Path) -> Iterator[SqliteRepoRegistry]:
+    """Open a fresh SQLite registry on a temp file; close it on teardown."""
+    reg = SqliteRepoRegistry(db_path=tmp_path / "portfolio.db")
+    yield reg
+    reg.close()
 
 
 class TestSqliteRepoRegistryAddAndList:
@@ -115,7 +120,10 @@ class TestSqliteRepoRegistryPersistence:
         first.close()
 
         second = SqliteRepoRegistry(db_path=db_path)
-        rows = second.list()
+        try:
+            rows = second.list()
+        finally:
+            second.close()
 
         assert len(rows) == 1
         assert rows[0].repo_url == "https://github.com/a/b"
@@ -153,3 +161,14 @@ class TestSqliteRepoRegistryStaleness:
         rows = registry.list()
 
         assert rows[0].is_stale(now=_NOW + timedelta(days=2), max_age=timedelta(days=7)) is False
+
+
+def test_registry_fixture_closes_connection_on_teardown(tmp_path: Path) -> None:
+    """The ``registry`` fixture closes its SQLite connection after the test."""
+    fixture_gen = registry.__wrapped__(tmp_path)
+    assert inspect.isgenerator(fixture_gen), "registry fixture must yield, not return"
+    reg = next(fixture_gen)
+    next(fixture_gen, None)  # resume past the yield so teardown runs
+
+    with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+        reg._conn.execute("SELECT 1")

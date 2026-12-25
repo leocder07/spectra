@@ -7,6 +7,7 @@ applied; runs in-process with zero infra.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -83,11 +84,13 @@ def _summary(
 
 
 @pytest.fixture
-def store(tmp_path: Path) -> SqliteReportStoreAdapter:
-    """Build a fresh sqlite report store for each test."""
+def store(tmp_path: Path) -> Iterator[SqliteReportStoreAdapter]:
+    """Build a fresh sqlite report store for each test; close it on teardown."""
     db_path = tmp_path / "history.db"
     apply_migrations(db_path)
-    return SqliteReportStoreAdapter(db_path=db_path)
+    adapter = SqliteReportStoreAdapter(db_path=db_path)
+    yield adapter
+    adapter.close()
 
 
 class TestSqliteReportStoreApplyMigrations:
