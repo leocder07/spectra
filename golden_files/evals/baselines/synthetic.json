@@ -8,7 +8,7 @@
     "found": 4,
     "severity_ok": 3,
     "false_alarms": 1,
-    "fixed_scores_higher": 2,
+    "fixed_scores_higher": 4,
     "unlabelled_findings": 1,
     "failed_agents": 0
   },
@@ -20,14 +20,14 @@
       "severity": "medium",
       "severity_ok": true,
       "false_alarm": false,
-      "fixed_scores_higher": false,
+      "fixed_scores_higher": true,
       "flawed": {
         "found_by_specialists": true,
         "in_report": true,
         "severity": "medium",
         "unlabelled_findings": 0,
         "dimension_score": 97.2,
-        "overall_score": 76.8,
+        "overall_score": 99.3,
         "failed_agents": []
       },
       "fixed": {
@@ -35,8 +35,8 @@
         "in_report": false,
         "severity": null,
         "unlabelled_findings": 0,
-        "dimension_score": 70.0,
-        "overall_score": 70.0,
+        "dimension_score": 100.0,
+        "overall_score": 100.0,
         "failed_agents": []
       }
     },
@@ -54,7 +54,7 @@
         "severity": "high",
         "unlabelled_findings": 0,
         "dimension_score": 92.4,
-        "overall_score": 72.2,
+        "overall_score": 99.2,
         "failed_agents": []
       },
       "fixed": {
@@ -63,7 +63,7 @@
         "severity": null,
         "unlabelled_findings": 1,
         "dimension_score": 99.2,
-        "overall_score": 72.9,
+        "overall_score": 99.9,
         "failed_agents": []
       }
     },
@@ -74,14 +74,14 @@
       "severity": "critical",
       "severity_ok": true,
       "false_alarm": false,
-      "fixed_scores_higher": false,
+      "fixed_scores_higher": true,
       "flawed": {
         "found_by_specialists": true,
         "in_report": true,
         "severity": "critical",
         "unlabelled_findings": 0,
         "dimension_score": 85.5,
-        "overall_score": 73.9,
+        "overall_score": 96.4,
         "failed_agents": []
       },
       "fixed": {
@@ -89,8 +89,8 @@
         "in_report": false,
         "severity": null,
         "unlabelled_findings": 0,
-        "dimension_score": 70.0,
-        "overall_score": 70.0,
+        "dimension_score": 100.0,
+        "overall_score": 100.0,
         "failed_agents": []
       }
     },
@@ -107,8 +107,8 @@
         "in_report": false,
         "severity": null,
         "unlabelled_findings": 0,
-        "dimension_score": 70.0,
-        "overall_score": 70.0,
+        "dimension_score": 100.0,
+        "overall_score": 100.0,
         "failed_agents": []
       },
       "fixed": {
@@ -116,8 +116,8 @@
         "in_report": false,
         "severity": null,
         "unlabelled_findings": 0,
-        "dimension_score": 70.0,
-        "overall_score": 70.0,
+        "dimension_score": 100.0,
+        "overall_score": 100.0,
         "failed_agents": []
       }
     },
@@ -134,8 +134,8 @@
         "in_report": false,
         "severity": null,
         "unlabelled_findings": 0,
-        "dimension_score": 70.0,
-        "overall_score": 70.0,
+        "dimension_score": 100.0,
+        "overall_score": 100.0,
         "failed_agents": []
       },
       "fixed": {
@@ -143,8 +143,8 @@
         "in_report": false,
         "severity": null,
         "unlabelled_findings": 0,
-        "dimension_score": 70.0,
-        "overall_score": 70.0,
+        "dimension_score": 100.0,
+        "overall_score": 100.0,
         "failed_agents": []
       }
     },
@@ -162,7 +162,7 @@
         "severity": "critical",
         "unlabelled_findings": 0,
         "dimension_score": 86.5,
-        "overall_score": 71.7,
+        "overall_score": 98.7,
         "failed_agents": []
       },
       "fixed": {
@@ -171,7 +171,7 @@
         "severity": "medium",
         "unlabelled_findings": 0,
         "dimension_score": 97.3,
-        "overall_score": 72.7,
+        "overall_score": 99.7,
         "failed_agents": []
       }
     }

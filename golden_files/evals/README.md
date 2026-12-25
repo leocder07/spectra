@@ -46,13 +46,12 @@ repo the line check is dropped: reporting the defect there at all is wrong.
 
 Results are counts because six cases are too few for percentages.
 
-## Known result: a clean dimension scores 70
+## Known result: undetected defects score 100
 
-In the baseline, fixing the only defect lowers the score in two cases
-(`sql-injection` 85.5 to 70.0, `layer-violation` 97.2 to 70.0). A dimension with
-no findings gets `DEFAULT_DIMENSION_SCORE`, which is 70, while one low finding
-costs at most 1 point from 100. The baseline records this behaviour. It does not
-endorse it.
+A dimension with no findings scores 100, so fixing the last finding never lowers
+a grade. The other side of that rule shows in `stale-docs` and
+`swallowed-error`: a defect that never reaches the report costs nothing. Read
+the scores together with "defects in the final report".
 
 ## Stored responses
 

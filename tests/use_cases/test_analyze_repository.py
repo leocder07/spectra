@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from itertools import combinations
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -348,7 +349,7 @@ class TestAnalyzeRepository:
 
 class TestEstimateScore:
     def test_no_findings(self):
-        assert _estimate_score([]) == 70.0
+        assert _estimate_score([]) == 100.0
 
     def test_critical_penalty(self):
         findings = [_finding("security", "critical")]
@@ -381,8 +382,9 @@ class TestEstimateScore:
         assert _estimate_score(findings, llm_score=0.0) == 93.6
         assert _estimate_score(findings, llm_score=100.0) == 93.6
 
-    def test_cap_at_100(self):
-        assert _estimate_score([]) == 70.0
+    def test_removing_the_last_finding_never_lowers_the_score(self):
+        for severity in ("critical", "high", "medium", "low", "info"):
+            assert _estimate_score([]) >= _estimate_score([_finding("security", severity)])
 
 
 # ── _compute_scorecard ──────────────────────────────────────────
@@ -399,6 +401,13 @@ class TestComputeScorecard:
         dims = {d.dimension for d in card.dimensions}
         assert "architecture" not in dims
         assert len(card.dimensions) == 5
+
+    def test_clean_repo_scores_100_whichever_agents_fail(self):
+        """Rounded weights must not push the overall score past 100."""
+        roles = ["architecture", "security", "quality", "documentation", "dependency", "performance"]
+        for count in range(len(roles)):
+            for failed in combinations(roles, count):
+                assert _compute_scorecard((), list(failed)).overall_score == 100.0
 
     def test_weights_rebalanced(self):
         card = _compute_scorecard((), ["architecture"])
@@ -1238,8 +1247,8 @@ class TestEstimateScoreEdgeCases:
         assert _estimate_score(findings) == 79.2
 
     def test_blended_score_with_no_findings(self):
-        # No findings = default 70, but with llm_score
-        assert _estimate_score([], llm_score=90.0) == 70.0  # no findings returns default
+        # No findings scores 100 whatever the LLM said
+        assert _estimate_score([], llm_score=90.0) == 100.0
 
     def test_llm_score_high_does_not_inflate_penalty(self):
         # PR #60: penalty-only. Even llm_score=100 cannot raise the score
@@ -1330,7 +1339,7 @@ class TestEstimateScoreParametrized:
         assert _estimate_score(findings) == expected
 
     def test_all_zero_llm_with_zero_findings(self):
-        assert _estimate_score([]) == 70.0
+        assert _estimate_score([]) == 100.0
 
     def test_penalty_only_formula_exact(self):
         # PR #60: penalty-only deterministic formula. llm_score is ignored.

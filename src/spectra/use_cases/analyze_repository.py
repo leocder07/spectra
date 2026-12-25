@@ -2040,7 +2040,9 @@ def _finalize_scorecard(
     findings: tuple[Finding, ...],
 ) -> ScoreCard:
     """Compute overall score and build the ScoreCard."""
-    overall = sum(d.score * d.weight for d in dimensions)
+    # Weights are rounded, so after an agent failure they can sum to just over 1.
+    total_weight = sum(d.weight for d in dimensions) or 1.0
+    overall = sum(d.score * d.weight for d in dimensions) / total_weight
     return ScoreCard(
         overall_score=round(overall, 1),
         overall_grade=score_to_grade(overall),
