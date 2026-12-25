@@ -60,10 +60,11 @@ The Phase 2 `RepoCacheKey` and Phase 3 `BatchCacheKey` ([`entities/models.py`](.
 
 The use case adds the inputs that vary per run ([`use_cases/cache_identity.py`](../../src/spectra/use_cases/cache_identity.py)):
 
-- **`RepoCacheKey.repo_signature`** digests every path with its content hash, quick mode, and active and expired waivers. It differs from the path-only `repo_signature` that history, audit and receipts use to identify a repo. It is computed once, before any agent runs.
+- **`RepoCacheKey.repo_signature`** is `<repo>:<inputs>`. The first part is the path-only signature that history and audit use, so `cache clear <repo_sig>` finds the row. The second digests every path with its content hash, quick mode, and active and expired waivers. It is computed once, before any agent runs, from the text the agents are given.
 - **`RepoCacheKey.model_versions`** adds every agent's resolved `role=model@effort`; **`BatchCacheKey.model_version`** adds only that specialist's, so changing one role's effort reruns one role's batches.
 - **`batch_id`** digests `(path, content hash)` pairs. A plan without focus areas digests the full prompt instead.
 - A finding is stored only under the batch that contains its file. If one belongs to no batch, the role's batches are not cached, because a later all-hit run would lose it.
+- **Known limit:** specialists see shared source context, but a batch key covers only its own files. If a finding in `b.py` is resolved by editing `a.py`, it can be served from cache until `b.py` changes. Use `--force` to re-check everything.
 
 ## Per-row HMAC (ADR-012)
 

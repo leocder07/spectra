@@ -801,8 +801,8 @@ class RepoCacheKey(BaseModel, frozen=True):
     spectra version update naturally misses the cache and forces a rerun.
 
     Attributes:
-        repo_signature: Deterministic blake2b digest of the file paths and
-            contents, quick mode and waivers (``cache_identity``).
+        repo_signature: ``<path-only repo signature>:<digest>``, where the
+            digest covers file contents, quick mode and waivers.
         spectra_version: ``spectra.__version__`` at write time.
         model_versions: Bound model versions plus every agent's resolved
             ``role=model@effort``.

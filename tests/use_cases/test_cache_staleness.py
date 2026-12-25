@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from spectra.entities.enums import AgentRole
 from spectra.entities.models import (
     AgentOutput,
     AnalysisReport,
@@ -28,7 +29,14 @@ from spectra.infrastructure.cache_adapter import SqliteCacheAdapter
 from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
 from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
 
-_SPECIALISTS = ("architecture", "security", "quality", "documentation", "dependency", "performance")
+_SPECIALISTS: tuple[AgentRole, ...] = (
+    "architecture",
+    "security",
+    "quality",
+    "documentation",
+    "dependency",
+    "performance",
+)
 _PLAN_AB = (
     '{"focus_areas": [{"agent": "security", "files": ["src/a.py"]}, {"agent": "security", "files": ["src/b.py"]}]}'
 )
@@ -76,13 +84,16 @@ class _Repo:
     plan: str = _PLAN_AB
     security_paths: tuple[str, ...] = ()
     calls: list[str] = field(default_factory=list)
+    during_plan: Callable[[], None] | None = None
 
-    def _agent(self, role: str) -> AsyncMock:
+    def _agent(self, role: AgentRole) -> AsyncMock:
         async def _run(_prompt: str) -> AgentOutput:
             self.calls.append(role)
+            if role == "meta_prompter" and self.during_plan is not None:
+                self.during_plan()
             paths = self.security_paths if role == "security" else ()
             return AgentOutput(
-                agent_role=role,  # type: ignore[arg-type]
+                agent_role=role,
                 findings=tuple(_finding(p) for p in paths),
                 tokens_used=1,
                 duration_seconds=0.0,
@@ -182,17 +193,24 @@ class TestFullReportCache:
         assert "meta_prompter" in repo.calls
 
     async def test_edit_during_a_run_is_not_cached_as_the_new_content(self, repo: _Repo) -> None:
-        ctx = repo.context()
-        inner: Callable[..., object] = ctx.meta_prompter.run.side_effect  # type: ignore[attr-defined]
-
-        async def _edit_then_run(prompt: str) -> object:
-            repo.files["src/a.py"] = "edited mid-run"
-            return await inner(prompt)  # type: ignore[misc]
-
-        ctx.meta_prompter.run.side_effect = _edit_then_run  # type: ignore[attr-defined]
-        await repo.scan(ctx)
+        repo.during_plan = lambda: repo.files.update({"src/a.py": "edited mid-run"})
+        await repo.scan()
+        repo.during_plan = None
         await repo.scan()
         assert "meta_prompter" in repo.calls
+
+    async def test_edit_after_sources_were_read_is_not_cached_as_the_new_content(self, repo: _Repo) -> None:
+        ctx = replace(repo.context(), source_files=dict(repo.files))
+        repo.files["src/a.py"] = "saved after ingest"
+        await repo.scan(ctx)
+        await repo.scan(replace(repo.context(), source_files=dict(repo.files)))
+        assert "meta_prompter" in repo.calls
+        assert repo.calls.count("security") == 1
+
+    async def test_clear_by_path_only_signature_removes_the_report(self, repo: _Repo) -> None:
+        await repo.scan()
+        assert repo.cache.clear_by_repo("0" * 32) == 0
+        assert repo.cache.clear_by_repo(repo.cache.compute_repo_signature(tuple(sorted(repo.files)))) == 1
 
 
 class TestBatchCache:

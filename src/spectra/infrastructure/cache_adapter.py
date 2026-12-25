@@ -1127,14 +1127,18 @@ class SqliteCacheAdapter:
         return int(cursor.rowcount)
 
     def _delete_by_repo(self, repo_signature: str) -> int:
-        """Delete from findings_cache + full_report_cache by repo signature."""
+        """Delete from findings_cache + full_report_cache by repo signature.
+
+        Report rows are tagged ``<repo_signature>:<inputs digest>``, so they
+        match on the prefix. Rows from older releases hold the bare signature.
+        """
         c1 = self._conn.execute(
             "DELETE FROM findings_cache WHERE repo_signature = ?",
             (repo_signature,),
         )
         c2 = self._conn.execute(
-            "DELETE FROM full_report_cache WHERE repo_signature = ?",
-            (repo_signature,),
+            "DELETE FROM full_report_cache WHERE repo_signature = ? OR instr(repo_signature, ? || ':') = 1",
+            (repo_signature, repo_signature),
         )
         return int(c1.rowcount) + int(c2.rowcount)
 

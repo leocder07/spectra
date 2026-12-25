@@ -2028,7 +2028,7 @@ class TestPhase3PartitionByCache:
         sample_finding,
     ):
         from spectra.entities.models import BatchPrompt
-        from spectra.use_cases.analyze_repository import partition_by_cache
+        from spectra.use_cases.analyze_repository import CacheScope, partition_by_cache
 
         batch_a = BatchPrompt(
             batch_id="a",
@@ -2043,7 +2043,7 @@ class TestPhase3PartitionByCache:
             prompt_text="prompt-b",
         )
         cache = _make_batch_cache_mock(hits={("security", "a"): (sample_finding,)})
-        cached, fresh = partition_by_cache([batch_a, batch_b], cache, "security")
+        cached, fresh = partition_by_cache([batch_a, batch_b], cache, CacheScope("security"))
         assert cached == (sample_finding,)
         assert fresh == [batch_b]
 
@@ -2244,7 +2244,7 @@ class TestPhase3PipelineCacheIntegration:
         # (mimicking a critique-prompt edit) and assert no batch hits.
         from spectra.entities.models import BatchPrompt
         from spectra.infrastructure.cache_adapter import SqliteCacheAdapter
-        from spectra.use_cases.analyze_repository import partition_by_cache
+        from spectra.use_cases.analyze_repository import CacheScope, partition_by_cache
 
         path = codebase.local_path
         del path  # unused; just keeping the fixture wired
@@ -2284,7 +2284,7 @@ class TestPhase3PipelineCacheIntegration:
                 file_hashes=("h",),
                 prompt_text="p",
             )
-            cached, fresh = partition_by_cache([batch], adapter, "security")
+            cached, fresh = partition_by_cache([batch], adapter, CacheScope("security"))
             assert cached == ()
             assert fresh == [batch]
             adapter.close()

@@ -762,12 +762,14 @@ def _store_in_cache(ctx: PipelineContext, key: RepoCacheKey | None, report: Anal
 async def _resolve_cache_key(ctx: PipelineContext) -> RepoCacheKey | None:
     """Build the ``RepoCacheKey`` for this run, or ``None`` if disabled.
 
-    ``repo_signature`` here covers file contents, unlike the path-only
-    signature that history, audit and receipts use to identify a repo.
+    ``repo_signature`` here is ``<repo>:<inputs>``: the path-only signature
+    that history and audit use, so ``cache clear <repo_sig>`` still finds the
+    row, then a digest of file contents and run settings.
     """
     if ctx.cache_port is None or ctx.cache_key_factory is None:
         return None
-    key = ctx.cache_key_factory(report_signature(await _collect_report_inputs(ctx)))
+    repo = ctx.cache_port.compute_repo_signature(ctx.codebase.file_tree)
+    key = ctx.cache_key_factory(f"{repo}:{report_signature(await _collect_report_inputs(ctx))}")
     if ctx.agent_configs is None:
         return key
     versions = f"{key.model_versions}|{agent_configs_version(ctx.agent_configs)}"
@@ -778,6 +780,7 @@ async def _collect_report_inputs(ctx: PipelineContext) -> ReportInputs:
     """Gather the per-run inputs that decide whether a report can be reused."""
     tree = ctx.codebase.file_tree
     hashes = {} if ctx.git_port is None else await compute_file_hashes(ctx.git_port, ctx.codebase, list(tree))
+    hashes |= _hash_sources(ctx.source_files)
     return ReportInputs(
         file_tree=tree,
         file_hashes=hashes,
@@ -1017,7 +1020,7 @@ async def _run_analyze_stage_with_cache(
     state: _PipelineState,
 ) -> _AnalysisResult:
     """ANALYZE stage that consults + writes the per-batch cache."""
-    file_hashes = await _hash_planned_files(ctx, plan_output)
+    file_hashes = await _hash_planned_files(ctx, plan_output) | _hash_sources(state.source_files)
     batches = build_batch_prompts(ctx, plan_output, state, file_hashes)
     cached_per_role, fresh_per_role = _split_batches_by_cache(ctx, batches)
     fresh_results = await run_specialists_batched(
@@ -1053,8 +1056,7 @@ def _split_batches_by_cache(
         cached, fresh = partition_by_cache(
             role_batches,
             ctx.cache_port,  # type: ignore[arg-type]
-            dim,
-            config_version=_config_version_for(ctx, spec.role),
+            CacheScope(dim, _config_version_for(ctx, spec.role)),
         )
         cached_per_role[spec.role] = cached
         fresh_per_role[spec.role] = fresh
@@ -1180,6 +1182,15 @@ async def compute_file_hashes(
     return out
 
 
+def _hash_sources(source_files: Mapping[str, str] | None) -> dict[str, str]:
+    """Hash the text already read for the agents.
+
+    These win over a fresh read of the same path: a local file saved after
+    ingest must not put findings about the old text under the new text's key.
+    """
+    return {path: _hash_bytes(content) for path, content in (source_files or {}).items()}
+
+
 def _hash_bytes(content: str) -> str:
     """Stable per-file hash used as input to ``batch_id`` derivation."""
     return blake2b(content.encode("utf-8"), digest_size=16).hexdigest()
@@ -1274,24 +1285,32 @@ def _make_batch_prompt(
     )
 
 
+@dataclass(frozen=True)
+class CacheScope:
+    """Which specialist's entries a lookup may use.
+
+    Attributes:
+        dimension: Dimension the specialist reports on.
+        config_version: Its ``model@effort``; findings cached under
+            different settings miss. Empty when no configs are wired.
+    """
+
+    dimension: Dimension
+    config_version: str = ""
+
+
 def partition_by_cache(
     batch_prompts: list[BatchPrompt],
     cache: CachePort,
-    dimension: Dimension,
-    *,
-    config_version: str = "",
+    scope: CacheScope,
 ) -> tuple[tuple[Finding, ...], list[BatchPrompt]]:
-    """Split batches into cached findings + fresh batches needing a specialist call.
-
-    ``config_version`` is the specialist's ``model@effort``; findings cached
-    under different settings miss.
-    """
+    """Split batches into cached findings + fresh batches needing a specialist call."""
     cached: list[Finding] = []
     fresh: list[BatchPrompt] = []
     for batch in batch_prompts:
-        key = _with_config_version(cache.batch_key_for(batch.batch_id, dimension), config_version)
+        key = _with_config_version(cache.batch_key_for(batch.batch_id, scope.dimension), scope.config_version)
         result = cache.get_batch_findings(key) if key is not None else None
-        cache.record_hit(dimension, batch.batch_id, hit=result is not None)
+        cache.record_hit(scope.dimension, batch.batch_id, hit=result is not None)
         if result is None:
             fresh.append(batch)
         else:
