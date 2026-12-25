@@ -508,7 +508,7 @@ raise AgentError(ERRORS["SPEC-006"])
 from spectra.entities.models import (
     PASSING_SCORE,          # 60.0 — minimum passing score
     EXCELLENT_SCORE,        # 90.0 — excellent threshold
-    DEFAULT_DIMENSION_SCORE, # 85.0 — score with zero findings
+    DEFAULT_DIMENSION_SCORE, # 100.0 — score with zero findings
     MIN_CONFIDENCE,          # 0.7 — minimum finding confidence
 )
 ```

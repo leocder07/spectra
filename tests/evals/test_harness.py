@@ -131,6 +131,13 @@ def test_unparseable_response_counts_as_an_agent_failure(store, role):
     assert next(c for c in result.cases if c.case_id == "sql-injection").flawed.failed_agents == (role,)
 
 
+def test_skipped_critique_is_not_a_failure(store):
+    for role in ("security", "quality"):
+        _edit_response(store, "sql-injection/flawed", role, "no JSON here")
+    case = next(c for c in evaluate(store, "synthetic").cases if c.case_id == "sql-injection")
+    assert case.flawed.failed_agents == ("security", "quality")
+
+
 def test_unusable_plan_names_the_case(store):
     _edit_response(store, "sql-injection/flawed", "meta_prompter", "no JSON here")
     with pytest.raises(EvalError, match="sql-injection/flawed"):

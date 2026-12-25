@@ -15,6 +15,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hand-written, so it checks Spectra's own scoring code, not a model. See
   `golden_files/evals/README.md`.
 
+### Changed
+- **A dimension with no findings now scores 100, not 70.** Before, fixing
+  your last finding could lower the grade: one low finding scored about 99
+  and none scored 70. Repos with an empty dimension will see their grade
+  rise, so a policy gate or trend may shift. Dimensions whose agent failed
+  are still left out of the grade.
+
+### Fixed
+- **Severities adjusted by the CritiqueAgent are normalised.** A value such
+  as `"High"` matched no penalty, so the finding stopped counting against
+  the score and could slip past a severity gate. Unknown values now keep
+  the original severity.
+- **A partly failed scan of a clean repo no longer crashes.** Rounded weights
+  could push the overall score to 100.1, which the report model rejects.
+
 ## [0.9.3] - 2026-12-25
 
 Repairs the GitHub Action, which could not start in v0.9.2, and lets

@@ -30,12 +30,14 @@ class _ObservedAgent:
 
     agent: BaseAgent
     output: AgentOutput | None = field(default=None)
+    started: bool = False
 
     @property
     def role(self) -> AgentRole:
         return self.agent.role
 
     async def run(self, user_prompt: str) -> AgentOutput:
+        self.started = True
         self.output = await self.agent.run(user_prompt)
         return self.output
 
@@ -57,7 +59,8 @@ async def run_pipeline(files: dict[str, str], gateways: Mapping[AgentRole, EvalG
         raise EvalError("; ".join(problems))
     outputs = {role: a.output for role, a in agents.items()}
     findings = tuple(f for r in _SPECIALISTS if (out := outputs[r]) is not None for f in out.findings)
-    failed = tuple(r for r in ROLES if outputs[r] is None)
+    # The pipeline skips critique after two specialist failures; that is not a failure.
+    failed = tuple(r for r in ROLES if agents[r].started and outputs[r] is None)
     return PipelineRun(report=report, specialist_findings=findings, failed_agents=failed)
 
 
