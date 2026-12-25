@@ -740,12 +740,12 @@ class BatchPrompt(BaseModel, frozen=True):
 
     Each ``BatchPrompt`` represents one specialist call: the prompt text
     that will be sent to the LLM, the files it covers, and the
-    deterministic ``batch_id`` (``blake2b`` of sorted file hashes) used
+    deterministic ``batch_id`` (``blake2b`` of sorted paths + file hashes) used
     as the cache key. Tuples preserve immutability so the value object
     remains hashable and safe to share across asyncio tasks.
 
     Attributes:
-        batch_id: ``blake2b(sorted(file_hashes))`` hex digest.
+        batch_id: ``blake2b(sorted((path, file_hash)))`` hex digest.
         file_paths: Repo-relative paths covered by this batch.
         file_hashes: Per-file blake2b digests, same order as ``file_paths``.
         prompt_text: Fully composed user prompt for the specialist call.
@@ -775,7 +775,8 @@ class BatchCacheKey(BaseModel, frozen=True):
     Attributes:
         batch_id: Deterministic batch identifier (see ``BatchPrompt``).
         dimension: Analysis dimension that produced the findings.
-        model_version: LLM model id for this dimension's specialist.
+        model_version: Bound model versions plus this specialist's
+            ``model@effort``.
         prompt_version: ``blake2b`` of ``specialist_prompt + shared + critique``.
         schema_version: ``Finding`` schema version literal.
         spectra_version: ``spectra.__version__`` at lookup time.
@@ -800,9 +801,11 @@ class RepoCacheKey(BaseModel, frozen=True):
     spectra version update naturally misses the cache and forces a rerun.
 
     Attributes:
-        repo_signature: Deterministic blake2b digest of the file tree.
+        repo_signature: ``<path-only repo signature>:<digest>``, where the
+            digest covers file contents, quick mode and waivers.
         spectra_version: ``spectra.__version__`` at write time.
-        model_versions: Canonical sort of model IDs across all 8 agents.
+        model_versions: Bound model versions plus every agent's resolved
+            ``role=model@effort``.
         prompt_versions: blake2b digest of the shared guidance + each
             specialist prompt + the critique system prompt.
         schema_version: ``Finding`` schema version literal.
