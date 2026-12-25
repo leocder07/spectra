@@ -318,6 +318,7 @@ def _assemble_context(
         drift_alert_enabled=drift_alert_enabled,
         report_url=report_url,
         memory_port=memory_port,  # type: ignore[arg-type]
+        agent_configs=agent_configs,
     )
 
 

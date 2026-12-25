@@ -28,6 +28,14 @@ This notice adds **OpenAI, L.L.C.** to [`docs/legal/SUBPROCESSORS.md`](docs/lega
 - The provider is part of the cache key, so cached reports never cross providers. Anthropic cache keys are unchanged.
 - `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
 
+### Added
+- **Offline eval harness** (maintainer tool, not in the wheel).
+  `python -m evals` replays stored agent responses through the real
+  pipeline and scores the reports against six labelled repos, each with a
+  flawed and a fixed version. It makes no API calls. The only set so far is
+  hand-written, so it checks Spectra's own scoring code, not a model. See
+  `golden_files/evals/README.md`.
+
 ## [0.9.3] - 2026-12-25
 
 Repairs the GitHub Action, which could not start in v0.9.2, and lets
@@ -62,6 +70,18 @@ Repairs the GitHub Action, which could not start in v0.9.2, and lets
 - **The Action no longer needs a Python project in the calling repository.** It
   asked `setup-python` for a pip cache, which looks for a `requirements.txt` or
   `pyproject.toml` there.
+- **Stale cached reports** (#102). The report cache checked file names but not
+  contents, so editing a file and re-running `spectra analyze` returned the old
+  report unless `--force` was used. It now also checks file contents, each
+  agent's model and effort, quick mode, and waivers. Entries from earlier
+  versions are ignored, so the first run after upgrading is a full run.
+- **Stale cached findings** (#102). A finding is now cached only with the files
+  it is in, so fixing a file no longer brings its finding back from another
+  group. If a finding falls outside every group, that agent is not cached and
+  runs again next time. A finding fixed by editing a different file can still
+  show until its own file changes; `--force` clears it.
+- **Scoped npm package URLs** (#102) from the SBOM detector are now
+  `pkg:npm/%40scope/name`, as the purl spec requires.
 
 ## [0.9.2] - 2026-12-14
 

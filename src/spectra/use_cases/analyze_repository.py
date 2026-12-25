@@ -30,6 +30,7 @@ from spectra.entities.errors import ERRORS, strip_code_fence
 from spectra.entities.models import (
     DEFAULT_DIMENSION_SCORE,
     AgentOutput,
+    AgentRunConfig,
     AnalysisReport,
     AnalysisRequest,
     BatchCacheKey,
@@ -50,6 +51,15 @@ from spectra.entities.models import (
     score_to_grade,
 )
 from spectra.use_cases.audit import safe_emit, safe_flush
+from spectra.use_cases.cache_identity import (
+    ReportInputs,
+    agent_config_version,
+    agent_configs_version,
+    batch_signature,
+    prompt_signature,
+    report_signature,
+    split_findings_by_batch,
+)
 from spectra.use_cases.drift_detection import detect_drift, render_drift_message
 from spectra.use_cases.injection_scanner import scan_files_for_injection
 from spectra.use_cases.interfaces import (
@@ -89,7 +99,7 @@ from spectra.use_cases.waiver_filter import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     CacheKeyFactory = Callable[[str], RepoCacheKey]
 
@@ -198,6 +208,9 @@ class PipelineContext:
     deposits one ``scan_completed`` event after the cache write. ``None``
     (default) preserves prior behaviour — no reads, no writes. Wired by
     the composition root when ``--no-memory`` is not set."""
+    agent_configs: Mapping[AgentRole, AgentRunConfig] | None = None
+    """Resolved model + effort per role. Part of every cache key, so a run
+    with different settings never reuses results from the old ones."""
 
 
 @dataclass
@@ -215,6 +228,9 @@ class _PipelineState:
     in the regex pre-flight. Empty when the repo is clean. Surfaced to
     the CritiqueAgent as structured evidence — never used to gate the
     pipeline."""
+    report_key: RepoCacheKey | None = None
+    """Full-report cache key, computed once before any agent runs. A local
+    file edited mid-run must not relabel this report as the new content."""
 
 
 @dataclass(frozen=True)
@@ -317,7 +333,8 @@ async def _run_pipeline_body(
 ) -> AnalysisReport:
     """Inner coordinator — kept separate so the root span scope is unambiguous."""
     try:
-        cached = _try_serve_from_cache(ctx)
+        state.report_key = await _resolve_cache_key(ctx)
+        cached = _try_serve_from_cache(ctx, state.report_key)
         if cached is not None:
             root.set_attribute("cache.short_circuit", value=True)
             with safe_span(ctx.tracer, "spectra.stage.cache_short_circuit"):
@@ -346,7 +363,7 @@ async def _run_pipeline_body(
                 waived_count=suppressed.waived_count,
                 expired_count=len(ctx.expired_waivers),
             )
-            _store_in_cache(ctx, report)
+            _store_in_cache(ctx, state.report_key, report)
             previous_summary = await _try_fetch_latest_history(ctx)
             await _safe_persist_history(ctx, report)
             await _safe_post_scan_alerts(ctx, report, previous_summary=previous_summary)
@@ -708,7 +725,7 @@ def _new_critical_findings_since(
 # ── Phase 2: repo-level cache short-circuit ───────────────────
 
 
-def _try_serve_from_cache(ctx: PipelineContext) -> AnalysisReport | None:
+def _try_serve_from_cache(ctx: PipelineContext, key: RepoCacheKey | None) -> AnalysisReport | None:
     """Return a cached report when eligible, else ``None``.
 
     Returns ``None`` when caching is disabled (``cache_port`` or factory
@@ -716,10 +733,9 @@ def _try_serve_from_cache(ctx: PipelineContext) -> AnalysisReport | None:
     Notifies the observer with a CACHE stage marker on a hit so callers
     surface the "served from cache" message to the user.
     """
-    key = _resolve_cache_key(ctx)
-    if key is None or ctx.force_cache_bypass:
+    if ctx.cache_port is None or key is None or ctx.force_cache_bypass:
         return None
-    cached = ctx.cache_port.get_full_report(key)  # type: ignore[union-attr]
+    cached = ctx.cache_port.get_full_report(key)
     if cached is None:
         return None
     _notify(
@@ -731,27 +747,47 @@ def _try_serve_from_cache(ctx: PipelineContext) -> AnalysisReport | None:
     return cached
 
 
-def _store_in_cache(ctx: PipelineContext, report: AnalysisReport) -> None:
+def _store_in_cache(ctx: PipelineContext, key: RepoCacheKey | None, report: AnalysisReport) -> None:
     """Write ``report`` to the cache when eligible.
 
     Skips writes on a degraded run — a partial report would poison the
     cache. ``--force`` still triggers a write so the next run benefits
     from the freshly-computed result.
     """
-    if report.is_degraded:
+    if report.is_degraded or ctx.cache_port is None or key is None:
         return
-    key = _resolve_cache_key(ctx)
-    if key is None:
-        return
-    ctx.cache_port.put_full_report(key, report)  # type: ignore[union-attr]
+    ctx.cache_port.put_full_report(key, report)
 
 
-def _resolve_cache_key(ctx: PipelineContext) -> RepoCacheKey | None:
-    """Build the ``RepoCacheKey`` for this run, or ``None`` if disabled."""
+async def _resolve_cache_key(ctx: PipelineContext) -> RepoCacheKey | None:
+    """Build the ``RepoCacheKey`` for this run, or ``None`` if disabled.
+
+    ``repo_signature`` here is ``<repo>:<inputs>``: the path-only signature
+    that history and audit use, so ``cache clear <repo_sig>`` still finds the
+    row, then a digest of file contents and run settings.
+    """
     if ctx.cache_port is None or ctx.cache_key_factory is None:
         return None
-    repo_signature = ctx.cache_port.compute_repo_signature(ctx.codebase.file_tree)
-    return ctx.cache_key_factory(repo_signature)
+    repo = ctx.cache_port.compute_repo_signature(ctx.codebase.file_tree)
+    key = ctx.cache_key_factory(f"{repo}:{report_signature(await _collect_report_inputs(ctx))}")
+    if ctx.agent_configs is None:
+        return key
+    versions = f"{key.model_versions}|{agent_configs_version(ctx.agent_configs)}"
+    return key.model_copy(update={"model_versions": versions})
+
+
+async def _collect_report_inputs(ctx: PipelineContext) -> ReportInputs:
+    """Gather the per-run inputs that decide whether a report can be reused."""
+    tree = ctx.codebase.file_tree
+    hashes = {} if ctx.git_port is None else await compute_file_hashes(ctx.git_port, ctx.codebase, list(tree))
+    hashes |= _hash_sources(ctx.source_files)
+    return ReportInputs(
+        file_tree=tree,
+        file_hashes=hashes,
+        quick=ctx.request.quick,
+        waived=tuple(w.finding_signature for w in ctx.waivers),
+        expired=tuple(w.finding_signature for w in ctx.expired_waivers),
+    )
 
 
 # ── Stage 2: PLAN ────────────────────────────────────────────
@@ -984,7 +1020,7 @@ async def _run_analyze_stage_with_cache(
     state: _PipelineState,
 ) -> _AnalysisResult:
     """ANALYZE stage that consults + writes the per-batch cache."""
-    file_hashes = await _hash_planned_files(ctx, plan_output)
+    file_hashes = await _hash_planned_files(ctx, plan_output) | _hash_sources(state.source_files)
     batches = build_batch_prompts(ctx, plan_output, state, file_hashes)
     cached_per_role, fresh_per_role = _split_batches_by_cache(ctx, batches)
     fresh_results = await run_specialists_batched(
@@ -1012,12 +1048,18 @@ def _split_batches_by_cache(
     batches: dict[AgentRole, list[BatchPrompt]],
 ) -> tuple[dict[AgentRole, tuple[Finding, ...]], dict[AgentRole, list[BatchPrompt]]]:
     """Partition each agent's batches into cached findings + fresh batches."""
+    if ctx.cache_port is None:
+        return {}, batches
     cached_per_role: dict[AgentRole, tuple[Finding, ...]] = {}
     fresh_per_role: dict[AgentRole, list[BatchPrompt]] = {}
     for spec in ctx.specialists:
         role_batches = batches.get(spec.role, [])
         dim = _role_to_dimension(spec.role)
-        cached, fresh = partition_by_cache(role_batches, ctx.cache_port, dim)  # type: ignore[arg-type]
+        cached, fresh = partition_by_cache(
+            role_batches,
+            ctx.cache_port,
+            CacheScope(dim, _config_version_for(ctx, spec.role)),
+        )
         cached_per_role[spec.role] = cached
         fresh_per_role[spec.role] = fresh
         hits = len(role_batches) - len(fresh)
@@ -1036,21 +1078,25 @@ def _persist_fresh_batches(
     for role, result in fresh_results.items():
         if isinstance(result, Exception):
             continue
-        for batch in fresh_per_role.get(role, []):
-            _write_batch_findings(ctx, role, batch, result.findings)
+        by_batch = split_findings_by_batch(fresh_per_role.get(role, []), result.findings)
+        if by_batch is None:
+            _log.debug("Batch cache write skipped for %s: a finding is outside every batch", role)
+            continue
+        for batch_id, findings in by_batch.items():
+            _write_batch_findings(ctx, role, batch_id, findings)
 
 
 def _write_batch_findings(
     ctx: PipelineContext,
     role: AgentRole,
-    batch: BatchPrompt,
+    batch_id: str,
     findings: tuple[Finding, ...],
 ) -> None:
     """Persist a single batch's findings under its composite key."""
-    key = _build_batch_cache_key(ctx, role, batch.batch_id)
-    if key is None:
+    key = _build_batch_cache_key(ctx, role, batch_id)
+    if ctx.cache_port is None or key is None:
         return
-    ctx.cache_port.put_batch_findings(key, findings)  # type: ignore[union-attr]
+    ctx.cache_port.put_batch_findings(key, findings)
 
 
 def _assemble_phase3_result(
@@ -1102,7 +1148,21 @@ def _build_batch_cache_key(
     """Compose the BatchCacheKey for a (role, batch) pair, or None if unbound."""
     if ctx.cache_port is None:
         return None
-    return ctx.cache_port.batch_key_for(batch_id, _role_to_dimension(role))
+    key = ctx.cache_port.batch_key_for(batch_id, _role_to_dimension(role))
+    return _with_config_version(key, _config_version_for(ctx, role))
+
+
+def _config_version_for(ctx: PipelineContext, role: AgentRole) -> str:
+    """Return the role's ``model@effort`` key component (empty when unbound)."""
+    config = (ctx.agent_configs or {}).get(role)
+    return "" if config is None else agent_config_version(config)
+
+
+def _with_config_version(key: BatchCacheKey | None, config_version: str) -> BatchCacheKey | None:
+    """Add the role's model + effort to a batch key; no-op when either is absent."""
+    if key is None or not config_version:
+        return key
+    return key.model_copy(update={"model_version": f"{key.model_version}|{config_version}"})
 
 
 # ── Phase 3 public helpers (used by use case + tests) ─────────
@@ -1122,6 +1182,15 @@ async def compute_file_hashes(
             continue
         out[path] = _hash_bytes(content)
     return out
+
+
+def _hash_sources(source_files: Mapping[str, str] | None) -> dict[str, str]:
+    """Hash the text already read for the agents.
+
+    These win over a fresh read of the same path: a local file saved after
+    ingest must not put findings about the old text under the new text's key.
+    """
+    return {path: _hash_bytes(content) for path, content in (source_files or {}).items()}
 
 
 def _hash_bytes(content: str) -> str:
@@ -1172,7 +1241,7 @@ def _fallback_one_batch_per_dim(
     for role, prompt in string_prompts.items():
         out[role] = [
             BatchPrompt(
-                batch_id=blake2b(role.encode("utf-8"), digest_size=8).hexdigest(),
+                batch_id=prompt_signature(role, prompt),
                 file_paths=ctx.codebase.file_tree,
                 file_hashes=(),
                 prompt_text=prompt,
@@ -1211,48 +1280,44 @@ def _make_batch_prompt(
     paths = tuple(files)
     hashes = tuple(file_hashes.get(p, "") for p in paths)
     return BatchPrompt(
-        batch_id=_compute_batch_id(hashes),
+        batch_id=batch_signature(zip(paths, hashes, strict=True)),
         file_paths=paths,
         file_hashes=hashes,
         prompt_text=base_prompt,
     )
 
 
-def _compute_batch_id(file_hashes: tuple[str, ...]) -> str:
-    """``blake2b(sorted(file_hashes), digest_size=8)`` hex."""
-    digest = blake2b(digest_size=8)
-    for h in sorted(file_hashes):
-        digest.update(h.encode("utf-8"))
-        digest.update(b"\x00")
-    return digest.hexdigest()
+@dataclass(frozen=True)
+class CacheScope:
+    """Which specialist's entries a lookup may use.
+
+    Attributes:
+        dimension: Dimension the specialist reports on.
+        config_version: Its ``model@effort``; findings cached under
+            different settings miss. Empty when no configs are wired.
+    """
+
+    dimension: Dimension
+    config_version: str = ""
 
 
 def partition_by_cache(
     batch_prompts: list[BatchPrompt],
     cache: CachePort,
-    dimension: Dimension,
+    scope: CacheScope,
 ) -> tuple[tuple[Finding, ...], list[BatchPrompt]]:
     """Split batches into cached findings + fresh batches needing a specialist call."""
     cached: list[Finding] = []
     fresh: list[BatchPrompt] = []
     for batch in batch_prompts:
-        result = _lookup_batch(cache, batch.batch_id, dimension)
-        cache.record_hit(dimension, batch.batch_id, hit=result is not None)
+        key = _with_config_version(cache.batch_key_for(batch.batch_id, scope.dimension), scope.config_version)
+        result = cache.get_batch_findings(key) if key is not None else None
+        cache.record_hit(scope.dimension, batch.batch_id, hit=result is not None)
         if result is None:
             fresh.append(batch)
         else:
             cached.extend(result)
     return tuple(cached), fresh
-
-
-def _lookup_batch(
-    cache: CachePort,
-    batch_id: str,
-    dimension: Dimension,
-) -> tuple[Finding, ...] | None:
-    """Single-line cache lookup; returns ``None`` when run context is unbound."""
-    key = cache.batch_key_for(batch_id, dimension)
-    return cache.get_batch_findings(key) if key is not None else None
 
 
 # ── Stage 4: MERGE ────────────────────────────────────────────

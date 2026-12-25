@@ -1,0 +1,22 @@
+{
+  "id": "query-per-row",
+  "description": "Each order triggers its own customer query.",
+  "label": {
+    "file": "reports.py",
+    "line_start": 7,
+    "line_end": 8,
+    "dimensions": [
+      "performance"
+    ],
+    "severities": [
+      "high",
+      "medium"
+    ],
+    "keywords": [
+      "n+1",
+      "per order",
+      "per row",
+      "loop"
+    ]
+  }
+}

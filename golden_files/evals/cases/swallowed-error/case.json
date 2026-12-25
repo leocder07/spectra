@@ -1,0 +1,22 @@
+{
+  "id": "swallowed-error",
+  "description": "A failed charge is reported as paid.",
+  "label": {
+    "file": "billing/checkout.py",
+    "line_start": 8,
+    "line_end": 10,
+    "dimensions": [
+      "quality"
+    ],
+    "severities": [
+      "critical",
+      "high",
+      "medium"
+    ],
+    "keywords": [
+      "except",
+      "swallow",
+      "error"
+    ]
+  }
+}
