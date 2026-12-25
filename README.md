@@ -87,6 +87,8 @@ Then add `ANTHROPIC_API_KEY` under **Settings → Secrets and variables → Acti
 
 The comment updates in place on every push instead of piling up. Set `format: sarif` and grant `security-events: write` to send findings to the Security tab instead. All inputs, outputs and recipes: [docs/github-action.md](docs/github-action.md).
 
+**No API key?** Set `mode: ai-lint` to check your workflows and agent files for untrusted text reaching AI agents. It makes no model call, needs no secret and runs on fork PRs. There is a pre-commit hook too: [docs/ai-lint.md](docs/ai-lint.md).
+
 **Spectra runs this Action on its own PRs.** The workflow, the secret it needs, and what it has caught so far are in [docs/dogfooding.md](docs/dogfooding.md).
 
 ---

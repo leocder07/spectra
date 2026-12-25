@@ -22,6 +22,46 @@ spectra ai-lint . --fail-on high                           # gate: exit 1 on hig
 Exit codes: `0` clean or below `--fail-on` (default `none`), `1` gate failed,
 `2` usage or I/O error.
 
+## Run it in CI without an API key
+
+The GitHub Action has a keyless mode. It needs no secret, so it also works on pull
+requests from forks.
+
+```yaml
+name: ai-lint
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  ai-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leocder07/spectra@v1
+        with:
+          mode: ai-lint
+          fail-on: high        # default: critical
+```
+
+Findings are printed in the job log. For the Security tab, set `format: sarif` and grant
+`security-events: write`; see [github-action.md](github-action.md#check-ai-agents-in-ci-without-an-api-key).
+
+## Run it before each commit
+
+With [pre-commit](https://pre-commit.com/):
+
+```yaml
+repos:
+  - repo: https://github.com/leocder07/spectra
+    rev: v0.9.3
+    hooks:
+      - id: spectra-ai-lint
+```
+
+The hook scans the whole repository on every commit, which takes about a second, and fails
+on high or critical findings. To change that, set `args: [--fail-on, critical]`. It needs
+Python 3.12 or newer.
+
 Run it next to [zizmor](https://docs.zizmor.sh/), which covers general workflow
 hardening (template injection, `persist-credentials`, excessive permissions). The
 rules here are specific to AI agents and do not duplicate zizmor's.
@@ -32,12 +72,12 @@ rules here are specific to AI agents and do not duplicate zizmor's.
 |---|---|---|
 | `ai-workflow-pr-head-checkout` | critical | An AI job on `pull_request_target` or `workflow_run` checks out the PR head (`pull_request.head.*`, `head_ref`, `refs/pull/`, `gh pr checkout`) with no `environment:` approval gate |
 | `ai-workflow-privileged-trigger` | high | An AI job runs on `pull_request_target` or `workflow_run` |
-| `ai-workflow-event-text-in-prompt` | high | An AI step's inputs, env or CLI command, or the job or workflow env of an AI job, interpolate issue, PR, comment or commit text (`title`, `body`, `message`, `head_ref`, `head_branch`, `label`, `toJSON(github.event)`) |
-| `ai-workflow-wildcard-users` | high | `allowed_non_write_users`, `allow-users` or `allowed_bots` is `"*"` |
+| `ai-workflow-event-text-in-prompt` | high | An AI step's inputs, env or CLI command, or the job or workflow env of an AI job, interpolate issue, PR, comment or commit text (`title`, `body`, `message`, `head_ref`, `head_branch`, `label`, `toJSON(github.event)`). Text that is only tested, as in `contains(github.event.comment.body, '@bot')`, is not reported |
+| `ai-workflow-wildcard-users` | high | `allowed_non_write_users`, `allow-users` or `allowed_bots` is `"*"`, unless the workflow only runs on `schedule` or `workflow_dispatch` |
 | `ai-workflow-ai-output-to-shell` | high | A `run:` script interpolates `steps.<id>.outputs` of an AI step |
 | `agent-files-hidden-unicode` | high | Zero-width, bidi-override, invisible-operator, tag or variation-selector-supplement characters in an agent file or workflow (ZWJ, ZWNJ, LRM, RLM, a leading BOM and subdivision-flag emoji are allowed) |
 | `ai-lint-unreadable` | high | An in-scope file could not be analysed (see "Fails closed") |
-| `ai-workflow-ungated-comment-trigger` | low | An AI job runs on issue, comment, review or discussion events and neither the job nor the AI step has an `if:` on `author_association` or the actor |
+| `ai-workflow-ungated-comment-trigger` | low | An AI job runs on issue, comment, review or discussion events and neither the job nor the AI step has an `if:` on `author_association` or the actor. Excluding one actor (`github.actor != 'x[bot]'`) does not count as a check. `anthropics/claude-code-action` and `openai/codex-action` do, because they refuse users without write access, unless an `allow*` input relaxes that |
 | `ai-workflow-unverified-reusable` | low | A remote reusable workflow receives a model API key, or `secrets: inherit` and its name suggests AI |
 
 A step is an **AI step** when it uses a known AI action (`anthropics/claude-code-action`,
@@ -55,6 +95,50 @@ result is never read as "all agent config is safe": `.claude/settings.json`, `.m
 and other MCP configs, `.claude-plugin/`, `.codex/config.toml`, `.vscode/tasks.json`,
 `.devcontainer/devcontainer.json` and similar. Rules for these are planned; see
 `docs/plans/2026-12-14-security-extensions-spec.md`.
+
+## How accurate it is
+
+**Labelled corpus.** [`golden_files/ai_lint/`](../golden_files/ai_lint/README.md) holds
+small risky setups and safe twins for each rule, written for this purpose. The table counts
+every case, including the ones the tool gets wrong today, each with its reason.
+
+| Rule | Correct reports | False alarms | Missed |
+|---|---|---|---|
+| `ai-workflow-pr-head-checkout` | 3 | 0 | 0 |
+| `ai-workflow-privileged-trigger` | 2 | 2 | 1 |
+| `ai-workflow-event-text-in-prompt` | 3 | 0 | 1 |
+| `ai-workflow-wildcard-users` | 2 | 1 | 0 |
+| `ai-workflow-ai-output-to-shell` | 1 | 1 | 1 |
+| `ai-workflow-ungated-comment-trigger` | 4 | 1 | 0 |
+| `ai-workflow-unverified-reusable` | 2 | 0 | 0 |
+| `agent-files-hidden-unicode` | 2 | 0 | 0 |
+| `ai-lint-unreadable` | 2 | 0 | 0 |
+| **All 49 cases** | 21 | 5 | 3 |
+
+These cases were chosen to probe the rules, so the counts are not a real-world error rate.
+The false alarms and misses are known limits:
+
+- A `pull_request_target` job that only runs for maintainers is still reported.
+- A test suite that receives a model key counts as an AI agent.
+- An access check done in an earlier job is not seen.
+- A local composite action is checked on its own, not in the context of its callers.
+- An AI action's fixed outputs (`conclusion`) are treated like model text.
+- Data is not followed through step outputs, files or other jobs.
+- An agent with no known action, command or model key is not recognised.
+
+**Published packages.** On 25 December 2026 we scanned the workflow and agent files inside
+547 PyPI source packages (1,499 workflows, 28 of them with an AI step, and 2,222 agent
+instruction files). The packages were picked by hand or for AI-related names and
+dependencies, so they are not a random sample. We read every finding:
+
+| | Findings | Correct | False alarms |
+|---|---|---|---|
+| v0.9.2 | 12 | 7 | 5 |
+| v0.9.3, with the fixes those 5 led to | 7 | 7 | 0 |
+
+The second row is measured on the same packages the fixes came from, so expect some false
+alarms elsewhere. Twelve findings are too few for a per-rule rate. No finding came from
+hidden characters in the 2,222 instruction files. We don't name packages with findings.
 
 Findings are pattern matches, not proof of exploitability. A rule can fire on a setup
 that is safe by design (for example a triage bot with read-only tools); suppress those

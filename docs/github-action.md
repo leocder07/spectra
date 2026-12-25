@@ -31,7 +31,12 @@ jobs:
 
 That's it. Open a PR — Spectra will comment with a grade within ~3 minutes.
 
+No API key? [`mode: ai-lint`](#check-ai-agents-in-ci-without-an-api-key) runs
+offline checks and needs none.
+
 ## Required setup
+
+For the default `analyze` mode:
 
 1. Get an API key from [console.anthropic.com](https://console.anthropic.com).
 2. In your repo, go to **Settings > Secrets and variables > Actions > New repository secret**.
@@ -56,7 +61,8 @@ If you set `comment-on-pr: "false"` you can drop `pull-requests: write`.
 
 | Name                | Required | Default  | Description                                                                                                      |
 | ------------------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------- |
-| `anthropic-api-key` | yes      | —        | Your Anthropic API key. Pass via `${{ secrets.ANTHROPIC_API_KEY }}`.                                             |
+| `mode`              | no       | `analyze` | `analyze` grades the repo with 8 AI agents. `ai-lint` checks workflows and agent files offline, with no API key. |
+| `anthropic-api-key` | for `analyze` | —   | Your Anthropic API key. Pass via `${{ secrets.ANTHROPIC_API_KEY }}`. Unused by `ai-lint`.                        |
 | `path`              | no       | `.`      | Path or https URL to analyze. `.` analyzes the checked-out workspace directly (no re-clone).                     |
 | `format`            | no       | `json`   | `json` (recommended for CI), `html`, or `sarif` (uploads to the Security tab — needs `security-events: write`).  |
 | `quick-mode`        | no       | `false`  | When `true`, skip the CritiqueAgent stage. Roughly 3x faster, slightly less accurate.                            |
@@ -72,7 +78,9 @@ If you set `comment-on-pr: "false"` you can drop `pull-requests: write`.
 | --------------- | ----------------------------------------------------------------- |
 | `grade`         | Letter grade — one of `A+` through `F`.                           |
 | `score`         | Numeric score from 0 to 100.                                      |
-| `findings-json` | Path on the runner to the raw JSON report (use as artifact path). |
+| `findings-json` | Path on the runner to the report (use as artifact path).          |
+
+In `ai-lint` mode `grade` and `score` are empty.
 
 ## Comment behavior
 
@@ -104,6 +112,32 @@ the previous result.
     anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
     min-score: 75   # exit 1 when the overall score is below 75
 ```
+
+### Check AI agents in CI without an API key
+
+`mode: ai-lint` runs [`spectra ai-lint`](ai-lint.md). It looks for untrusted
+issue, PR or comment text reaching an AI agent that holds secrets. It makes no
+model call and needs no secret, so it also runs on pull requests from forks.
+
+```yaml
+jobs:
+  ai-lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write   # only for format: sarif
+    steps:
+      - uses: actions/checkout@v4
+      - uses: leocder07/spectra@v1
+        with:
+          mode: ai-lint
+          format: sarif        # or json, the default
+          fail-on: high
+```
+
+In this mode `path` must be the checked-out repository root, `format` is `json`
+or `sarif`, `fail-on` works as usual, and `quick-mode`, `min-score` and
+`comment-on-pr` have no effect.
 
 ### Send findings to the Security tab (SARIF)
 
@@ -172,4 +206,5 @@ input (open an issue if you need it).
 ## Source
 
 - Action manifest: [`action.yml`](../action.yml)
+- This repo's keyless check: [`.github/workflows/spectra-ai-lint.yml`](../.github/workflows/spectra-ai-lint.yml)
 - This repo's own consumer: [`.github/workflows/spectra-dogfood.yml`](../.github/workflows/spectra-dogfood.yml)

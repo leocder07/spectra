@@ -26,6 +26,11 @@ AI_ACTION_PREFIXES: tuple[str, ...] = (
     "the-pr-agent/pr-agent",
     "coderabbitai/ai-pr-reviewer",
 )
+# These actions refuse actors without write access unless an allow input is set.
+_SELF_GATED_ACTIONS: tuple[str, ...] = ("anthropics/claude-code-action@", "openai/codex-action@")
+_ALLOW_INPUTS = frozenset({"allowed_non_write_users", "allowed_bots", "allow-users", "allow-bots", "allow-bot-users"})
+# Spectra's own Action runs no model in its keyless mode.
+_SPECTRA_ACTION = "leocder07/spectra@"
 _AI_CLI = re.compile(
     r"@anthropic-ai/claude-code"
     r"|\bclaude\b[^\n]*\s(?:-p|--print)\b"
@@ -97,6 +102,8 @@ def local_target(uses: str) -> str:
 def is_ai_step(step: ScanNode, actions: Mapping[str, AgentFile], depth: int = 0) -> bool:
     """True when a step invokes an AI agent or hands it model credentials."""
     uses = text_of(step, "uses").lower()
+    if uses.startswith(_SPECTRA_ACTION) and text_of(child(step, "with"), "mode") == "ai-lint":
+        return False
     if any(uses.startswith(prefix) for prefix in AI_ACTION_PREFIXES):
         return True
     if _AI_CLI.search(text_of(step, "run")):
@@ -108,11 +115,19 @@ def is_ai_step(step: ScanNode, actions: Mapping[str, AgentFile], depth: int = 0)
     return _local_action_is_ai(text_of(step, "uses"), actions, depth)
 
 
-def _local_action_is_ai(uses: str, actions: Mapping[str, AgentFile], depth: int) -> bool:
-    target = local_target(uses)
-    if not target or depth >= _MAX_RESOLVE_DEPTH:
+def is_self_gated(step: ScanNode) -> bool:
+    """True when the step's action checks write access itself and no input relaxes that."""
+    if not text_of(step, "uses").lower().startswith(_SELF_GATED_ACTIONS):
         return False
-    action = actions.get(f"{target}/action.yml") or actions.get(f"{target}/action.yaml")
+    return not any(entry(child(step, "with"), key) for key in _ALLOW_INPUTS)
+
+
+def _local_action_is_ai(uses: str, actions: Mapping[str, AgentFile], depth: int) -> bool:
+    if not uses.startswith("./") or depth >= _MAX_RESOLVE_DEPTH:
+        return False
+    target = local_target(uses)
+    prefix = f"{target}/" if target else ""  # ``uses: ./`` is the root action
+    action = actions.get(f"{prefix}action.yml") or actions.get(f"{prefix}action.yaml")
     if action is None or action.tree is None:
         return False
     return any(is_ai_step(s, actions, depth + 1) for s in steps_of(action.tree))
@@ -124,6 +139,7 @@ __all__ = [
     "child",
     "entry",
     "is_ai_step",
+    "is_self_gated",
     "local_target",
     "scalars",
     "seq_items",

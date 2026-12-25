@@ -1,0 +1,61 @@
+- id: remote-ai-workflow-inherits-secrets
+  why: Every secret goes to a workflow this scan cannot read.
+  expect: [ai-workflow-unverified-reusable]
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request
+      jobs:
+        review:
+          uses: example/shared/.github/workflows/ai-review.yml@v1
+          secrets: inherit
+- id: remote-workflow-gets-a-model-key
+  why: The key shows an agent runs there, whatever the file is called.
+  expect: [ai-workflow-unverified-reusable]
+  files:
+    .github/workflows/nightly.yml: |
+      on: push
+      jobs:
+        nightly:
+          uses: example/shared/.github/workflows/nightly.yml@v1
+          secrets:
+            key: ${{ secrets.ANTHROPIC_API_KEY }}
+- id: local-ai-workflow
+  why: The called workflow is in this repository, so it is read directly.
+  expect: []
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request
+      jobs:
+        review:
+          uses: ./.github/workflows/agent.yml
+          secrets: inherit
+    .github/workflows/agent.yml: |
+      on: workflow_call
+      jobs:
+        run:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+- id: remote-build-workflow
+  why: Nothing suggests an agent.
+  expect: []
+  files:
+    .github/workflows/build.yml: |
+      on: push
+      jobs:
+        build:
+          uses: example/shared/.github/workflows/build-wheels.yml@v1
+          secrets: inherit
+- id: name-contains-ai-by-chance
+  why: The name only happens to contain the letters "ai".
+  expect: []
+  files:
+    .github/workflows/release.yml: |
+      on: push
+      jobs:
+        mail:
+          uses: example/shared/.github/workflows/send-email.yml@v1
+          secrets: inherit
+        main:
+          uses: example/shared/.github/workflows/main.yml@v1
+          secrets: inherit

@@ -5,8 +5,8 @@ Layer 2 — pure functions, no I/O.
 Everything the scanner reports comes from a repository the attacker may
 control, so every string that reaches a terminal, a SARIF file or a PR
 comment passes through :func:`sanitize_untrusted` first. It renders
-invisible and control characters as ``<U+XXXX>`` and neutralises a
-leading ``::`` (a GitHub Actions workflow command).
+invisible and control characters as ``<U+XXXX>`` and neutralises GitHub
+Actions workflow commands: a leading ``::`` and a legacy ``##[`` anywhere.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ class HiddenCharHit:
 def sanitize_untrusted(text: str, limit: int = _EVIDENCE_LIMIT) -> str:
     """Return ``text`` safe to print anywhere: escaped, single-line, truncated."""
     out = [_escape_char(ch) for ch in text]
-    cleaned = "".join(out).strip()
+    cleaned = "".join(out).strip().replace("##[", "# #[")
     if cleaned.startswith("::"):
         cleaned = ": :" + cleaned[2:]
     if len(cleaned) > limit:
