@@ -1,0 +1,19 @@
+# pre-commit hook for `spectra ai-lint`. Usage: docs/ai-lint.md
+- id: spectra-ai-lint
+  name: spectra ai-lint
+  description: Check workflows and agent files for untrusted text reaching AI agents. No API key, no network.
+  entry: spectra ai-lint
+  args: [--fail-on, high]
+  language: python
+  # The rules follow references between files, so scan the whole repo.
+  pass_filenames: false
+  # Wider than ai-lint's own scope on purpose: an extra run is cheap, a
+  # missed one is not. tests/test_pre_commit_hook.py checks it covers scope.
+  files: >-
+    (?x)(
+      (^|/)(AGENTS\.md|CLAUDE\.md|CLAUDE\.local\.md|GEMINI\.md|SKILL\.md|\.cursorrules|\.windsurfrules|\.clinerules)$
+      |^action\.ya?ml$
+      |^\.(github|claude|cursor|windsurf|amazonq)(/|$)
+    )
+  # Default is [file], which skips symlinks. ai-lint reports those.
+  types: []

@@ -1,0 +1,107 @@
+- id: issue-body-in-prompt
+  why: The issue author writes part of the prompt.
+  expect: [ai-workflow-event-text-in-prompt]
+  files:
+    .github/workflows/triage.yml: |
+      on: issues
+      jobs:
+        triage:
+          if: github.event.issue.author_association == 'OWNER'
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/ai-inference@v1
+              with:
+                prompt: "Label this issue: ${{ github.event.issue.body }}"
+- id: comment-body-behind-a-condition
+  why: The condition picks when the body is sent. It is still sent.
+  expect: [ai-workflow-event-text-in-prompt]
+  files:
+    .github/workflows/reply.yml: |
+      on: issue_comment
+      jobs:
+        reply:
+          if: github.event.comment.author_association == 'MEMBER'
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+              with:
+                prompt: ${{ contains(github.event.comment.body, '@bot') && github.event.comment.body || 'Say hello' }}
+- id: title-through-job-env
+  why: The title reaches the agent through an environment variable.
+  expect: [ai-workflow-event-text-in-prompt]
+  files:
+    .github/workflows/pr.yml: |
+      on: pull_request
+      jobs:
+        summarise:
+          runs-on: ubuntu-latest
+          env:
+            TITLE: ${{ github.event.pull_request.title }}
+          steps:
+            - run: claude -p "Summarise $TITLE"
+- id: body-tested-not-sent
+  why: The body only decides which fixed sentence is sent.
+  expect: []
+  files:
+    .github/workflows/reply.yml: |
+      on: issue_comment
+      jobs:
+        reply:
+          if: github.event.comment.author_association == 'MEMBER'
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+              with:
+                prompt: >-
+                  ${{ contains(github.event.comment.body, '@bot')
+                  && format('You were mentioned in {0}', github.event.comment.html_url)
+                  || 'Someone replied' }}
+- id: label-name-compared
+  why: A comparison yields true or false, not the label text.
+  expect: []
+  files:
+    .github/workflows/pr.yml: |
+      on:
+        pull_request:
+          types: [labeled]
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+              with:
+                track_progress: ${{ github.event.label.name == 'ai-review' }}
+- id: number-only
+  why: An issue number cannot carry instructions.
+  expect: []
+  files:
+    .github/workflows/triage.yml: |
+      on: issues
+      jobs:
+        triage:
+          if: github.event.issue.author_association == 'OWNER'
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+              with:
+                prompt: Triage issue ${{ github.event.issue.number }}
+- id: body-through-a-step-output
+  why: An earlier step copies the body into an output that becomes the prompt.
+  expect: [ai-workflow-event-text-in-prompt]
+  known_gap: The tool does not follow data through step outputs or files.
+  files:
+    .github/workflows/triage.yml: |
+      on: issues
+      jobs:
+        triage:
+          if: github.event.issue.author_association == 'OWNER'
+          runs-on: ubuntu-latest
+          steps:
+            - id: read
+              env:
+                BODY: ${{ github.event.issue.body }}
+              run: |
+                { echo 'text<<EOF_9f2'; echo "$BODY"; echo 'EOF_9f2'; } >> "$GITHUB_OUTPUT"
+            - uses: actions/ai-inference@v1
+              with:
+                prompt: ${{ steps.read.outputs.text }}

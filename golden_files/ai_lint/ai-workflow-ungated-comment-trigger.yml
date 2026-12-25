@@ -1,0 +1,88 @@
+- id: anyone-can-comment
+  why: The action has no access check of its own and the workflow adds none.
+  expect: [ai-workflow-ungated-comment-trigger]
+  files:
+    .github/workflows/assist.yml: |
+      on: issue_comment
+      jobs:
+        assist:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: google-github-actions/run-gemini-cli@v0
+- id: only-a-bot-is-excluded
+  why: Excluding one bot still lets every other user in.
+  expect: [ai-workflow-ungated-comment-trigger]
+  files:
+    .github/workflows/assist.yml: |
+      on: issue_comment
+      jobs:
+        assist:
+          if: github.actor != 'dependabot[bot]' && !endsWith(github.actor, '[bot]')
+          runs-on: ubuntu-latest
+          steps:
+            - uses: google-github-actions/run-gemini-cli@v0
+- id: maintainers-only
+  why: The job checks who wrote the comment.
+  expect: []
+  files:
+    .github/workflows/assist.yml: |
+      on: issue_comment
+      jobs:
+        assist:
+          if: contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+          runs-on: ubuntu-latest
+          steps:
+            - uses: google-github-actions/run-gemini-cli@v0
+- id: action-checks-write-access
+  why: This action refuses users without write access unless an input relaxes that.
+  expect: []
+  files:
+    .github/workflows/assist.yml: |
+      on: [issue_comment, issues]
+      jobs:
+        assist:
+          if: contains(github.event.comment.body, '@claude')
+          runs-on: ubuntu-latest
+          steps:
+            - uses: anthropics/claude-code-action@v1
+              with:
+                anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+- id: action-check-relaxed-by-input
+  why: The input lets any bot past the action's own check.
+  expect: [ai-workflow-ungated-comment-trigger]
+  files:
+    .github/workflows/assist.yml: |
+      on: issue_comment
+      jobs:
+        assist:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: openai/codex-action@v1
+              with:
+                allow-bots: true
+- id: permission-checked-in-an-earlier-job
+  why: A first job looks up the commenter's permission and the agent job needs it.
+  expect: []
+  known_gap: The tool reads only the if of the agent's own job and step.
+  files:
+    .github/workflows/assist.yml: |
+      on: issue_comment
+      jobs:
+        check:
+          runs-on: ubuntu-latest
+          outputs:
+            allowed: ${{ steps.p.outputs.allowed }}
+          steps:
+            - id: p
+              env:
+                GH_TOKEN: ${{ github.token }}
+                WHO: ${{ github.event.comment.user.login }}
+              run: |
+                level=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$WHO/permission" --jq .permission)
+                case "$level" in admin|write) echo "allowed=yes" >> "$GITHUB_OUTPUT" ;; esac
+        assist:
+          needs: check
+          if: needs.check.outputs.allowed == 'yes'
+          runs-on: ubuntu-latest
+          steps:
+            - uses: google-github-actions/run-gemini-cli@v0

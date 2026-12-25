@@ -29,6 +29,7 @@ from spectra.use_cases.ai_lint_yaml import (
     child,
     entry,
     is_ai_step,
+    is_self_gated,
     local_target,
     scalars,
     steps_of,
@@ -63,9 +64,25 @@ _UNTRUSTED_CONTEXT = re.compile(
     r"|github\.event\.[\w.\[\]'\"*-]*?\b(?:title|body|message|head_ref|head_branch|label)\b"
     r"|github\.event\.[\w.\[\]'\"*-]*?\bhead\.ref\b"
 )
-_HEAD_REF = re.compile(r"pull_request\.head\.|github\.head_ref|refs/pull/|workflow_run\.head_|\bgh\s+pr\s+checkout\b")
+# These calls and comparisons return a boolean, so the text they read never
+# reaches the output: ``contains(github.event.comment.body, '@bot')``.
+_EVENT_PATH = r"github\.event\.[\w.*-]+"
+_BOOLEAN_TEST = re.compile(
+    rf"\b(?:contains|startsWith|endsWith)\(\s*{_EVENT_PATH}\s*,\s*'[^']*'\s*\)"
+    rf"|{_EVENT_PATH}\s*[!=]=\s*'[^']*'(?!')",
+    re.IGNORECASE,
+)
+_HEAD_REF = re.compile(
+    r"pull_request\.head\.|github\.head_ref|refs/pull/|\bpull/[^/\n]+/(?:head|merge)\b"
+    r"|workflow_run\.head_|\bgh\s+pr\s+checkout\b"
+)
 _ACTOR_GATE = re.compile(r"author_association|github\.actor|sender\.login|github\.triggering_actor")
-_AI_WORKFLOW_NAME = re.compile(r"ai|claude|codex|gemini|gpt|llm|copilot|review", re.IGNORECASE)
+# Excluding one actor (usually a bot) still lets every other user through.
+_ACTOR_EXCLUSION = re.compile(
+    r"(?:github\.(?:triggering_)?actor|sender\.login)\s*!=\s*'[^']*'"
+    r"|!\s*(?:contains|startsWith|endsWith)\(\s*github\.(?:triggering_)?actor\s*,\s*'[^']*'\s*\)"
+)
+_AI_WORKFLOW_NAME = re.compile(r"(?<![a-z])ai(?![a-z])|claude|codex|gemini|gpt|llm|copilot|review", re.IGNORECASE)
 _WILDCARD_KEYS = frozenset({"allowed_non_write_users", "allow-users", "allowed_bots", "allow_users"})
 
 
@@ -213,7 +230,7 @@ def _scan_steps(scope: _StepScope, steps: tuple[ScanNode, ...]) -> list[AgentSca
     for step in ai_steps:
         if scope.event_text_possible:
             found.extend(_event_text_in_step(scope.path, step))
-        found.extend(_wildcard_users(scope.path, step))
+            found.extend(_wildcard_users(scope.path, step))
     if ai_steps and scope.event_text_possible:
         found.extend(_env_text_findings(scope.path, (scope.job_env,)))
     found.extend(_ai_output_to_shell(scope.path, steps, ai_steps))
@@ -245,10 +262,17 @@ def _head_checkout_line(steps: tuple[ScanNode, ...]) -> int:
 
 
 def _is_actor_gated(job: ScanNode, ai_steps: list[ScanNode]) -> bool:
-    """A job-level check covers every step; otherwise every AI step needs its own."""
-    if _ACTOR_GATE.search(text_of(job, "if")):
+    """A job-level check covers every step; otherwise every AI step needs its own.
+
+    An action that checks write access itself counts as gated.
+    """
+    if _has_actor_check(job):
         return True
-    return bool(ai_steps) and all(_ACTOR_GATE.search(text_of(s, "if")) for s in ai_steps)
+    return bool(ai_steps) and all(is_self_gated(s) or _has_actor_check(s) for s in ai_steps)
+
+
+def _has_actor_check(node: ScanNode) -> bool:
+    return _ACTOR_GATE.search(_ACTOR_EXCLUSION.sub("", text_of(node, "if"))) is not None
 
 
 def _expressions(text: str) -> list[str]:
@@ -257,7 +281,11 @@ def _expressions(text: str) -> list[str]:
 
 
 def _untrusted_hits(nodes: Iterable[ScanNode]) -> list[ScanNode]:
-    return [n for n in nodes if any(_UNTRUSTED_CONTEXT.search(e) for e in _expressions(n.scalar))]
+    return [n for n in nodes if any(_emits_untrusted(e) for e in _expressions(n.scalar))]
+
+
+def _emits_untrusted(expression: str) -> bool:
+    return _UNTRUSTED_CONTEXT.search(_BOOLEAN_TEST.sub("", expression)) is not None
 
 
 def _event_text_in_step(path: str, step: ScanNode) -> list[AgentScanFinding]:

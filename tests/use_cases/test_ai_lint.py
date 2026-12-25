@@ -439,7 +439,7 @@ def test_one_gated_ai_step_does_not_cover_an_ungated_one() -> None:
             steps:
               - uses: anthropics/claude-code-action@v1
                 if: github.event.comment.author_association == 'OWNER'
-              - uses: openai/codex-action@v1
+              - uses: google-github-actions/run-gemini-cli@v0
         """
     )
     assert _rules(wf) == ["ai-workflow-ungated-comment-trigger"]

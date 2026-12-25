@@ -11,6 +11,10 @@
 #   4. Optionally uploads SARIF to the GitHub code-scanning / Security
 #      tab when `format: sarif` (needs `security-events: write`).
 #
+# With `mode: ai-lint` it runs `spectra ai-lint` instead: offline checks for
+# AI agents in workflows and agent files. No API key, no model call, no PR
+# comment.
+#
 # Caller must grant: `contents: read`, (if comment-on-pr) `pull-requests:
 # write`, and (if format is sarif) `security-events: write`.
 
@@ -22,15 +26,20 @@ branding:
   color: purple
 
 inputs:
+  mode:
+    description: "`analyze` grades the repo with 8 AI agents (needs an API key). `ai-lint` checks workflows and agent files for AI-agent risks (no API key)."
+    required: false
+    default: "analyze"
   anthropic-api-key:
-    description: Anthropic API key. Pass via `${{ secrets.ANTHROPIC_API_KEY }}`.
-    required: true
+    description: Anthropic API key. Pass via `${{ secrets.ANTHROPIC_API_KEY }}`. Required for `analyze`, unused by `ai-lint`.
+    required: false
+    default: ""
   path:
-    description: Path or https URL to analyze. Defaults to the checked-out workspace (`.`).
+    description: Path or https URL to analyze. Defaults to the checked-out workspace (`.`). `ai-lint` needs the repository root, not a URL.
     required: false
     default: "."
   format:
-    description: Output format — `json` (recommended for CI), `html`, or `sarif` (uploads to the Security tab).
+    description: Output format — `json` (recommended for CI), `html`, or `sarif` (uploads to the Security tab). `ai-lint` supports `json` and `sarif`.
     required: false
     default: "json"
   quick-mode:
@@ -67,17 +76,32 @@ outputs:
     value: ${{ steps.parse.outputs.score }}
   findings-json:
     description: Path on the runner to the raw JSON report.
-    value: ${{ steps.run.outputs.report_path }}
+    value: ${{ steps.run.outputs.report_path || steps.ai_lint.outputs.report_path }}
 
 runs:
   using: composite
   steps:
+    # A typo in `mode` must fail the job, not skip every check and pass.
+    - name: Check mode
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        case "${MODE}" in
+          analyze|ai-lint) ;;
+          *)
+            echo "::error::Unknown Spectra mode: use analyze or ai-lint"
+            exit 2
+            ;;
+        esac
+
+    # No `cache: pip`: setup-python fails the job when the caller's repo has
+    # no requirements.txt or pyproject.toml, as in most non-Python repos.
     # Pinned to v6.3.0 (Node 24)
     - name: Set up Python
       uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
       with:
         python-version: ${{ inputs.python-version }}
-        cache: pip
 
     - name: Install spectra-ai
       shell: bash
@@ -88,8 +112,42 @@ runs:
           pip install --upgrade "spectra-ai"
         fi
 
+    # Keyless mode. Inputs go through env, never into the script text, and
+    # no API key is passed to this step.
+    - name: Run ai-lint
+      id: ai_lint
+      if: ${{ inputs.mode == 'ai-lint' }}
+      shell: bash
+      env:
+        TARGET: ${{ inputs.path }}
+        FORMAT: ${{ inputs.format }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        case "${FORMAT}" in
+          json|sarif) ;;
+          *)
+            echo "::error::Spectra ai-lint supports format json or sarif"
+            exit 2
+            ;;
+        esac
+        # An empty workspace would scan clean, so treat it as a setup error.
+        if [ -d "${TARGET}" ] && [ -z "$(ls -A -- "${TARGET}")" ]; then
+          echo "::error::Nothing to scan: run actions/checkout before Spectra"
+          exit 2
+        fi
+        REPORT_PATH="spectra-ai-lint.${FORMAT}"
+        rm -f -- "${REPORT_PATH}"
+        # First run prints the findings in the log, second writes the report.
+        spectra ai-lint --fail-on none -- "${TARGET}"
+        EXIT_CODE=0
+        spectra ai-lint --format "${FORMAT}" --output "${REPORT_PATH}" \
+          --fail-on "${FAIL_ON}" -- "${TARGET}" || EXIT_CODE=$?
+        echo "report_path=${REPORT_PATH}" >> "$GITHUB_OUTPUT"
+        echo "exit_code=${EXIT_CODE}" >> "$GITHUB_OUTPUT"
+
     - name: Run Spectra
       id: run
+      if: ${{ inputs.mode == 'analyze' }}
       shell: bash
       env:
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
@@ -128,6 +186,7 @@ runs:
 
     - name: Parse grade and score
       id: parse
+      if: ${{ inputs.mode == 'analyze' }}
       shell: bash
       run: |
         REPORT="${{ steps.run.outputs.report_path }}"
@@ -148,7 +207,7 @@ runs:
     # PR comment surface (Red Team T3).
     - name: Render safe PR comment body
       id: comment_body
-      if: ${{ inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && hashFiles(steps.run.outputs.report_path) != '' }}
+      if: ${{ inputs.mode == 'analyze' && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && hashFiles(steps.run.outputs.report_path) != '' }}
       shell: bash
       env:
         REPORT_PATH: ${{ steps.run.outputs.report_path }}
@@ -164,7 +223,7 @@ runs:
 
     # Pinned to v8.0.0 (Node 24)
     - name: Post or update PR comment
-      if: ${{ inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && hashFiles(steps.run.outputs.report_path) != '' }}
+      if: ${{ inputs.mode == 'analyze' && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && hashFiles(steps.run.outputs.report_path) != '' }}
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
       env:
         BODY_FILE: ${{ steps.comment_body.outputs.body_file }}
@@ -201,17 +260,18 @@ runs:
     # caller asked for SARIF output; needs `security-events: write`. Pinned
     # to codeql-action v4.39.6 (v3 is being deprecated).
     - name: Upload SARIF to the Security tab
-      if: ${{ inputs.format == 'sarif' && hashFiles(steps.run.outputs.report_path) != '' }}
+      if: ${{ inputs.format == 'sarif' && hashFiles(steps.run.outputs.report_path || steps.ai_lint.outputs.report_path) != '' }}
       uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
       with:
-        sarif_file: ${{ steps.run.outputs.report_path }}
-        category: spectra
+        sarif_file: ${{ steps.run.outputs.report_path || steps.ai_lint.outputs.report_path }}
+        category: ${{ inputs.mode == 'ai-lint' && 'spectra-ai-lint' || 'spectra' }}
 
     # Enforce the gate LAST, so the PR comment and SARIF upload still run on a
     # failing scan. `spectra analyze` exits non-zero when --fail-on or
     # --min-score trips; that code is captured in the Run step and re-raised
     # here. Without this step the gates would be decorative.
     - name: Enforce gate
+      if: ${{ inputs.mode == 'analyze' }}
       shell: bash
       run: |
         CODE="${{ steps.run.outputs.exit_code }}"
@@ -220,3 +280,16 @@ runs:
           exit "${CODE}"
         fi
         echo "✓ Spectra gate passed (grade ${{ steps.parse.outputs.grade }}, score ${{ steps.parse.outputs.score }})."
+
+    - name: Enforce ai-lint gate
+      if: ${{ inputs.mode == 'ai-lint' }}
+      shell: bash
+      env:
+        CODE: ${{ steps.ai_lint.outputs.exit_code }}
+        FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        if [ "${CODE}" != "0" ]; then
+          echo "✗ Spectra ai-lint gate failed (fail-on ${FAIL_ON}). See the findings above."
+          exit "${CODE}"
+        fi
+        echo "✓ Spectra ai-lint gate passed (fail-on ${FAIL_ON})"

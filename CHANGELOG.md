@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Keyless GitHub Action mode.** `mode: ai-lint` runs `spectra ai-lint` with no
+  API key, so it also works on fork PRs. JSON or SARIF output, gated by
+  `fail-on`. The default mode is still `analyze`.
+- **pre-commit hook** `spectra-ai-lint`. See `docs/ai-lint.md`.
+- **Labelled ai-lint corpus** in `golden_files/ai_lint/`: 48 risky and safe
+  cases across the nine rules, with known false alarms and misses recorded.
+
+### Changed
+- `anthropic-api-key` is now an optional Action input. `analyze` still needs it.
+
+### Fixed
+- **ai-lint false alarms.** It no longer reports event text that is only tested
+  (`contains(github.event.comment.body, '@bot')`), wildcard users on workflows
+  that only run manually or on a schedule, a missing actor check when the action
+  checks write access itself, or reusable workflows whose name merely contains
+  "ai" (`send-email.yml`).
+- **ai-lint misses.** It now catches PR code fetched with
+  `git fetch origin pull/N/head`, an agent started by the repository's root
+  action (`uses: ./`), and an `if:` that only excludes a bot.
+- **ai-lint output in CI logs.** Long lines are no longer wrapped. Wrapping could
+  put attacker-written `::command::` text at the start of a line, where the
+  GitHub runner would execute it.
+- **The Action no longer needs a Python project in the calling repository.** It
+  asked `setup-python` for a pip cache, which looks for a `requirements.txt` or
+  `pyproject.toml` there.
+
 ## [0.9.2] - 2026-12-14
 
 First release after six months. It gets CI green on current dependencies,
