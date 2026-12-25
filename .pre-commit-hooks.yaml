@@ -7,13 +7,6 @@
   language: python
   # The rules follow references between files, so scan the whole repo.
   pass_filenames: false
-  # Wider than ai-lint's own scope on purpose: an extra run is cheap, a
-  # missed one is not. tests/test_pre_commit_hook.py checks it covers scope.
-  files: >-
-    (?x)(
-      (^|/)(AGENTS\.md|CLAUDE\.md|CLAUDE\.local\.md|GEMINI\.md|SKILL\.md|\.cursorrules|\.windsurfrules|\.clinerules)$
-      |^action\.ya?ml$
-      |^\.(github|claude|cursor|windsurf|amazonq)(/|$)
-    )
-  # Default is [file], which skips symlinks. ai-lint reports those.
-  types: []
+  # No path filter: AGENTS.md can be a symlink, so a change to any file can
+  # change what an agent reads.
+  always_run: true

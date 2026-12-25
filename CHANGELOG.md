@@ -17,7 +17,7 @@ Repairs the GitHub Action, which could not start in v0.9.2, and lets
   API key, so it also works on fork PRs. JSON or SARIF output, gated by
   `fail-on`. The default mode is still `analyze`.
 - **pre-commit hook** `spectra-ai-lint`. See `docs/ai-lint.md`.
-- **Labelled ai-lint corpus** in `golden_files/ai_lint/`: 48 risky and safe
+- **Labelled ai-lint corpus** in `golden_files/ai_lint/`: 49 risky and safe
   cases across the nine rules, with known false alarms and misses recorded.
 
 ### Changed
