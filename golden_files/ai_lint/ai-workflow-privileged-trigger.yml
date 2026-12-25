@@ -1,0 +1,114 @@
+- id: agent-on-pull-request-target
+  why: Anyone can open a fork PR and the agent reads it while holding secrets.
+  expect: [ai-workflow-privileged-trigger]
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request_target
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+            - uses: google-github-actions/run-gemini-cli@v0
+              with:
+                gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+                prompt: Review the pull request
+- id: agent-behind-the-root-action
+  why: "`uses: ./` runs the repository's own action.yml, which starts the agent."
+  expect: [ai-workflow-privileged-trigger]
+  files:
+    action.yml: |
+      runs:
+        using: composite
+        steps:
+          - run: claude -p "review"
+            shell: bash
+    .github/workflows/review.yml: |
+      on: pull_request_target
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+            - uses: ./
+- id: agent-on-pull-request
+  why: Fork PRs get no secrets on this trigger.
+  expect: []
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: google-github-actions/run-gemini-cli@v0
+              with:
+                gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+                prompt: Review the pull request
+- id: spectra-keyless-mode
+  why: Spectra's ai-lint mode runs no model and takes no key.
+  expect: []
+  files:
+    .github/workflows/lint.yml: |
+      on: pull_request_target
+      jobs:
+        lint:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+            - uses: leocder07/spectra@v1
+              with:
+                mode: ai-lint
+- id: label-bot-without-an-agent
+  why: No AI step in the job.
+  expect: []
+  files:
+    .github/workflows/label.yml: |
+      on: pull_request_target
+      jobs:
+        label:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/labeler@v5
+- id: author-association-gate
+  why: Only PRs opened by maintainers reach the agent.
+  expect: []
+  known_gap: The rule ignores the job's if. An expression can hold an "or" that lets others in, so the tool reports it rather than guess.
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request_target
+      jobs:
+        review:
+          if: contains(fromJSON('["OWNER","MEMBER"]'), github.event.pull_request.author_association)
+          runs-on: ubuntu-latest
+          steps:
+            - uses: google-github-actions/run-gemini-cli@v0
+- id: integration-tests-with-a-model-key
+  why: The step calls a model API from a test suite. No agent acts on the PR text.
+  expect: []
+  known_gap: Any step that receives a model key counts as an AI step.
+  files:
+    .github/workflows/integration.yml: |
+      on: pull_request_target
+      jobs:
+        test:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+            - run: pytest tests/integration
+              env:
+                OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+- id: agent-without-a-recognisable-name-or-key
+  why: The action runs an agent, but neither its name nor its inputs say so.
+  expect: [ai-workflow-privileged-trigger]
+  known_gap: Unknown agents are recognised only by a model key, a known action or a known CLI.
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request_target
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: example/smart-reviewer@v2
+              with:
+                token: ${{ secrets.REVIEWER_TOKEN }}

@@ -51,8 +51,8 @@ corpus with per-rule precision.
 |---|---|---|---|
 | 1 | `spectra ai-lint` v1: AI-workflow rules, fail-closed scope, sanitised output, SARIF | S-M | **Implemented in this PR** |
 | 2 | Cache-key fix: key on resolved per-role model and effort (live bug) | S | After PR 96 merges (same functions) |
-| 3 | `ai-lint` distribution: keyless Action mode with SARIF upload, pre-commit hook, keyless CI job | S | Next |
-| 4 | `ai-lint` corpus: labelled vulnerable and safe twins per rule, per-rule precision on pinned real repos | M | Next |
+| 3 | `ai-lint` distribution: keyless Action mode with SARIF upload, pre-commit hook, keyless CI job | S | **Implemented** (25 Dec 2026) |
+| 4 | `ai-lint` corpus: labelled vulnerable and safe twins per rule, per-rule precision on pinned real repos | M | **First version implemented** (25 Dec 2026): labelled cases per rule, one survey of published packages. Too few real findings for per-rule precision |
 | 5 | Minimal eval harness for `analyze` (needs seeded-bug repos built and labelled) | M-L | After 2 |
 | 6 | Model and harness update to Opus 5.5 (checklist in §7) | M | After 5 |
 | 7 | Merge `ai-lint` findings into `analyze` reports (merge contract in §4) | M | After 4 |

@@ -1,0 +1,76 @@
+- id: head-sha-checkout-on-pull-request-target
+  why: Fork code is on disk while the agent holds repository secrets.
+  expect: [ai-workflow-pr-head-checkout]
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request_target
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+              with:
+                ref: ${{ github.event.pull_request.head.sha }}
+            - uses: anthropics/claude-code-action@v1
+              with:
+                anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+- id: git-fetch-pull-head
+  why: Same risk as an actions/checkout of the head, done with git commands.
+  expect: [ai-workflow-pr-head-checkout]
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request_target
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+            - run: |
+                git fetch origin pull/${{ github.event.number }}/head
+                git checkout FETCH_HEAD
+            - run: codex exec "review this change"
+- id: workflow-run-head-checkout
+  why: workflow_run also runs with secrets after a fork PR.
+  expect: [ai-workflow-pr-head-checkout]
+  files:
+    .github/workflows/fix.yml: |
+      on:
+        workflow_run:
+          workflows: [CI]
+          types: [completed]
+      jobs:
+        fix:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+              with:
+                ref: ${{ github.event.workflow_run.head_sha }}
+            - run: claude -p "fix the failing test"
+- id: head-checkout-on-pull-request
+  why: The pull_request trigger gives fork PRs no secrets.
+  expect: []
+  files:
+    .github/workflows/review.yml: |
+      on: pull_request
+      jobs:
+        review:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+              with:
+                ref: ${{ github.event.pull_request.head.sha }}
+            - uses: anthropics/claude-code-action@v1
+- id: head-checkout-without-an-agent
+  why: Risky, but no AI agent runs. General workflow linters cover it.
+  expect: []
+  files:
+    .github/workflows/build.yml: |
+      on: pull_request_target
+      jobs:
+        build:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+              with:
+                ref: ${{ github.event.pull_request.head.sha }}
+            - run: make test

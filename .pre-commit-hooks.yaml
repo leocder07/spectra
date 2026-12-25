@@ -1,0 +1,12 @@
+# pre-commit hook for `spectra ai-lint`. Usage: docs/ai-lint.md
+- id: spectra-ai-lint
+  name: spectra ai-lint
+  description: Check workflows and agent files for untrusted text reaching AI agents. No API key, no network.
+  entry: spectra ai-lint
+  args: [--fail-on, high]
+  language: python
+  # The rules follow references between files, so scan the whole repo.
+  pass_filenames: false
+  # No path filter: AGENTS.md can be a symlink, so a change to any file can
+  # change what an agent reads.
+  always_run: true

@@ -99,11 +99,14 @@ jobs:
 
       - name: Summary
         if: always() && steps.key.outputs.present == 'true'
+        env:
+          GRADE: ${{ steps.spectra.outputs.grade }}
+          SCORE: ${{ steps.spectra.outputs.score }}
         run: |
           {
             echo "### Spectra on Spectra"
             echo ""
-            echo "Grade: **${{ steps.spectra.outputs.grade }}** (score ${{ steps.spectra.outputs.score }})"
+            echo "Grade: **${GRADE}** (score ${SCORE})"
             echo ""
             echo "Full JSON report: the \`spectra-report\` artifact on this run."
           } >> "$GITHUB_STEP_SUMMARY"

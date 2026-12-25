@@ -25,13 +25,18 @@ _SEVERITY_COLOR = {"critical": RED, "high": RED, "medium": AMBER, "low": VIOLET,
 
 
 def render_text(report: AgentScanReport, console: Console) -> None:
-    """Print a human-readable summary to ``console``."""
+    """Print a human-readable summary to ``console``.
+
+    Lines are never wrapped: in a GitHub Actions log, wrapping could move an
+    attacker's ``::command::`` from mid-line to the start of a line, where the
+    runner would execute it.
+    """
     for finding in report.findings:
         _print_finding(finding, console)
     if report.unanalysed:
         console.print(f"  [{VIOLET}]▸[/] present but not analysed by this version:")
         for path in report.unanalysed:
-            console.print(f"      {escape(path)}")
+            console.print(f"      {escape(path)}", soft_wrap=True)
     count = len(report.findings)
     mark = f"[{GREEN}]✓[/]" if count == 0 else f"[{RED}]✗[/]"
     console.print(f"  {mark} {count} finding(s) in {report.files_scanned} file(s)")
@@ -40,9 +45,9 @@ def render_text(report: AgentScanReport, console: Console) -> None:
 def _print_finding(finding: AgentScanFinding, console: Console) -> None:
     color = _SEVERITY_COLOR[finding.severity]
     location = escape(f"{finding.file_path}:{finding.line}")
-    console.print(f"  [{color}]{finding.severity:<8}[/] {location}  {escape(finding.rule_id)}")
-    console.print(f"           {escape(finding.title)}")
-    console.print(f"           [dim]{escape(finding.evidence)}[/]")
+    console.print(f"  [{color}]{finding.severity:<8}[/] {location}  {escape(finding.rule_id)}", soft_wrap=True)
+    console.print(f"           {escape(finding.title)}", soft_wrap=True)
+    console.print(f"           [dim]{escape(finding.evidence)}[/]", soft_wrap=True)
 
 
 def render_json(report: AgentScanReport) -> str:
