@@ -172,10 +172,11 @@ jobs:
 
 ## Cost
 
-A typical analysis uses 400K-700K Anthropic tokens — all 8 agents are now
-on Opus 4.7 (no Sonnet routing as of v0.4.0). Budget roughly $5-10 per PR
-on a medium repo (the v0.6.0 self-scan came in at $5.99 / 244s wall on
-458K tokens). Use `quick-mode: "true"` to skip the CritiqueAgent stage
+A typical analysis uses 400K-700K Anthropic tokens — all 8 agents
+run on Opus 5.5. On Opus 4.7 a medium repo cost roughly $5-10 per PR (the
+v0.6.0 self-scan came in at $5.99 / 244s wall on 458K tokens). Opus 5.5
+costs 20% less per token, but always thinks, so its cost per scan has not
+been measured yet. Use `quick-mode: "true"` to skip the CritiqueAgent stage
 and save ~25-40s per run, or set `fail-on: high` (or stricter) to gate
 the build on severity rather than absolute score. For a hard dollar cap,
 invoke `spectra analyze --max-cost-usd <FLOAT>` directly in a custom

@@ -61,7 +61,7 @@ AGENT_DESCRIPTIONS: dict[AgentRole, str] = {
     "documentation": "docstring & readme audit",
     "dependency": "supply chain & licenses",
     "performance": "hotspots & async patterns",
-    "critique": "adaptive thinking validation",
+    "critique": "false-positive validation",
 }
 
 # ── Stage aesthetics ────────────────────────────────────────────────────

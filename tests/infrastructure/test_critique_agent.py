@@ -39,7 +39,7 @@ class TestCritiqueAgentInit:
         assert agent.role == "critique"
 
     def test_model_is_opus(self, agent: CritiqueAgent):
-        assert agent._model == "claude-opus-4-7"
+        assert agent._model == "claude-opus-5-5"
 
     def test_max_tokens(self, agent: CritiqueAgent):
         assert agent._max_tokens == 64_000
@@ -128,7 +128,7 @@ class TestExecuteLLM:
     async def test_passes_correct_model(self, agent: CritiqueAgent, mock_gateway: AsyncMock):
         await agent.execute_llm("test prompt")
         call_kwargs = mock_gateway.analyze_with_thinking.call_args
-        assert call_kwargs.kwargs.get("model") == "claude-opus-4-7" or call_kwargs[1].get("model") == "claude-opus-4-7"
+        assert call_kwargs.kwargs.get("model") == "claude-opus-5-5" or call_kwargs[1].get("model") == "claude-opus-5-5"
 
     @pytest.mark.asyncio
     async def test_passes_system_prompt(self, agent: CritiqueAgent, mock_gateway: AsyncMock):

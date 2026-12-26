@@ -150,8 +150,8 @@ class TestMetaPrompterConfig:
     def test_role_is_meta_prompter(self, agent: MetaPrompter):
         assert agent.role == "meta_prompter"
 
-    def test_model_is_sonnet_4_5(self, agent: MetaPrompter):
-        assert agent._model == "claude-opus-4-7"
+    def test_model_is_the_default(self, agent: MetaPrompter):
+        assert agent._model == "claude-opus-5-5"
 
 
 class TestMetaPrompterRun:
@@ -169,8 +169,9 @@ class TestMetaPrompterRun:
 
 
 class TestMetaPrompterMaxTokens:
-    def test_max_tokens_is_5000(self, agent: MetaPrompter):
-        assert agent._max_tokens == 5_000
+    def test_max_tokens_leaves_room_for_thinking(self, agent: MetaPrompter):
+        # Thinking counts toward max_tokens on Opus 5.5 (ADR-028).
+        assert agent._max_tokens == 16_000
 
     def test_system_prompt_mentions_file_tree(self, agent: MetaPrompter):
         assert "file tree" in agent._system_prompt.lower()

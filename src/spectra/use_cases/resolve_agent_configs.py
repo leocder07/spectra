@@ -17,7 +17,14 @@ already wins over per-flag at that seam.
 from __future__ import annotations
 
 from spectra.entities.enums import AgentRole
-from spectra.entities.models import _DEFAULT_AGENT_CONFIGS, AgentRunConfig
+from spectra.entities.models import (
+    _ALWAYS_THINKING_MODELS,
+    _DEFAULT_AGENT_CONFIGS,
+    _OPUS_4_EFFORTS,
+    _OPUS_ONLY_EFFORTS,
+    _OPUS_TIER_MODELS,
+    AgentRunConfig,
+)
 
 _SPECIALIST_ROLES: frozenset[AgentRole] = frozenset(
     {
@@ -31,9 +38,7 @@ _SPECIALIST_ROLES: frozenset[AgentRole] = frozenset(
 )
 
 # Sonnet/Haiku top out at "high" — auto-downgrade when the user changed
-# only the model but kept the default Opus-tier "xhigh" effort.
-_OPUS_TIER_MODELS: frozenset[str] = frozenset({"claude-opus-4-7", "claude-opus-4-6"})
-_OPUS_ONLY_EFFORTS: frozenset[str] = frozenset({"xhigh", "max"})
+# only the model and the role inherits the Opus 4 "xhigh" effort.
 _NON_OPUS_FALLBACK_EFFORT = "high"
 
 
@@ -75,16 +80,16 @@ def _resolve_one(
 ) -> AgentRunConfig:
     """Compose the final AgentRunConfig for a single role.
 
-    Auto-downgrade rule: when the model changed but effort did not, and
-    the inherited default effort is Opus-only, fall back to ``high``.
-    Explicit user effort overrides are never silently rewritten — they
-    fail fast via Pydantic validation instead.
+    When the model changed but effort did not, the role inherits the
+    effort that suits that model (see ``_inherited_effort``). Explicit
+    user effort overrides are never silently rewritten — they fail fast
+    via Pydantic validation instead.
     """
     default = _DEFAULT_AGENT_CONFIGS[role]
     model_override = per_model.get(role) or _global_for_role(role, global_model)
     effort_override = per_effort.get(role) or _global_for_role(role, global_effort)
     model = model_override or default.model
-    effort = _coerce_effort(model, effort_override, default.effort, explicit=effort_override is not None)
+    effort = effort_override or _inherited_effort(role, model)
     return AgentRunConfig(
         model=model,  # type: ignore[arg-type]  # validated by Pydantic
         effort=effort,  # type: ignore[arg-type]  # validated by Pydantic
@@ -92,21 +97,18 @@ def _resolve_one(
     )
 
 
-def _coerce_effort(
-    model: str,
-    effort_override: str | None,
-    default_effort: str,
-    *,
-    explicit: bool,
-) -> str:
-    """Pick effort, downgrading inherited Opus-only defaults for non-Opus models."""
-    if explicit and effort_override is not None:
-        return effort_override
-    if model in _OPUS_TIER_MODELS:
-        return default_effort
-    if default_effort in _OPUS_ONLY_EFFORTS:
+def _inherited_effort(role: AgentRole, model: str) -> str:
+    """Pick the default effort for ``role`` on ``model``.
+
+    Effort levels don't mean the same amount of work on every model, so a
+    user who pins an older model keeps the effort Spectra tuned for it.
+    """
+    if model in _ALWAYS_THINKING_MODELS:
+        return _DEFAULT_AGENT_CONFIGS[role].effort
+    effort = _OPUS_4_EFFORTS[role]
+    if effort in _OPUS_ONLY_EFFORTS and model not in _OPUS_TIER_MODELS:
         return _NON_OPUS_FALLBACK_EFFORT
-    return default_effort
+    return effort
 
 
 def _global_for_role(role: AgentRole, value: str | None) -> str | None:

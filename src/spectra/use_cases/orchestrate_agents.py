@@ -270,6 +270,7 @@ def _merge_agent_batches(
         tokens_used=sum(o.tokens_used for o in outputs),
         duration_seconds=sum(o.duration_seconds for o in outputs),
         raw_response="{}",
+        model=next((o.model for o in outputs), None),
     )
 
 

@@ -57,13 +57,13 @@ tests/fixtures/large_repo/
 
 ## Per-agent model + effort
 
-Override the default Claude Opus 4.7 wiring per agent role.
+Override the default Claude Opus 5.5 wiring per agent role.
 
 ```bash
 # Run all 6 specialists on Sonnet 4.6 (cheaper, slightly less accurate)
 spectra analyze <repo> --model claude-sonnet-4-6
 
-# Bump security agent's effort to max while keeping others at xhigh
+# Bump security agent's effort to max while keeping others at medium
 spectra analyze <repo> --security-effort max
 
 # Use Haiku for documentation only (it's cheap and docs don't need much reasoning)
@@ -71,20 +71,34 @@ spectra analyze <repo> --documentation-model claude-haiku-4-5
 
 # Power-user JSON override
 spectra analyze <repo> \
-  --model-overrides '{"security":"claude-opus-4-7","documentation":"claude-haiku-4-5"}' \
+  --model-overrides '{"security":"claude-opus-5-6","documentation":"claude-haiku-4-5"}' \
   --effort-overrides '{"security":"max"}'
 ```
 
 | Flag | Default | Allowed |
 |---|---|---|
-| `--model` | `claude-opus-4-7` (specialists) | `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-4-6`, `claude-haiku-4-5` |
-| `--effort` | `xhigh` (specialists), `medium` (meta), `high` (critique) | `low`, `medium`, `high`, `xhigh`, `max` |
+| `--model` | `claude-opus-5-5` (specialists) | `claude-opus-5-5`, `claude-opus-5-6`, `claude-opus-4-7`, `claude-opus-4-6`, `claude-sonnet-4-6`, `claude-haiku-4-5` |
+| `--effort` | `medium` (specialists, critique), `low` (meta) | `low`, `medium`, `high`, `xhigh`, `max` |
 | `--<role>-model` | inherits `--model` | same as above |
 | `--<role>-effort` | inherits `--effort` | same as above |
 
 Roles: `meta`, `architecture`, `security`, `quality`, `documentation`, `dependency`, `performance`, `critique`.
 
-**Constraint:** `max` effort is Opus-tier only (Sonnet 4.6 and Haiku 4.5 reject it).
+**Constraint:** `xhigh` and `max` are Opus-tier only (Sonnet 4.6 and Haiku 4.5 reject them).
+
+**Older models keep their old effort.** If you pick `claude-opus-4-7` or
+`claude-opus-4-6` and set no effort, specialists run at `xhigh`, critique at
+`high` and meta at `medium`, as before Opus 5.5 became the default. To get the
+previous setup back for all eight agents:
+
+```bash
+spectra analyze <repo> --model claude-opus-4-7 \
+  --meta-model claude-opus-4-7 --critique-model claude-opus-4-7
+```
+
+**Opus 5.6 needs 30-day data retention.** Anthropic rejects
+`claude-opus-5-6` requests from zero-data-retention organizations unless it
+has approved them for that model. `claude-opus-5-5` has no such requirement.
 
 JSON overrides win over per-flag overrides when both are present.
 

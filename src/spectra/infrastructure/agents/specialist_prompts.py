@@ -6,24 +6,23 @@ Each specialist gets a dimension-specific system prompt that defines:
 - Estimated hours guide for tech debt calculation
 - Example output for few-shot prompting
 - Guardrails against hallucination (no invented paths/CVEs/lines)
-- Chain-of-thought instruction to reason before producing JSON
 
 The shared ``_SHARED_GUIDANCE`` appended to every prompt provides
 finding count targets, score calibration, confidence thresholds,
 and prompt caching guidance.
 
-Prompt engineering notes (Opus 4.7, Apr 2026):
+Prompt engineering notes (Opus 4.7, Apr 2026; unchanged for Opus 5.5):
     - Prefill is NOT supported on Opus 4.6/4.7; structured output and
       explicit instructions replace it.
     - Aggressive language (CRITICAL/MUST) is dialed back per Anthropic
       guidance — Opus 4.7 follows instructions literally and would
       overtrigger on forceful prompts.
-    - Chain-of-thought before JSON improves finding quality.
-    - XML tags (<analysis_plan>, <json_output>) guide structure.
+    - Output is JSON only. Don't ask for reasoning in the reply: Opus 5.5
+      thinks on its own and may decline such a request (ADR-028).
     - Sampling parameters (temperature/top_p/top_k) are removed on
       Opus 4.7 — prompting controls behavior instead.
-    - Adaptive thinking replaces manual budget_tokens; specialists run
-      with effort=xhigh (Anthropic's recommendation for coding).
+    - Effort is the only control over thinking depth; specialists run
+      with effort=medium.
 
 Prompt caching (Anthropic, Apr 2026):
     System prompts are cacheable via Anthropic's prompt caching feature.
@@ -37,6 +36,8 @@ Prompt caching (Anthropic, Apr 2026):
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+
+from spectra.entities.models import DEFAULT_MODEL
 
 if TYPE_CHECKING:
     from spectra.entities.enums import AgentRole, Dimension
@@ -736,14 +737,12 @@ confirmed by code evidence, not theoretical concerns.
 </confidence_calibration>"""
 
 
-_OPUS = "claude-opus-4-7"
-
-# (dimension, id_prefix, prompt, model) — all Opus for maximum quality
+# (dimension, id_prefix, prompt, model) — all on the default model
 SPECIALIST_CONFIGS: dict[AgentRole, tuple[Dimension, str, str, str]] = {
-    "architecture": ("architecture", "arch", ARCHITECTURE_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "security": ("security", "sec", SECURITY_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "quality": ("quality", "qual", QUALITY_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "documentation": ("documentation", "doc", DOCUMENTATION_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "dependency": ("maintainability", "dep", DEPENDENCY_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "performance": ("performance", "perf", PERFORMANCE_PROMPT + _SHARED_GUIDANCE, _OPUS),
+    "architecture": ("architecture", "arch", ARCHITECTURE_PROMPT + _SHARED_GUIDANCE, DEFAULT_MODEL),
+    "security": ("security", "sec", SECURITY_PROMPT + _SHARED_GUIDANCE, DEFAULT_MODEL),
+    "quality": ("quality", "qual", QUALITY_PROMPT + _SHARED_GUIDANCE, DEFAULT_MODEL),
+    "documentation": ("documentation", "doc", DOCUMENTATION_PROMPT + _SHARED_GUIDANCE, DEFAULT_MODEL),
+    "dependency": ("maintainability", "dep", DEPENDENCY_PROMPT + _SHARED_GUIDANCE, DEFAULT_MODEL),
+    "performance": ("performance", "perf", PERFORMANCE_PROMPT + _SHARED_GUIDANCE, DEFAULT_MODEL),
 }

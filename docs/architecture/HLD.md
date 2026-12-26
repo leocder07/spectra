@@ -1,7 +1,7 @@
 # High-Level Design (HLD)
 
 > **Spectra** deploys 8 AI agents to analyze entire repositories across 6 dimensions in under 5 minutes.
-> Clean Architecture. Python 3.12+. Claude Opus 4.7 everywhere it matters. SQLite-backed incremental cache.
+> Clean Architecture. Python 3.12+. Claude Opus 5.5 everywhere it matters. SQLite-backed incremental cache.
 
 ## Table of Contents
 
@@ -85,21 +85,21 @@ Every `spectra analyze <source>` runs through 6 sequential stages. Two cache dec
                                                │
   INGEST ──→ PLAN ──→ ━━━━━━━━━━━━━━━━━━━━━━━━━┷━━━━━━━━━━━━━ ANALYZE ──→ MERGE ──→ CRITIQUE ──→ REPORT
     │          │                                                  │           │            │            │
-  Clone /   Opus 4.7                                          PHASE 3       Dedup +     Opus 4.7      HTML /
-  prepare    medium                                          per-batch     validate    adaptive      JSON /
-  workspace  plans                                          cache splits   paths       thinking      SARIF
-                                                            into cached +              + budget
+  Clone /   Opus 5.5                                          PHASE 3       Dedup +     Opus 5.5      HTML /
+  prepare    low                                             per-batch     validate    thinking      JSON /
+  workspace  plans                                          cache splits   paths       + budget      SARIF
+                                                            into cached +
                                                             fresh batches
 ```
 
 | Stage | What Happens | Key Component | Duration |
 |-------|-------------|---------------|----------|
 | **1. INGEST** | Resolve source via `GitPort.prepare_workspace` (HTTPS clone OR validate local path), extract file tree, read top 20 source files | `GitAdapter` | ~5s (or ~0s for local paths) |
-| **2. PLAN** | MetaPrompter analyzes file tree, allocates token budgets, partitions files by `focus_areas` | `MetaPrompter` (Opus 4.7, `effort=medium`) | ~3s |
+| **2. PLAN** | MetaPrompter analyzes file tree, allocates token budgets, partitions files by `focus_areas` | `MetaPrompter` (Opus 5.5, `effort=low`) | ~3s |
 | **2½. CACHE (Phase 2)** | Compute repo signature, check `full_report_cache` — short-circuit if hit and `--force` not set | `SqliteCacheAdapter` | <100ms |
-| **3. ANALYZE** | Per-batch cache lookup partitions into cached + fresh; only fresh batches go to specialists in parallel via `asyncio.gather` | `orchestrate_agents` + cache (Opus 4.7, `effort=xhigh`) | ~5–45s depending on hit rate |
+| **3. ANALYZE** | Per-batch cache lookup partitions into cached + fresh; only fresh batches go to specialists in parallel via `asyncio.gather` | `orchestrate_agents` + cache (Opus 5.5, `effort=medium`) | ~5–45s depending on hit rate |
 | **4. MERGE** | Deduplicate findings (cached union fresh), remove hallucinated file paths | `analyze_repository` | <1s |
-| **5. CRITIQUE** | CritiqueAgent validates all findings with adaptive thinking | `CritiqueAgent` (Opus 4.7, `effort=high`, `task_budget=80K`) | ~25s |
+| **5. CRITIQUE** | CritiqueAgent validates all findings under a thinking budget | `CritiqueAgent` (Opus 5.5, `effort=medium`, `task_budget=80K`) | ~25s |
 | **6. REPORT** | Compute ScoreCard, write back to `full_report_cache`, render output | `ReportAdapter` (Jinja2) | ~2s |
 
 **Local-path branch (Stage 1).** `GitPort.prepare_workspace(source, target_dir)` is the single entrypoint that classifies `source` and either (a) clones an HTTPS URL into `target_dir` or (b) validates that the path holds a `.git/` checkout and returns its absolute path. `spectra analyze .` is the canonical local-path invocation.
@@ -169,27 +169,27 @@ spectra cache prune --older-than 30d  # delete rows older than N days        (Ph
 
 ## 8 Agents
 
-All eight agents now run on **Claude Opus 4.7** (model id `claude-opus-4-7`). Effort and thinking modes vary by role.
+All eight agents now run on **Claude Opus 5.5** (model id `claude-opus-5-5`). Effort and thinking modes vary by role.
 
 | Agent | Model | Role | Effort | Thinking | Max Tokens | Task Budget |
 |-------|-------|------|--------|----------|------------|-------------|
-| **MetaPrompter** | Opus 4.7 | Plans analysis from file tree only | `medium` | Off | 5,000 | — |
-| **ArchitectureAgent** | Opus 4.7 | Layering, dependencies, anti-patterns | `xhigh` | Off | ~80,000 | — |
-| **SecurityAgent** | Opus 4.7 | OWASP, CVEs, injection, auth | `xhigh` | Off | ~80,000 | — |
-| **QualityAgent** | Opus 4.7 | Complexity, tests, duplication | `xhigh` | Off | ~80,000 | — |
-| **DocumentationAgent** | Opus 4.7 | README, docstrings, ADRs | `xhigh` | Off | ~80,000 | — |
-| **DependencyAgent** | Opus 4.7 | CVEs, licenses, lock files | `xhigh` | Off | ~80,000 | — |
-| **PerformanceAgent** | Opus 4.7 | N+1 queries, async, caching | `xhigh` | Off | ~80,000 | — |
-| **CritiqueAgent** | Opus 4.7 | Validates ALL findings, rejects false positives | `high` | **Adaptive (`display: summarized`)** | 64,000 | 80,000 |
+| **MetaPrompter** | Opus 5.5 | Plans analysis from file tree only | `low` | Always on | 16,000 | — |
+| **ArchitectureAgent** | Opus 5.5 | Layering, dependencies, anti-patterns | `medium` | Always on | ~80,000 | — |
+| **SecurityAgent** | Opus 5.5 | OWASP, CVEs, injection, auth | `medium` | Always on | ~80,000 | — |
+| **QualityAgent** | Opus 5.5 | Complexity, tests, duplication | `medium` | Always on | ~80,000 | — |
+| **DocumentationAgent** | Opus 5.5 | README, docstrings, ADRs | `medium` | Always on | ~80,000 | — |
+| **DependencyAgent** | Opus 5.5 | CVEs, licenses, lock files | `medium` | Always on | ~80,000 | — |
+| **PerformanceAgent** | Opus 5.5 | N+1 queries, async, caching | `medium` | Always on | ~80,000 | — |
+| **CritiqueAgent** | Opus 5.5 | Validates ALL findings, rejects false positives | `medium` | Always on, `display: summarized` | 64,000 | 80,000 |
 
 **Hard rules:**
 - MetaPrompter receives file tree only, never source code (max 5K tokens)
 - 6 specialists always run in parallel (`asyncio.gather`)
-- Only CritiqueAgent uses adaptive thinking (`thinking={"type": "adaptive", "display": "summarized"}`)
+- Every agent thinks: Opus 5.5 has no off switch. Only CritiqueAgent asks for summaries (`thinking={"type": "adaptive", "display": "summarized"}`)
 - CritiqueAgent is the only agent that uses `task_budget` (beta header `task-budgets-2026-03-13`) — caps cumulative reasoning + output spend at 80K tokens regardless of how the model decides to allocate them
 - Every agent output validated against Pydantic model before merge
 - 120-second timeout per agent via `asyncio.wait_for`
-- `temperature` is **never** passed — Opus 4.7 rejects it; reasoning depth is steered exclusively via `output_config.effort`
+- `temperature` is **never** passed — Opus 4.7 and later reject it; reasoning depth is steered exclusively via `output_config.effort`
 
 > Agent model diagram: [`diagrams/hld-system-architecture.md`](../diagrams/hld-system-architecture.md) (8 Agents section)
 > Agent lifecycle: [`diagrams/state-agent-lifecycle.md`](../diagrams/state-agent-lifecycle.md)
@@ -228,11 +228,12 @@ Grades: A+ (95-100), A (90-94), A- (87-89), B+ (83-86), B (80-82), B- (77-79), C
 | 4-layer Clean Architecture | Strict dependency rule enables testability and adapter swapping | [ADR-001](adr/ADR-001-clean-architecture.md) |
 | 8 agents, 6 in parallel | Parallel analysis across dimensions; MetaPrompter plans, CritiqueAgent validates | [ADR-002](adr/ADR-002-parallel-agent-pipeline.md) |
 | ~~Extended thinking for CritiqueAgent only~~ | Original 2025 decision — superseded by ADR-008 | [ADR-003](adr/ADR-003-extended-thinking-critique-only.md) (superseded) |
-| Adaptive thinking for CritiqueAgent only | Replaces "extended thinking" terminology; uses `display: summarized` and `task_budget` (Opus 4.7) | [ADR-008](adr/ADR-008-adaptive-thinking-supersedes-extended.md) |
+| ~~Adaptive thinking for CritiqueAgent only~~ | Superseded by ADR-028. Replaced "extended thinking" terminology; uses `display: summarized` and `task_budget` (Opus 4.7) | [ADR-008](adr/ADR-008-adaptive-thinking-supersedes-extended.md) |
 | Frozen Pydantic models | Immutable domain entities ensure thread safety across parallel agents | [ADR-004](adr/ADR-004-frozen-pydantic-models.md) |
 | Protocol-based ports | Structural subtyping (Python Protocols) over ABC inheritance for flexibility | [ADR-001](adr/ADR-001-clean-architecture.md) |
 | Literal types over Enum | JSON serializable, no `.value` noise, direct string comparison | [ADR-004](adr/ADR-004-frozen-pydantic-models.md) |
-| Migrate all agents to Opus 4.7 | Single model family; per-role `effort` tuning; `temperature` and `budget_tokens` removed | [ADR-005](adr/ADR-005-opus-4-7-migration.md) |
+| Opus 5.5 default; every agent thinks | Lower list price; effort is the only depth control; per-model pricing | [ADR-028](adr/ADR-028-opus-5-5-default.md) |
+| ~~Migrate all agents to Opus 4.7~~ | Superseded by ADR-028. Single model family; per-role `effort` tuning; `temperature` and `budget_tokens` removed | [ADR-005](adr/ADR-005-opus-4-7-migration.md) |
 | `CachePort` + per-`focus_area` SQLite cache | Incremental analysis: 80–95% hit rates on typical edits; merge/score always over union | [ADR-006](adr/ADR-006-cache-port-incremental-analysis.md) |
 | Per-`focus_area` batch granularity (Phase 3) | One cache row per `focus_area` × dimension preserves intra-batch context while delivering the killer hit rate | [ADR-009](adr/ADR-009-batch-granularity-per-focus-area.md) |
 | GitHub Action as primary distribution | Composite Action installs PyPI package on the runner; idempotent PR comment | [ADR-007](adr/ADR-007-github-action-distribution.md) |
@@ -267,7 +268,7 @@ Spectra uses 11+ documented design patterns across all 4 layers:
 | Component | Technology | Why |
 |-----------|-----------|-----|
 | Language | Python 3.12+ | Async-first, type hints, pattern matching |
-| LLM API | Anthropic Claude Opus 4.7 (all 8 agents) | One model family; per-role `effort` tunes cost/quality |
+| LLM API | Anthropic Claude Opus 5.5 (all 8 agents) | One model family; per-role `effort` tunes cost/quality |
 | CLI | Typer + Rich | Type-safe CLI with beautiful terminal output |
 | Models | Pydantic v2 (`frozen=True`) | Validation, serialization, immutability |
 | Git | GitPython | Clone + file tree extraction (HTTPS only) |

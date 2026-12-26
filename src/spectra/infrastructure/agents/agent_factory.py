@@ -11,10 +11,10 @@ shared ``LLMGateway``. No heavy initialization (no model loading, no
 network calls, no file I/O) occurs during agent creation.
 
 Factory dispatch logic:
-    - ``"meta_prompter"`` → ``MetaPrompter`` (Opus 4.7 medium effort, file tree only)
-    - ``"critique"`` → ``CritiqueAgent`` (Opus 4.7, adaptive thinking + task budget)
+    - ``"meta_prompter"`` → ``MetaPrompter`` (Opus 5.5 low effort, file tree only)
+    - ``"critique"`` → ``CritiqueAgent`` (Opus 5.5, thinking + task budget)
     - Any specialist role → ``SpecialistAgent`` parameterized with config
-      from ``specialist_prompts.SPECIALIST_CONFIGS`` (Opus 4.7, effort=xhigh)
+      from ``specialist_prompts.SPECIALIST_CONFIGS`` (Opus 5.5, effort=medium)
 
 The ``create_specialists()`` convenience method returns all 6 specialist
 agents in canonical order for parallel execution via ``asyncio.gather``.
@@ -104,7 +104,7 @@ class AgentFactory:
             raise ValueError(msg)
         dimension, id_prefix, system_prompt, default_model = spec
         model = cfg.model if cfg is not None else default_model
-        effort = cfg.effort if cfg is not None else "xhigh"
+        effort = cfg.effort if cfg is not None else "medium"
         return SpecialistAgent(
             role=role,
             gateway=self._gateway,

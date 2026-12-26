@@ -156,6 +156,8 @@ def _derive_display_name(source: str) -> str:
 # the friendly allowed-list here only to fail fast with helpful errors
 # before booting the analyzer chain.
 _ALLOWED_MODELS: tuple[str, ...] = (
+    "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-opus-4-7",
     "claude-opus-4-6",
     "claude-sonnet-4-6",
@@ -247,9 +249,9 @@ _BANNER = """\
 
 _PIPELINE_INFO = """\
 [dim #52525b]  ┌─ pipeline ────────────────────────────────────────────┐[/]
-[dim #52525b]  │[/] [#F59E0B]1[/] MetaPrompter    [dim]opus-4.7  medium effort     planner  [/] [dim #52525b]│[/]
-[dim #52525b]  │[/] [#F59E0B]6[/] Specialists     [dim]opus-4.7  xhigh effort      parallel [/] [dim #52525b]│[/]
-[dim #52525b]  │[/] [#F59E0B]1[/] CritiqueAgent   [dim]opus-4.7  adaptive thinking validates[/] [dim #52525b]│[/]
+[dim #52525b]  │[/] [#F59E0B]1[/] MetaPrompter    [dim]opus-5.5  low effort        planner  [/] [dim #52525b]│[/]
+[dim #52525b]  │[/] [#F59E0B]6[/] Specialists     [dim]opus-5.5  medium effort     parallel [/] [dim #52525b]│[/]
+[dim #52525b]  │[/] [#F59E0B]1[/] CritiqueAgent   [dim]opus-5.5  thinking budget   validates[/] [dim #52525b]│[/]
 [dim #52525b]  │[/] [dim]    arch · sec · qual · doc · dep · perf            [/] [dim #52525b]│[/]
 [dim #52525b]  └───────────────────────────────────────────────────────┘[/]\
 """
@@ -701,7 +703,7 @@ def analyze(
         None,
         "--model-overrides",
         help=(
-            'JSON map of role to model, e.g. \'{"security":"claude-opus-4-7"}\'. '
+            'JSON map of role to model, e.g. \'{"security":"claude-opus-5-6"}\'. '
             f"Models allowed: {', '.join(_ALLOWED_MODELS)}"
         ),
     ),

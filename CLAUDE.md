@@ -83,22 +83,22 @@ Layer 4 (infrastructure/)   → imports from all inner layers
 
 ```
 Stage 1: INGEST     → GitPort.prepare_workspace (clone HTTPS or validate local path)
-Stage 2: PLAN       → MetaPrompter (Opus 4.7 effort=medium, file tree ONLY ≤5K tokens, NEVER full code)
+Stage 2: PLAN       → MetaPrompter (Opus 5.5 effort=low, file tree ONLY ≤5K tokens, NEVER full code)
 Stage 2½: CACHE     → Phase 2 — get_full_report(RepoCacheKey); HIT short-circuits Stages 3-5
 Stage 3: ANALYZE    → Phase 3 — partition_by_cache splits batches into cached + fresh
                        Run only fresh BatchPrompts in PARALLEL via asyncio.gather:
                        Architecture + Security + Quality + Documentation + Dependency + Performance
-                       (all Opus 4.7, effort=xhigh)
+                       (all Opus 5.5, effort=medium)
                        put_batch_findings(BatchCacheKey) on each success
 Stage 4: MERGE      → Deduplicate findings (cached UNION fresh), cross-reference, compute scores
-Stage 5: CRITIQUE   → CritiqueAgent (Opus 4.7, ADAPTIVE THINKING + task_budget, validates ALL findings)
+Stage 5: CRITIQUE   → CritiqueAgent (Opus 5.5 effort=medium, TASK_BUDGET, validates ALL findings)
 Stage 6: REPORT     → put_full_report(RepoCacheKey, report) write-back, then render HTML/JSON/SARIF
 ```
 
 ### Agent Hard Rules
 
 1. MetaPrompter NEVER gets full code. File tree only, ≤5K tokens.
-2. Adaptive thinking: CritiqueAgent ONLY. No other agent uses it.
+2. `task_budget` and thinking summaries: CritiqueAgent ONLY. Every agent thinks on Opus 5.5, which has no off switch; control depth with `effort` (ADR-028).
 3. 6 specialists ALWAYS run in parallel: `await asyncio.gather(*agents, return_exceptions=True)`
 4. Every agent output validated against Pydantic model BEFORE merge.
 5. `asyncio.wait_for(timeout=120)` per agent.
@@ -146,7 +146,7 @@ across code, prompts, audit events, and CLI messages:
 
 - Roadmap **capability numbers** (`#1` through `#70`)
 - **`SPEC-NNN`** error codes (`SPEC-001` through `SPEC-014`)
-- **`ADR-NNN`** architecture decision records (`ADR-001` through `ADR-027`)
+- **`ADR-NNN`** architecture decision records (`ADR-001` through `ADR-028`)
 
 Lookup table: [`docs/glossary.md`](docs/glossary.md). Use it whenever a
 code comment, finding, or audit event references a bare number.

@@ -26,7 +26,7 @@ Use it to:
 - **Gate pull requests.** Run Spectra in CI. It posts one PR comment with the grade and the top findings, and fails the check when a critical finding shows up or the score drops below your floor.
 - **Audit a repo before you depend on it.** Before a release, before adopting a library, or before a due-diligence review, get a six-dimension report with file-and-line findings in one run.
 
-How it works in one paragraph: a planner agent reads the file tree (never the code) and splits the work. Six specialist agents (architecture, security, quality, documentation, dependencies, performance) analyze the code in parallel. A critic agent re-checks every finding and drops the ones it can't support. You get a weighted A+ to F score, a self-contained HTML report, and JSON or SARIF for CI. All agents run on Claude Opus 4.7.
+How it works in one paragraph: a planner agent reads the file tree (never the code) and splits the work. Six specialist agents (architecture, security, quality, documentation, dependencies, performance) analyze the code in parallel. A critic agent re-checks every finding and drops the ones it can't support. You get a weighted A+ to F score, a self-contained HTML report, and JSON or SARIF for CI. All agents run on Claude Opus 5.5.
 
 > **Findings are heuristic.** Spectra uses LLM agents. Treat its output as a fast, directional signal and verify findings before you rely on them, especially for compliance or audit work. Pair it with deterministic SAST tools and a human reviewer. The same notice ships in every report ([source](src/spectra/entities/disclaimer.py)).
 

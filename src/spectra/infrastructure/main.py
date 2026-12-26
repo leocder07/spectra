@@ -69,6 +69,7 @@ from spectra.entities.disclaimer import disclaimer_payload
 from spectra.entities.enums import AgentRole
 from spectra.entities.errors import ERRORS, AgentError, PolicyGateError, SpectraError
 from spectra.entities.models import (
+    DEFAULT_MODEL,
     AgentRunConfig,
     AnalysisReport,
     AnalysisRequest,
@@ -1044,9 +1045,9 @@ def _composite_model_versions() -> str:
     bind / key-factory build.
     """
     models = sorted({cfg[3] for cfg in SPECIALIST_CONFIGS.values()})
-    # Add MetaPrompter and Critique model IDs (both Opus 4.7 today; sort dedups).
-    models.append("claude-opus-4-7")  # MetaPrompter
-    models.append("claude-opus-4-7")  # CritiqueAgent
+    # Add MetaPrompter and Critique model IDs (the default today; sort dedups).
+    models.append(DEFAULT_MODEL)  # MetaPrompter
+    models.append(DEFAULT_MODEL)  # CritiqueAgent
     return "|".join(sorted(set(models)))
 
 

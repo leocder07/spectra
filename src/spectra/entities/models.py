@@ -16,7 +16,7 @@ from __future__ import annotations
 import bisect
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -363,6 +363,8 @@ class AgentOutput(BaseModel, frozen=True):
         cache_usage: Anthropic prompt-cache token accounting (ADR-024).
             Defaults to a zero-valued instance for adapters that do not
             participate in prompt caching.
+        model: Model that ran, used to price the tokens. ``None`` prices
+            them at the default model's rate.
     """
 
     agent_role: AgentRole
@@ -372,6 +374,7 @@ class AgentOutput(BaseModel, frozen=True):
     raw_response: str
     dimension_score: float | None = None
     cache_usage: CacheUsage = CacheUsage()
+    model: str | None = None
 
 
 class AgentContext(BaseModel, frozen=True):
@@ -666,7 +669,7 @@ class CacheEntry(BaseModel, frozen=True):
         file_path: Repo-relative path captured at write time.
         dimension: Analysis dimension this row belongs to.
         findings: Validated findings produced for this file + dimension.
-        model_version: LLM model identifier (e.g. ``claude-opus-4-7``).
+        model_version: LLM model identifier (e.g. ``claude-opus-5-5``).
         prompt_version: Per-dimension prompt version tag.
         spectra_version: ``spectra.__version__`` at write time.
         schema_version: ``Finding`` schema version (see ``SchemaVersion``).
@@ -856,6 +859,8 @@ def score_to_grade(score: float) -> Grade:
 # ── Per-Agent Run Configuration ───────────────────────────────
 
 ModelId = Literal[
+    "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-opus-4-7",
     "claude-opus-4-6",
     "claude-sonnet-4-6",
@@ -863,12 +868,21 @@ ModelId = Literal[
 ]
 """Anthropic model identifiers accepted by Spectra's --model flag."""
 
+DEFAULT_MODEL: ModelId = "claude-opus-5-5"
+"""Model every agent runs on unless overridden (ADR-028)."""
+
 EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
 """Reasoning effort levels accepted by Spectra's --effort flag."""
 
 # Effort levels reserved for Opus-tier models (Sonnet/Haiku reject these).
-_OPUS_TIER_MODELS: frozenset[str] = frozenset({"claude-opus-4-7", "claude-opus-4-6"})
+_OPUS_TIER_MODELS: frozenset[str] = frozenset(
+    {"claude-opus-5-5", "claude-opus-5-6", "claude-opus-4-7", "claude-opus-4-6"}
+)
 _OPUS_ONLY_EFFORTS: frozenset[str] = frozenset({"xhigh", "max"})
+
+# Models that always think: effort is the only control, and thinking counts
+# toward ``max_tokens`` and the per-agent timeout (ADR-028).
+_ALWAYS_THINKING_MODELS: frozenset[str] = frozenset({"claude-opus-5-5", "claude-opus-5-6"})
 
 
 class AgentRunConfig(BaseModel, frozen=True):
@@ -906,52 +920,71 @@ class AgentRunConfig(BaseModel, frozen=True):
 
 
 _DEFAULT_AGENT_CONFIGS: dict[AgentRole, AgentRunConfig] = {
-    "meta_prompter": AgentRunConfig(model="claude-opus-4-7", effort="medium"),
-    "architecture": AgentRunConfig(model="claude-opus-4-7", effort="xhigh"),
-    "security": AgentRunConfig(model="claude-opus-4-7", effort="xhigh"),
-    "quality": AgentRunConfig(model="claude-opus-4-7", effort="xhigh"),
-    "documentation": AgentRunConfig(model="claude-opus-4-7", effort="xhigh"),
-    "dependency": AgentRunConfig(model="claude-opus-4-7", effort="xhigh"),
-    "performance": AgentRunConfig(model="claude-opus-4-7", effort="xhigh"),
+    "meta_prompter": AgentRunConfig(model=DEFAULT_MODEL, effort="low"),
+    "architecture": AgentRunConfig(model=DEFAULT_MODEL, effort="medium"),
+    "security": AgentRunConfig(model=DEFAULT_MODEL, effort="medium"),
+    "quality": AgentRunConfig(model=DEFAULT_MODEL, effort="medium"),
+    "documentation": AgentRunConfig(model=DEFAULT_MODEL, effort="medium"),
+    "dependency": AgentRunConfig(model=DEFAULT_MODEL, effort="medium"),
+    "performance": AgentRunConfig(model=DEFAULT_MODEL, effort="medium"),
     "critique": AgentRunConfig(
-        model="claude-opus-4-7",
-        effort="high",
+        model=DEFAULT_MODEL,
+        effort="medium",
         task_budget_tokens=80_000,
     ),
 }
-"""Hardcoded defaults — every agent's model + effort prior to PR #31."""
+"""Defaults for every agent. Effort is tuned for always-thinking models."""
+
+_OPUS_4_EFFORTS: dict[AgentRole, EffortLevel] = {
+    "meta_prompter": "medium",
+    "architecture": "xhigh",
+    "security": "xhigh",
+    "quality": "xhigh",
+    "documentation": "xhigh",
+    "dependency": "xhigh",
+    "performance": "xhigh",
+    "critique": "high",
+}
+"""Effort inherited by an agent moved to an Opus 4 model (ADR-005)."""
 
 
 # ── Cost Estimation ───────────────────────────────────────────
 
-# Per-1K-token pricing (USD)
-_OPUS_INPUT_PER_1K: float = 0.005
-_OPUS_OUTPUT_PER_1K: float = 0.025
-_SONNET_INPUT_PER_1K: float = 0.003
-_SONNET_OUTPUT_PER_1K: float = 0.015
 
-# Without input/output split, use weighted average per 1K tokens.
-# Assumes ~70% input / 30% output ratio.
-_OPUS_AVG_PER_1K: float = 0.7 * _OPUS_INPUT_PER_1K + 0.3 * _OPUS_OUTPUT_PER_1K
-_SONNET_AVG_PER_1K: float = 0.7 * _SONNET_INPUT_PER_1K + 0.3 * _SONNET_OUTPUT_PER_1K
+class ModelPrice(NamedTuple):
+    """List price in USD per million tokens."""
 
-_MODEL_COST: dict[AgentRole, float] = {
-    "meta_prompter": _OPUS_AVG_PER_1K,  # Opus 4.7, effort=medium
-    "architecture": _OPUS_AVG_PER_1K,
-    "security": _OPUS_AVG_PER_1K,
-    "quality": _OPUS_AVG_PER_1K,
-    "documentation": _OPUS_AVG_PER_1K,
-    "dependency": _OPUS_AVG_PER_1K,
-    "performance": _OPUS_AVG_PER_1K,
-    "critique": _OPUS_AVG_PER_1K,  # Opus 4.7, adaptive thinking + task_budget
+    input: float
+    output: float
+    cache_read: float
+
+    @property
+    def blended_per_1k(self) -> float:
+        """USD per 1K tokens, assuming 70% input and 30% output."""
+        return (0.7 * self.input + 0.3 * self.output) / 1000.0
+
+
+# Source: https://platform.claude.com/docs/en/about-claude/pricing (Dec 2026)
+_MODEL_PRICES: dict[str, ModelPrice] = {
+    "claude-opus-5-5": ModelPrice(4.0, 20.0, 0.20),
+    "claude-opus-5-6": ModelPrice(4.0, 20.0, 0.20),
+    "claude-opus-4-7": ModelPrice(5.0, 25.0, 0.50),
+    "claude-opus-4-6": ModelPrice(5.0, 25.0, 0.50),
+    "claude-sonnet-4-6": ModelPrice(3.0, 15.0, 0.30),
+    "claude-haiku-4-5": ModelPrice(1.0, 5.0, 0.10),
 }
+
+
+def _price_for(output: AgentOutput) -> ModelPrice:
+    """Price of the model that produced ``output``, else the default model's."""
+    return _MODEL_PRICES.get(output.model or DEFAULT_MODEL, _MODEL_PRICES[DEFAULT_MODEL])
 
 
 def estimate_cost(outputs: tuple[AgentOutput, ...]) -> float:
     """Estimate total USD cost from agent outputs.
 
-    Uses per-1K-token pricing with a 70/30 input/output ratio
-    assumption. Sonnet is used for MetaPrompter; Opus for all others.
+    Prices each output at the rate of the model that ran, assuming a
+    70/30 input/output token ratio.
 
     Args:
         outputs: Completed agent outputs with token counts.
@@ -959,20 +992,15 @@ def estimate_cost(outputs: tuple[AgentOutput, ...]) -> float:
     Returns:
         Estimated cost in USD, rounded to 4 decimal places.
     """
-    total = 0.0
-    for out in outputs:
-        rate = _MODEL_COST.get(out.agent_role, _OPUS_AVG_PER_1K)
-        total += (out.tokens_used / 1000.0) * rate
+    total = sum((out.tokens_used / 1000.0) * _price_for(out).blended_per_1k for out in outputs)
     return round(total, 4)
 
 
-# Anthropic prompt-cache pricing multipliers vs. base input rate (ADR-024).
-# A cache READ is billed at 10% of the standard input rate; a cache WRITE
-# is billed at 125%. The savings vs. the no-cache baseline therefore are:
-#   savings = (read_tokens * 0.90 - creation_tokens * 0.25) * input_rate
-# This is why the 90% headline number is "per cached token READ" — the
-# first-write premium recovers itself the second time the prefix is reused.
-_CACHE_READ_DISCOUNT: float = 0.90
+# Anthropic prompt-cache pricing vs. the base input rate (ADR-024). A cache
+# WRITE is billed at 125% of input on every model. A cache READ has its own
+# list price: 10% of input on Opus 4, 5% on Opus 5.5 and 5.6. So:
+#   savings = read_tokens * (input - cache_read) - creation_tokens * input * 0.25
+# The first-write premium recovers itself the second time the prefix is reused.
 _CACHE_WRITE_PREMIUM: float = 0.25
 
 
@@ -988,16 +1016,14 @@ def estimate_cache_savings(outputs: tuple[AgentOutput, ...]) -> float:
         outputs: Completed agent outputs with cache token counts.
 
     Returns:
-        Estimated USD saved, rounded to 4 decimal places. Always uses the
-        Opus input rate — Spectra runs Opus 4.7 for every cached call.
+        Estimated USD saved, rounded to 4 decimal places.
     """
     saved = 0.0
     for out in outputs:
-        usage = out.cache_usage
-        saved += (usage.read_tokens * _CACHE_READ_DISCOUNT - usage.creation_tokens * _CACHE_WRITE_PREMIUM) * (
-            _OPUS_INPUT_PER_1K / 1000.0
-        )
-    return round(saved, 4)
+        usage, price = out.cache_usage, _price_for(out)
+        saved += usage.read_tokens * (price.input - price.cache_read)
+        saved -= usage.creation_tokens * price.input * _CACHE_WRITE_PREMIUM
+    return round(saved / 1_000_000, 4)
 
 
 # ── Policy + Waiver (Capabilities #17, #18) ───────────────────

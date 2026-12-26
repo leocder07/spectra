@@ -5,9 +5,9 @@
 ```mermaid
 graph LR
     A[INGEST<br/>Clone repo<br/>+ ADR ingest] --> B[PLAN<br/>MetaPrompter<br/>+ Prior context]
-    B --> C[ANALYZE<br/>6 Specialists<br/>Opus 4.7 xhigh]
+    B --> C[ANALYZE<br/>6 Specialists<br/>Opus 5.5 medium]
     C --> D[MERGE<br/>Deduplicate<br/>& Score]
-    D --> E[CRITIQUE<br/>CritiqueAgent<br/>Opus 4.7 adaptive]
+    D --> E[CRITIQUE<br/>CritiqueAgent<br/>Opus 5.5 + budget]
     E --> F[REPORT<br/>HTML + Charts<br/>+ Deposit]
 
     MEM[(MemoryPort<br/>SQLite + FTS5)]
@@ -54,14 +54,14 @@ graph TD
 
 | Agent | Model | Role |
 |-------|-------|------|
-| **MetaPrompter** | Opus 4.7 (medium effort) | Reads file tree (never full code), builds analysis plan |
-| **ArchitectureAgent** | Opus 4.7 | Layering, coupling, dependency analysis |
-| **SecurityAgent** | Opus 4.7 | OWASP Top 10, CWE mapping, vulnerability detection |
-| **QualityAgent** | Opus 4.7 | Code smells, complexity, test coverage gaps |
-| **DocumentationAgent** | Opus 4.7 | API docs, README quality, inline comments |
-| **DependencyAgent** | Opus 4.7 | Supply chain, outdated packages, license risks |
-| **PerformanceAgent** | Opus 4.7 | N+1 queries, memory leaks, async anti-patterns |
-| **CritiqueAgent** | Opus 4.7 + Adaptive Thinking | Validates all findings, removes false positives |
+| **MetaPrompter** | Opus 5.5 (low effort) | Reads file tree (never full code), builds analysis plan |
+| **ArchitectureAgent** | Opus 5.5 | Layering, coupling, dependency analysis |
+| **SecurityAgent** | Opus 5.5 | OWASP Top 10, CWE mapping, vulnerability detection |
+| **QualityAgent** | Opus 5.5 | Code smells, complexity, test coverage gaps |
+| **DocumentationAgent** | Opus 5.5 | API docs, README quality, inline comments |
+| **DependencyAgent** | Opus 5.5 | Supply chain, outdated packages, license risks |
+| **PerformanceAgent** | Opus 5.5 | N+1 queries, memory leaks, async anti-patterns |
+| **CritiqueAgent** | Opus 5.5 + task budget | Validates all findings, removes false positives |
 
 ---
 
@@ -129,7 +129,7 @@ flowchart LR
 
     Spectra(["<b>Spectra CLI</b><br/>[Software System]<br/>8 AI agents · 6 dimensions<br/>Clean Architecture · Python 3.12+<br/>6-stage pipeline + cache"]):::system
 
-    Anthropic["<b>Anthropic API</b><br/>[External SaaS]<br/>Claude Opus 4.7<br/>all 8 agents"]:::external
+    Anthropic["<b>Anthropic API</b><br/>[External SaaS]<br/>Claude Opus 5.5<br/>all 8 agents"]:::external
     GitHub["<b>GitHub.com</b><br/>[External Service]<br/>Git clone source<br/>HTTPS only"]:::external
     PyPI["<b>PyPI</b><br/>[Distribution]<br/>pip install spectra-ai<br/>also installed by Action"]:::distribution
     FS[("<b>Local Filesystem</b><br/>[OS]<br/>~/.cache/spectra/cache.db (SQLite WAL)<br/>spectra-report.{html,json,sarif}")]:::storage
@@ -195,15 +195,15 @@ graph TB
 
 | Agent | Model | Why This Model |
 |-------|-------|----------------|
-| MetaPrompter | **Opus 4.7 (medium effort)** | Planning from file tree — fast, no deep reasoning needed |
-| 6 Specialists | **Opus 4.7 (xhigh effort)** | Deep code understanding across all 6 dimensions |
-| CritiqueAgent | **Opus 4.7 + Adaptive Thinking** | Meta-reasoning to validate findings and reject false positives |
+| MetaPrompter | **Opus 5.5 (low effort)** | Planning from file tree — fast, no deep reasoning needed |
+| 6 Specialists | **Opus 5.5 (medium effort)** | Deep code understanding across all 6 dimensions |
+| CritiqueAgent | **Opus 5.5 + task budget** | Meta-reasoning to validate findings and reject false positives |
 
 ### Key Capabilities Used
 
 - **Parallel execution** — 6 agents via `asyncio.gather` with semaphore rate limiting
 - **Token budget management** — 800K tokens distributed by MetaPrompter's plan
-- **Adaptive thinking** — CritiqueAgent reasons through each finding before passing judgment
+- **Thinking** — every agent reasons before it answers; the CritiqueAgent runs under an 80K-token budget
 - **Structured output** — Every agent returns Pydantic-validated JSON
 - **Prompt engineering** — Few-shot JSON examples, hallucination guardrails, CWE/OWASP references
 - **Graceful degradation** — If 2+ agents fail, partial report in DEGRADED state
@@ -215,7 +215,7 @@ graph TB
 | Component | Technology |
 |-----------|-----------|
 | Language | Python 3.12+ |
-| AI Models | Claude Opus 4.7 (all 8 agents) |
+| AI Models | Claude Opus 5.5 (all 8 agents) |
 | AI SDK | `anthropic` Python SDK |
 | CLI Framework | Typer |
 | Terminal UI | Rich |

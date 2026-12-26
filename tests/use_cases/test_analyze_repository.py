@@ -759,7 +759,7 @@ class TestCostCalculation:
         assert cost > 0.0
 
     def test_meta_prompter_priced_same_as_specialist(self):
-        """All 8 agents now run on Opus 4.7, so per-token cost is identical
+        """All 8 agents run on the same model, so per-token cost is identical
         across roles. Used to assert Sonnet was cheaper; that's no longer
         the wiring."""
         spec_out = (

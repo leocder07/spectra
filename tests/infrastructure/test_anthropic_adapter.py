@@ -586,3 +586,59 @@ class TestPromptCacheUsage:
             a = AnthropicAdapter(api_key="test")
             assert a.last_cache_usage.creation_tokens == 0
             assert a.last_cache_usage.read_tokens == 0
+
+
+# ── Unusable replies on always-thinking models (ADR-028) ──────
+
+
+class TestIncompleteReplies:
+    """A refusal or a cut-off reply must say so before SPEC-005 fires."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("reason", "details", "expected"),
+        [
+            ("refusal", SimpleNamespace(category="cyber"), "declined the request (category: cyber)"),
+            ("refusal", None, "declined the request (category: none given)"),
+            ("max_tokens", None, "cut off at max_tokens"),
+        ],
+    )
+    async def test_both_call_paths_log_the_reason(self, adapter, caplog, reason, details, expected):
+        a, client = adapter
+        events = _make_events("")
+        events[-1].delta = SimpleNamespace(stop_reason=reason, stop_details=details)
+        client.messages.stream = MagicMock(return_value=_FakeStream(events))
+        await a.analyze("sys", "user", "claude-opus-5-5", 1000)
+        assert expected in caplog.text
+
+        caplog.clear()
+        response = _mock_thinking_response("")
+        response.stop_reason, response.stop_details = reason, details
+        client.messages.stream = MagicMock(return_value=_FakeThinkingStream(response))
+        await a.analyze_with_thinking("sys", "user", "claude-opus-5-5", 1000)
+        assert expected in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_normal_stop_logs_nothing(self, adapter, caplog):
+        a, client = adapter
+        events = _make_events("ok")
+        events[-1].delta = SimpleNamespace(stop_reason="end_turn", stop_details=None)
+        client.messages.stream = MagicMock(return_value=_FakeStream(events))
+        await a.analyze("sys", "user", "claude-opus-5-5", 1000)
+        assert caplog.text == ""
+
+    @pytest.mark.asyncio
+    async def test_no_call_sends_a_parameter_opus_5_5_rejects(self, adapter):
+        a, client = adapter
+        client.messages.stream = MagicMock(return_value=_FakeStream(_make_events()))
+        await a.analyze("sys", "user", "claude-opus-5-5", 1000, effort="medium")
+        plain = client.messages.stream.call_args.kwargs
+        client.messages.stream = MagicMock(return_value=_FakeThinkingStream(_mock_thinking_response()))
+        await a.analyze_with_thinking("sys", "user", "claude-opus-5-5", 1000, "medium", 80_000)
+        thinking = client.messages.stream.call_args.kwargs
+        assert "thinking" not in plain
+        assert thinking["thinking"]["type"] == "adaptive"
+        for sent in (plain, thinking):
+            assert not {"temperature", "top_p", "top_k", "tool_choice"} & set(sent)
+            assert sent["output_config"]["effort"] == "medium"
+            assert sent["messages"][-1]["role"] == "user"

@@ -89,11 +89,27 @@ def _read_cache_usage(usage: object) -> CacheUsage:
     return CacheUsage(creation_tokens=creation, read_tokens=read)
 
 
+def _warn_if_incomplete(source: object) -> None:
+    """Log why a reply is unusable, so the later SPEC-005 is explained.
+
+    Args:
+        source: A final message, or a ``message_delta`` stream event, whose
+            stop fields sit under ``delta``.
+    """
+    stop = getattr(source, "delta", source)
+    reason = getattr(stop, "stop_reason", None)
+    if reason == "refusal":
+        category = getattr(getattr(stop, "stop_details", None), "category", None)
+        _log.warning("Model declined the request (category: %s): no usable output", category or "none given")
+    elif reason == "max_tokens":
+        _log.warning("Reply cut off at max_tokens: thinking counts toward the limit, so lower the effort")
+
+
 class AnthropicAdapter:
     """Async Anthropic client implementing the LLMGateway protocol.
 
-    Uses streaming for standard calls and adaptive thinking for
-    CritiqueAgent calls. Connection pooling is configured via httpx
+    Every call streams. CritiqueAgent calls also request summarized
+    thinking and accept a task budget. Connection pooling is configured via httpx
     with a fixed limit of 10 keep-alive connections.
 
     Note: This class is NOT used directly. The composition root in
@@ -158,8 +174,8 @@ class AnthropicAdapter:
             user_prompt: User-level content.
             model: Anthropic model identifier.
             max_tokens: Maximum response tokens.
-            effort: Optional ``output_config.effort``. On Opus 4.7 use ``xhigh``
-                for coding/agentic; ``high`` is the default sweet spot.
+            effort: Optional ``output_config.effort``. When omitted the
+                model's own default applies (``medium`` on Opus 5.5).
             cache_breakpoint_index: Optional byte index into ``system_prompt``
                 marking the end of the cacheable prefix (ADR-024). When set
                 the adapter sends the system block list with a ``cache_control``
@@ -259,6 +275,7 @@ class AnthropicAdapter:
                         collected_text.append(event.delta.text)
                     elif event.type == "message_delta" and hasattr(event.usage, "output_tokens"):
                         output_tokens = event.usage.output_tokens
+                        _warn_if_incomplete(event)
                     elif event.type == "message_start" and hasattr(event.message, "usage"):
                         input_tokens = event.message.usage.input_tokens
                         cache_usage = _read_cache_usage(event.message.usage)
@@ -300,6 +317,7 @@ class AnthropicAdapter:
             response.usage.output_tokens,
         )
         self._last_cache_usage = _read_cache_usage(response.usage)
+        _warn_if_incomplete(response)
         return _extract_text_blocks(response)
 
     async def _stream_thinking(

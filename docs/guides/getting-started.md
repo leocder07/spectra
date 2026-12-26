@@ -43,10 +43,10 @@ Your analysis runs through 6 stages:
 | Stage | What | Time |
 |-------|------|------|
 | **INGEST** | Clones repo, extracts file tree, reads top 20 source files | ~5s |
-| **PLAN** | MetaPrompter (Sonnet 4.5) analyzes structure, allocates budgets | ~3s |
-| **ANALYZE** | 6 specialist agents run in parallel on Opus 4.6 | ~45s |
+| **PLAN** | MetaPrompter (Opus 5.5) analyzes structure, allocates budgets | ~3s |
+| **ANALYZE** | 6 specialist agents run in parallel on Opus 5.5 | ~45s |
 | **MERGE** | Deduplicates findings, removes hallucinated file paths | <1s |
-| **CRITIQUE** | CritiqueAgent (Opus 4.6 + thinking) validates all findings | ~25s |
+| **CRITIQUE** | CritiqueAgent (Opus 5.5) validates all findings | ~25s |
 | **REPORT** | Computes ScoreCard, renders HTML report | ~2s |
 
 Total: under 5 minutes for a full analysis.
@@ -115,9 +115,9 @@ spectra analyze https://github.com/user/repo --format sarif --output results.sar
 
 ## 6. How It Works (30-Second Version)
 
-1. **MetaPrompter** (Sonnet 4.5) looks at your file tree and creates an analysis plan
-2. **6 Specialists** (Opus 4.6) analyze your code in parallel across architecture, security, quality, documentation, dependencies, and performance
-3. **CritiqueAgent** (Opus 4.6 with extended thinking) validates every finding, rejects false positives, and adjusts severity levels
+1. **MetaPrompter** (Opus 5.5) looks at your file tree and creates an analysis plan
+2. **6 Specialists** (Opus 5.5) analyze your code in parallel across architecture, security, quality, documentation, dependencies, and performance
+3. **CritiqueAgent** (Opus 5.5) validates every finding, rejects false positives, and adjusts severity levels
 4. Results are deduplicated, scored, and rendered into your report
 
 All agents share a token budget of 800K tokens. Findings are deduplicated by `(file_path, line_number, dimension)`. Hallucinated file paths are automatically removed.

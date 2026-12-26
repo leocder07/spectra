@@ -1,22 +1,15 @@
-"""CritiqueAgent — validates ALL findings using adaptive thinking.
+"""CritiqueAgent — validates ALL findings, with a thinking budget.
 
-The CritiqueAgent is the ONLY agent that uses Anthropic's adaptive
-thinking feature (``thinking: {type: "adaptive"}``). It reviews every
-specialist finding to reject false positives, adjust severity levels,
-and surface cross-cutting insights.
+Every agent thinks on Opus 5.5 (ADR-028). The CritiqueAgent is the ONLY
+one that runs under a ``task_budget`` and asks for thinking summaries. It
+reviews every specialist finding to reject false positives, adjust severity
+levels, and surface cross-cutting insights.
 Target: <5% false positive rate in validated findings.
 
-Performance & cost justification:
-    Adaptive thinking is intentionally used ONLY by CritiqueAgent to
-    validate ALL findings from the 6 specialist agents. The additional
-    cost (~$0.50 per run) is justified by a 30%+ false positive
-    reduction observed in testing. No other agent uses thinking —
-    specialists use standard streaming for lower latency and cost.
-
-Prompt engineering notes (Opus 4.7, Apr 2026):
+Prompt engineering notes (Opus 4.7, Apr 2026; unchanged for Opus 5.5):
     - Uses adaptive thinking with summarized display so the reasoning
       can be surfaced in reports (``display: "summarized"``).
-    - ``effort: "high"`` keeps token usage bounded while still giving
+    - ``effort: "medium"`` keeps token usage bounded while still giving
       the model headroom to reason carefully through each finding.
     - ``task_budget`` (beta ``task-budgets-2026-03-13``) tells the
       model the cumulative token ceiling so it self-moderates spend
@@ -34,7 +27,8 @@ Prompt caching (Anthropic, Apr 2026):
 
 ADR references in this module: ADR-003 (extended thinking, critique only;
 superseded), ADR-008 (adaptive thinking supersedes extended), ADR-011
-(prompt-injection isolation — adversarial check), ADR-013 (task budget).
+(prompt-injection isolation — adversarial check), ADR-013 (task budget),
+ADR-028 (every agent thinks on Opus 5.5).
 See ``docs/architecture/adr/`` and ``docs/glossary.md`` for the
 at-a-glance ADR index.
 """
@@ -43,6 +37,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from spectra.entities.models import DEFAULT_MODEL
 from spectra.infrastructure.agents.base_agent import BaseAgent
 
 if TYPE_CHECKING:
@@ -176,26 +171,25 @@ _TASK_BUDGET_TOKENS = 80_000
 
 
 class CritiqueAgent(BaseAgent):
-    """Validates all findings using Opus 4.7 with adaptive thinking.
+    """Validates all findings using Opus 5.5 under a thinking budget.
 
     Overrides ``execute_llm`` to use ``analyze_with_thinking`` so the
     model dynamically allocates reasoning depth, gated by an explicit
-    ``task_budget`` ceiling. ``effort: "high"`` keeps the model focused
-    without the ``xhigh`` token premium used by specialists.
+    ``task_budget`` ceiling. ``effort`` matches the specialists.
     """
 
     def __init__(
         self,
         gateway: LLMGateway,
-        model: str = "claude-opus-4-7",
-        effort: str = "high",
+        model: str = DEFAULT_MODEL,
+        effort: str = "medium",
     ) -> None:
         """Initialize the CritiqueAgent.
 
         Args:
             gateway: Shared LLM gateway.
-            model: Anthropic model id (default Opus 4.7).
-            effort: Reasoning effort level (default ``high``).
+            model: Anthropic model id (default Opus 5.5).
+            effort: Reasoning effort level (default ``medium``).
         """
         super().__init__(
             role="critique",

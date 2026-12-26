@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import get_args
 
 import pytest
 from pydantic import ValidationError
 
 from spectra.entities.models import (
     _DEFAULT_AGENT_CONFIGS,
+    _MODEL_PRICES,
     DEFAULT_DIMENSION_SCORE,
     EXCELLENT_SCORE,
     MIN_CONFIDENCE,
@@ -26,6 +28,7 @@ from spectra.entities.models import (
     DimensionScore,
     FileLocation,
     Finding,
+    ModelId,
     RepoCacheKey,
     ScoreCard,
     TokenBudget,
@@ -822,7 +825,7 @@ class TestEstimateCost:
         assert cost > 0
 
     def test_meta_prompter_same_as_opus_specialist(self):
-        """All 8 agents now run on Opus 4.7, so per-token cost is identical."""
+        """All 8 agents run on the same model, so per-token cost is identical."""
         meta = AgentOutput(
             agent_role="meta_prompter",
             findings=(),
@@ -856,8 +859,33 @@ class TestEstimateCost:
             raw_response="{}",
         )
         cost = estimate_cost((out,))
-        # 0.7 * 0.005 + 0.3 * 0.025 = 0.011 USD per 1K tokens
-        assert cost == 0.011, f"expected 0.011 USD/1K, got {cost}"
+        # Opus 5.5: 0.7 * 0.004 + 0.3 * 0.020 = 0.0088 USD per 1K tokens
+        assert cost == 0.0088, f"expected 0.0088 USD/1K, got {cost}"
+
+    @pytest.mark.parametrize(
+        ("model", "expected"),
+        [
+            ("claude-opus-5-5", 0.0088),
+            ("claude-opus-5-6", 0.0088),
+            ("claude-opus-4-7", 0.011),
+            ("claude-sonnet-4-6", 0.0066),
+            ("claude-haiku-4-5", 0.0022),
+            (None, 0.0088),
+        ],
+    )
+    def test_cost_follows_the_model_that_ran(self, model: str | None, expected: float):
+        out = AgentOutput(
+            agent_role="security",
+            findings=(),
+            tokens_used=1000,
+            duration_seconds=1.0,
+            raw_response="{}",
+            model=model,
+        )
+        assert estimate_cost((out,)) == expected
+
+    def test_every_selectable_model_has_a_price(self):
+        assert set(_MODEL_PRICES) == set(get_args(ModelId))
 
     def test_zero_tokens(self):
         output = AgentOutput(
@@ -942,11 +970,18 @@ class TestEstimateCacheSavings:
         assert estimate_cache_savings((out,)) == 0.0
 
     def test_cache_read_returns_positive_savings(self):
-        """A pure cache read at 90% off — 10K tokens at $0.005/1K times 0.90 = $0.045."""
+        """Opus 5.5 reads cost $0.20/MTok instead of $4: 10K tokens save $0.038."""
         from spectra.entities.models import estimate_cache_savings
 
         out = self._output_with_cache(creation=0, read=10_000)
-        # 10_000 * 0.90 * (0.005 / 1000) = 0.045
+        # 10_000 * (4.00 - 0.20) / 1_000_000 = 0.038
+        assert estimate_cache_savings((out,)) == 0.038
+
+    def test_cache_read_savings_follow_the_model_that_ran(self):
+        """Opus 4.7 reads cost $0.50/MTok instead of $5: 10K tokens save $0.045."""
+        from spectra.entities.models import estimate_cache_savings
+
+        out = self._output_with_cache(creation=0, read=10_000).model_copy(update={"model": "claude-opus-4-7"})
         assert estimate_cache_savings((out,)) == 0.045
 
     def test_pure_cache_write_returns_negative(self):
@@ -954,11 +989,11 @@ class TestEstimateCacheSavings:
         from spectra.entities.models import estimate_cache_savings
 
         out = self._output_with_cache(creation=10_000, read=0)
-        # -10_000 * 0.25 * (0.005 / 1000) = -0.0125
-        assert estimate_cache_savings((out,)) == -0.0125
+        # -10_000 * 4.00 * 0.25 / 1_000_000 = -0.01
+        assert estimate_cache_savings((out,)) == -0.01
 
     def test_balanced_write_then_two_reads_is_net_positive(self):
-        """One write at 0.25x then two reads at 0.90x per token swings positive."""
+        """One write at a 25% premium, then two reads at 95% off, swings positive."""
         from spectra.entities.models import estimate_cache_savings
 
         # Same prefix written once, served twice
@@ -966,9 +1001,8 @@ class TestEstimateCacheSavings:
         read1 = self._output_with_cache(creation=0, read=4000)
         read2 = self._output_with_cache(creation=0, read=4000)
         savings = estimate_cache_savings((write, read1, read2))
-        # (4000*0.90 + 4000*0.90 - 4000*0.25) * 0.005 / 1000
-        # = (3600 + 3600 - 1000) * 0.000005 = 6200 * 0.000005 = 0.031
-        assert savings == 0.031
+        # (8000 * 3.80 - 4000 * 1.00) / 1_000_000 = 0.0264
+        assert savings == 0.0264
 
     def test_savings_are_rounded(self):
         from spectra.entities.models import estimate_cache_savings
@@ -1421,23 +1455,30 @@ class TestAgentRunConfig:
         }
         assert set(_DEFAULT_AGENT_CONFIGS) == expected
 
-    def test_agent_run_config_specialists_use_xhigh(self):
+    def test_agent_run_config_specialists_use_medium(self):
         for role in ("architecture", "security", "quality", "documentation", "dependency", "performance"):
-            assert _DEFAULT_AGENT_CONFIGS[role].effort == "xhigh"
-            assert _DEFAULT_AGENT_CONFIGS[role].model == "claude-opus-4-7"
+            assert _DEFAULT_AGENT_CONFIGS[role].effort == "medium"
+            assert _DEFAULT_AGENT_CONFIGS[role].model == "claude-opus-5-5"
 
     def test_agent_run_config_critique_has_task_budget(self):
         critique = _DEFAULT_AGENT_CONFIGS["critique"]
-        assert critique.effort == "high"
+        assert critique.effort == "medium"
         assert critique.task_budget_tokens == 80_000
 
-    def test_agent_run_config_meta_uses_medium(self):
+    def test_agent_run_config_meta_uses_low(self):
         meta = _DEFAULT_AGENT_CONFIGS["meta_prompter"]
-        assert meta.effort == "medium"
-        assert meta.model == "claude-opus-4-7"
+        assert meta.effort == "low"
+        assert meta.model == "claude-opus-5-5"
 
     def test_agent_run_config_validates_known_model(self):
-        for model in ("claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5"):
+        for model in (
+            "claude-opus-5-5",
+            "claude-opus-5-6",
+            "claude-opus-4-7",
+            "claude-opus-4-6",
+            "claude-sonnet-4-6",
+            "claude-haiku-4-5",
+        ):
             cfg = AgentRunConfig(model=model, effort="medium")
             assert cfg.model == model
 
