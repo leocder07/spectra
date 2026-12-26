@@ -106,6 +106,9 @@ class TestBaseAgent:
         result = agent.format_result((), "response", 2.0, tokens_used=500)
         assert result.tokens_used == 500
 
+    def test_format_result_records_the_model_for_pricing(self, agent: StubAgent):
+        assert agent.format_result((), "response", 1.0).model == "test-model"
+
     def test_format_result_with_dimension_score(self, agent: StubAgent):
         result = agent.format_result((), "response", 1.0, 100, dimension_score=88.5)
         assert result.dimension_score == 88.5

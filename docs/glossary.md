@@ -81,6 +81,7 @@ maps every shipped capability to its source ADR.
 | [ADR-018](./architecture/adr/ADR-018-audit-log-and-identity.md) | Audit log + identity (`AuditPort` + JSON Lines / OTLP) | Shipped v0.6.0 |
 | [ADR-019](./architecture/adr/ADR-019-distributed-cache-adapters.md) | Distributed cache adapters (Redis, S3, Tiered) | Q3 designed |
 | [ADR-020](./architecture/adr/ADR-020-config-file-yaml.md) | `.spectra.yml` config substrate (per-port sections) | Shipped v0.6.0 (waivers/policy) |
+| [ADR-028](./architecture/adr/ADR-028-opus-5-5-default.md) | Opus 5.5 default; every agent thinks (supersedes ADR-005, ADR-008) | Proposed |
 
 The strategy-side index at
 [`docs/strategy/architecture/INDEX.md`](./strategy/architecture/INDEX.md)

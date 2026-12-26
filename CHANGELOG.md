@@ -14,8 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flawed and a fixed version. It makes no API calls. The only set so far is
   hand-written, so it checks Spectra's own scoring code, not a model. See
   `golden_files/evals/README.md`.
+- **`claude-opus-5-5` and `claude-opus-5-6`** can be picked with every model
+  flag. Opus 5.6 needs 30-day data retention on your Anthropic organization.
 
 ### Changed
+- **All 8 agents now default to Claude Opus 5.5** (was Opus 4.7), with
+  specialists and critique at `medium` effort and the planner at `low`.
+  Opus 5.5 always thinks, and its list price is 20% lower ($4 / $20 per
+  million tokens). Findings and grades may shift: the two models have not
+  been compared on real scans. Existing cached results are not reused. To
+  stay on Opus 4.7, see `docs/cli-reference.md`; it keeps its old effort.
+- **Costs follow the model that ran.** Estimates, `--max-cost-usd` and cache
+  savings used Opus 4.7 prices for every model.
 - **A dimension with no findings now scores 100, not 70.** Before, fixing
   your last finding could lower the grade: one low finding scored about 99
   and none scored 70. Repos with an empty dimension will see their grade
@@ -23,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are still left out of the grade.
 
 ### Fixed
+- **Refused or cut-off replies are explained.** The log now says when the
+  model declined a request or hit the output limit, before SPEC-005.
 - **Severities adjusted by the CritiqueAgent are normalised.** A value such
   as `"High"` matched no penalty, so the finding stopped counting against
   the score and could slip past a severity gate. Unknown values now keep

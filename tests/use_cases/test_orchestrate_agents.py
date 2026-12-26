@@ -333,6 +333,22 @@ class TestRunSpecialistsPhase3:
         assert isinstance(out, AgentOutput)
         assert f in out.findings
 
+    @pytest.mark.asyncio
+    async def test_merged_batches_keep_the_model_for_pricing(self):
+        from spectra.use_cases.orchestrate_agents import run_specialists_batched
+
+        output = AgentOutput(
+            agent_role="security",
+            findings=(),
+            tokens_used=100,
+            duration_seconds=1.0,
+            raw_response="{}",
+            model="claude-opus-4-7",
+        )
+        fresh = {"security": [_batch("a"), _batch("b")]}
+        results = await run_specialists_batched([_make_agent("security", output=output)], fresh)
+        assert results["security"].model == "claude-opus-4-7"
+
 
 # ── Budget gate (SPEC-014) ──────────────────────────────────────
 

@@ -39,7 +39,7 @@ A Python 3.12+ CLI that runs 8 LLM agents over a repository and produces a grade
 
 | System | What Spectra does with it |
 |--------|---------------------------|
-| **Anthropic API** | All 8 agents make `messages.create` calls. Streaming for specialists; adaptive thinking + `task_budget=80_000` for the CritiqueAgent. |
+| **Anthropic API** | All 8 agents make `messages.create` calls. All calls stream; the CritiqueAgent adds `task_budget=80_000`. |
 | **GitHub** | Source clone target. The action posts the PR comment via `gh` and uploads SARIF for the Security tab. |
 | **PyPI** | Distribution channel. Trusted publisher (OIDC), no API token. See [10-deployment-and-release](./10-deployment-and-release.md). |
 | **Sigstore** | Keyless signing of release wheels. Bundles attached to each GitHub Release. |

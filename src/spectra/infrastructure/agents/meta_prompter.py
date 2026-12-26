@@ -15,6 +15,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from spectra.entities.models import DEFAULT_MODEL
 from spectra.infrastructure.agents.base_agent import BaseAgent
 
 if TYPE_CHECKING:
@@ -125,8 +126,13 @@ CONSTRAINTS:
 - Allocate tokens proportionally to repo complexity per dimension."""
 
 
+# The plan itself stays under 5K tokens (see the prompt). The rest is room for
+# thinking, which counts toward ``max_tokens`` on Opus 5.5 (ADR-028).
+_MAX_TOKENS = 16_000
+
+
 class MetaPrompter(BaseAgent):
-    """Plans analysis from file tree. Sonnet 4.5, never sees full code.
+    """Plans analysis from file tree. Never sees full code.
 
     Outputs a JSON plan with ``repo_language``, ``focus_areas`` (per
     agent), and ``token_allocation`` to guide specialist execution.
@@ -135,22 +141,22 @@ class MetaPrompter(BaseAgent):
     def __init__(
         self,
         gateway: LLMGateway,
-        model: str = "claude-opus-4-7",
-        effort: str = "medium",
+        model: str = DEFAULT_MODEL,
+        effort: str = "low",
     ) -> None:
         """Initialize the MetaPrompter.
 
         Args:
             gateway: Shared LLM gateway.
-            model: Anthropic model id (default Opus 4.7).
-            effort: Reasoning effort level (default ``medium``).
+            model: Anthropic model id (default Opus 5.5).
+            effort: Reasoning effort level (default ``low``).
         """
         super().__init__(
             role="meta_prompter",
             gateway=gateway,
             model=model,
             system_prompt=_SYSTEM_PROMPT,
-            max_tokens=5_000,
+            max_tokens=_MAX_TOKENS,
             effort=effort,
         )
 

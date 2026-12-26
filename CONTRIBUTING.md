@@ -110,10 +110,10 @@ INGEST -> PREFLIGHT (1.5) -> PLAN -> ANALYZE -> MERGE -> CRITIQUE -> REPORT
 
 1. **INGEST** — Clone repo (HTTPS) or validate local path (`GitPort.prepare_workspace`)
 2. **PREFLIGHT (Stage 1.5)** — `WorkspaceFilterPort` honors `.gitignore` + `.spectraignore`; `SecretScannerPort` aborts on secret detection (SPEC-011, `--allow-secrets` to override)
-3. **PLAN** — MetaPrompter (Opus 4.7, effort=medium) builds focus-area plan from file tree only (≤5K tokens, never source code)
-4. **ANALYZE** — 6 specialists run in parallel via `asyncio.gather` (all Opus 4.7, effort=xhigh). Per-`focus_area` cache splits each batch into cached + fresh
+3. **PLAN** — MetaPrompter (Opus 5.5, effort=low) builds focus-area plan from file tree only (≤5K tokens, never source code)
+4. **ANALYZE** — 6 specialists run in parallel via `asyncio.gather` (all Opus 5.5, effort=medium). Per-`focus_area` cache splits each batch into cached + fresh
 5. **MERGE** — Deduplicate findings (cached UNION fresh), validate file paths, remove hallucinations
-6. **CRITIQUE** — CritiqueAgent (Opus 4.7, adaptive thinking + 80K task_budget) validates all findings + adversarial input check
+6. **CRITIQUE** — CritiqueAgent (Opus 5.5, effort=medium + 80K task_budget) validates all findings + adversarial input check
 7. **REPORT** — Render HTML/JSON/SARIF via Jinja2; emit Ed25519-signed receipt; honor `--classification confidential|public` (v0.6.0)
 
 ### Key Patterns
@@ -348,5 +348,6 @@ Design decisions are documented in `docs/architecture/adr/` (10 records as of v0
 | [ADR-008](docs/architecture/adr/ADR-008-adaptive-thinking-supersedes-extended.md) | Adaptive thinking supersedes extended thinking | Accepted |
 | [ADR-009](docs/architecture/adr/ADR-009-batch-granularity-per-focus-area.md) | Phase 3 per-`focus_area` batch caching | Accepted |
 | ADR-011 — ADR-020 (strategy) | Q1 + Q2 capabilities (prompt-injection, cache HMAC, audit log, encrypted cache, signed receipts, policy + waivers, dual-mode classification) | Shipped in v0.5.0 / v0.6.0 |
+| [ADR-028](docs/architecture/adr/ADR-028-opus-5-5-default.md) | Opus 5.5 default; every agent thinks | Proposed |
 
 When making architectural decisions, add a new ADR following the same format: Status, Date, Context, Decision, Consequences (Positive/Negative/Mitigation).

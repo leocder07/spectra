@@ -16,7 +16,7 @@ from __future__ import annotations
 import secrets
 
 from spectra.entities.enums import AgentRole, Dimension, coerce_severity
-from spectra.entities.models import MIN_CONFIDENCE, FileLocation, Finding
+from spectra.entities.models import DEFAULT_MODEL, MIN_CONFIDENCE, FileLocation, Finding
 from spectra.infrastructure.agents.base_agent import BaseAgent
 from spectra.use_cases.interfaces import LLMGateway
 
@@ -36,9 +36,9 @@ class SpecialistAgent(BaseAgent):
         dimension: Dimension,
         id_prefix: str,
         system_prompt: str,
-        model: str = "claude-opus-4-7",
+        model: str = DEFAULT_MODEL,
         max_tokens: int = 80_000,
-        effort: str = "xhigh",
+        effort: str = "medium",
     ) -> None:
         """Initialize a specialist agent.
 
@@ -48,11 +48,10 @@ class SpecialistAgent(BaseAgent):
             dimension: Analysis dimension this agent covers.
             id_prefix: Short prefix for finding IDs (e.g. ``sec``).
             system_prompt: Dimension-specific system prompt.
-            model: Anthropic model ID (default Opus 4.7).
-            max_tokens: Maximum response tokens.
-            effort: Reasoning depth (default ``xhigh`` — Anthropic's
-                recommended setting for coding and agentic workloads
-                on Opus 4.7).
+            model: Anthropic model ID (default Opus 5.5).
+            max_tokens: Maximum response tokens, thinking included.
+            effort: Reasoning depth (default ``medium``, Anthropic's
+                recommended starting point on Opus 5.5).
         """
         super().__init__(
             role=role,

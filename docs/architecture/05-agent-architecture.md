@@ -14,14 +14,14 @@ Engineers tuning prompts or adding a specialist. Reviewers gating any change to 
 
 | # | Role | Class | Model | Effort | Adaptive thinking | task_budget |
 |---|------|-------|-------|--------|--------------------|-------------|
-| 1 | `meta_prompter` | `MetaPrompter` | claude-opus-4-7 | medium | No | — |
-| 2 | `architecture` | `SpecialistAgent` | claude-opus-4-7 | xhigh | No | — |
-| 3 | `security` | `SpecialistAgent` | claude-opus-4-7 | xhigh | No | — |
-| 4 | `quality` | `SpecialistAgent` | claude-opus-4-7 | xhigh | No | — |
-| 5 | `documentation` | `SpecialistAgent` | claude-opus-4-7 | xhigh | No | — |
-| 6 | `dependency` | `SpecialistAgent` | claude-opus-4-7 | xhigh | No | — |
-| 7 | `performance` | `SpecialistAgent` | claude-opus-4-7 | xhigh | No | — |
-| 8 | `critique` | `CritiqueAgent` | claude-opus-4-7 | high | Yes | 80_000 |
+| 1 | `meta_prompter` | `MetaPrompter` | claude-opus-5-5 | low | Always on | — |
+| 2 | `architecture` | `SpecialistAgent` | claude-opus-5-5 | medium | Always on | — |
+| 3 | `security` | `SpecialistAgent` | claude-opus-5-5 | medium | Always on | — |
+| 4 | `quality` | `SpecialistAgent` | claude-opus-5-5 | medium | Always on | — |
+| 5 | `documentation` | `SpecialistAgent` | claude-opus-5-5 | medium | Always on | — |
+| 6 | `dependency` | `SpecialistAgent` | claude-opus-5-5 | medium | Always on | — |
+| 7 | `performance` | `SpecialistAgent` | claude-opus-5-5 | medium | Always on | — |
+| 8 | `critique` | `CritiqueAgent` | claude-opus-5-5 | medium | Always on, summarized | 80_000 |
 
 Defaults from [`entities/models.py:_DEFAULT_AGENT_CONFIGS`](../../src/spectra/entities/models.py); CLI overrides resolved by [`use_cases/resolve_agent_configs.py`](../../src/spectra/use_cases/resolve_agent_configs.py); merged into `AgentRunConfig` per role and threaded into `AgentFactory`.
 
@@ -30,7 +30,7 @@ Defaults from [`entities/models.py:_DEFAULT_AGENT_CONFIGS`](../../src/spectra/en
 From [`CLAUDE.md`](../../CLAUDE.md). Every agent change must satisfy:
 
 1. **MetaPrompter NEVER gets full code.** File tree only, ≤5K tokens.
-2. **Adaptive thinking is CritiqueAgent-only.** No other agent uses it (ADR-008). Q2 generalises per-batch (ADR-013).
+2. **`task_budget` and thinking summaries are CritiqueAgent-only.** Every agent thinks on Opus 5.5 (ADR-028). Q2 generalises per-batch (ADR-013).
 3. **6 specialists ALWAYS run in parallel.** `asyncio.gather(*agents, return_exceptions=True)`.
 4. **Every agent output validated against Pydantic model BEFORE merge.**
 5. **`asyncio.wait_for(timeout=120)` per agent.**
@@ -136,7 +136,7 @@ return (
 
 ## CritiqueAgent
 
-[`infrastructure/agents/critique_agent.py`](../../src/spectra/infrastructure/agents/critique_agent.py). The only agent that uses adaptive thinking.
+[`infrastructure/agents/critique_agent.py`](../../src/spectra/infrastructure/agents/critique_agent.py). The only agent with a `task_budget` and thinking summaries.
 
 - Calls `gateway.analyze_with_thinking` (separate `LLMGateway` method that activates the `task-budgets-2026-03-13` beta header).
 - `task_budget_tokens=80_000` keeps cumulative reasoning bounded.
@@ -205,17 +205,19 @@ Per-1K-token pricing in [`entities/models.py`](../../src/spectra/entities/models
 
 | Model | Input / 1K | Output / 1K | Avg (70/30 blend) |
 |-------|------------|-------------|--------------------|
-| Opus  | $0.005 | $0.025 | $0.011 |
-| Sonnet | $0.003 | $0.015 | $0.0066 |
+| Opus 5.5, 5.6 | $0.004 | $0.020 | $0.0088 |
+| Opus 4.6, 4.7 | $0.005 | $0.025 | $0.011 |
+| Sonnet 4.6 | $0.003 | $0.015 | $0.0066 |
+| Haiku 4.5 | $0.001 | $0.005 | $0.0022 |
 
-`estimate_cost(outputs)` ([line 647](../../src/spectra/entities/models.py)) sums `(tokens_used / 1000) * rate` across agent outputs. Today every agent uses Opus. Q2 cost-budget enforcement (ADR-013, roadmap #5) introduces `--max-cost-usd` as a hard gate plus a per-hour rolling cap.
+`estimate_cost(outputs)` ([line 647](../../src/spectra/entities/models.py)) sums `(tokens_used / 1000) * rate` across agent outputs. Each output is priced at the rate of the model that ran it. Q2 cost-budget enforcement (ADR-013, roadmap #5) introduces `--max-cost-usd` as a hard gate plus a per-hour rolling cap.
 
 ## Invariants and key decisions
 
 - **One factory, one gateway.** The factory is constructed once per analysis run; all 8 agents share the same fully-decorated gateway instance. No agent instantiates its own LLM client.
 - **Decorator chain is mandatory.** Direct use of `AnthropicAdapter` without `RetryDecorator` is not supported. Tests that bypass the chain are explicitly stubbing the gateway, not the adapter.
 - **`AgentRunConfig` is immutable.** Resolved once at startup; passed by value to every agent's constructor. CLI overrides do not mutate state at runtime.
-- **CritiqueAgent uses `analyze_with_thinking`, not `analyze`.** This is a separate `LLMGateway` method so the boundary between "standard inference" and "adaptive thinking" stays explicit at the type system.
+- **CritiqueAgent uses `analyze_with_thinking`, not `analyze`.** This is a separate `LLMGateway` method so the boundary between "standard inference" and "budgeted thinking" stays explicit at the type system.
 - **Specialists never call the cache directly.** All cache interaction lives in the use case layer. Specialists are pure prompt → finding transformers.
 
 ## Open questions

@@ -46,10 +46,10 @@
 | `infrastructure/cache_adapter.py` | SQLite cache | `SqliteCacheAdapter` (implements `CachePort`), `default_cache_path()`, `SCHEMA_VERSION` |
 | `infrastructure/agents/base_agent.py` | ABC Template Method | `BaseAgent` |
 | `infrastructure/agents/agent_factory.py` | Agent creation dispatch | `AgentFactory` |
-| `infrastructure/agents/meta_prompter.py` | Planning agent (Opus 4.7, `effort=medium`) | `MetaPrompter` |
-| `infrastructure/agents/specialist_agent.py` | Parameterized specialist (Opus 4.7, `effort=xhigh`) | `SpecialistAgent` |
-| `infrastructure/agents/specialist_prompts.py` | System prompts (6 dimensions) | `SPECIALIST_CONFIGS`, `_OPUS = "claude-opus-4-7"` |
-| `infrastructure/agents/critique_agent.py` | Validation agent (Opus 4.7, `effort=high`, `task_budget=80K`) | `CritiqueAgent`, `_TASK_BUDGET_TOKENS` |
+| `infrastructure/agents/meta_prompter.py` | Planning agent (Opus 5.5, `effort=low`) | `MetaPrompter` |
+| `infrastructure/agents/specialist_agent.py` | Parameterized specialist (Opus 5.5, `effort=medium`) | `SpecialistAgent` |
+| `infrastructure/agents/specialist_prompts.py` | System prompts (6 dimensions) | `SPECIALIST_CONFIGS` |
+| `infrastructure/agents/critique_agent.py` | Validation agent (Opus 5.5, `effort=medium`, `task_budget=80K`) | `CritiqueAgent`, `_TASK_BUDGET_TOKENS` |
 
 > Component interaction diagram: [`diagrams/lld-component-interaction.md`](../diagrams/lld-component-interaction.md)
 > Class diagram: [`diagrams/class-domain-model.md`](../diagrams/class-domain-model.md)
@@ -91,7 +91,7 @@ Agent.execute_llm()
     → LoggingDecorator    (timing + metrics → ProgressObserver)
         → RetryDecorator  (backoff 1s/2s/4s + jitter, max 3 retries)
             → AnthropicAdapter  (streaming HTTP via httpx, 10 connection pool)
-                → Claude API (Opus 4.7)
+                → Claude API (Opus 5.5)
 ```
 
 | Layer | Class | File | Responsibility |
@@ -109,7 +109,7 @@ retry   = RetryDecorator(adapter, max_retries=3, backoff_base=1.0)
 gateway = LoggingDecorator(retry, observer=observer)
 ```
 
-### LLMGateway Protocol — Opus 4.7 surface
+### LLMGateway Protocol
 
 ```python
 class LLMGateway(Protocol):
@@ -139,7 +139,7 @@ Two breaking changes vs the pre-Opus-4.7 protocol:
 
 `AnthropicAdapter` sets `thinking={"type": "adaptive", "display": "summarized"}` for `analyze_with_thinking` and packages `effort` / `task_budget` into `output_config` (see `anthropic_adapter.py:240-265`).
 
-See [ADR-005](adr/ADR-005-opus-4-7-migration.md) for the migration rationale and per-agent effort tuning. See [`diagrams/lld-decorator-chain.md`](../diagrams/lld-decorator-chain.md) for the dedicated decorator-chain LLD.
+See [ADR-005](adr/ADR-005-opus-4-7-migration.md) for this protocol change and [ADR-028](adr/ADR-028-opus-5-5-default.md) for the current model and per-agent effort. See [`diagrams/lld-decorator-chain.md`](../diagrams/lld-decorator-chain.md) for the dedicated decorator-chain LLD.
 
 ---
 
@@ -322,7 +322,7 @@ Codebase.file_tree (text) → MetaPrompter.run() → AgentOutput
     → allocate_specialist_budgets() → dict[Dimension, int]
 ```
 
-MetaPrompter receives **file tree only** (never source code). Max 5K tokens. Uses **Opus 4.7 with `effort=medium`** — planning is structured JSON extraction, not deep reasoning, so the medium-effort setting keeps latency and cost low while still benefiting from Opus 4.7's instruction following.
+MetaPrompter receives **file tree only** (never source code). Max 5K tokens. Uses **Opus 5.5 with `effort=low`** — planning is structured JSON extraction, not deep reasoning, so the low-effort setting keeps latency and cost low while still benefiting from Opus 4.7's instruction following.
 
 ### Stage 2½: CACHE (Phase 2 short-circuit)
 
@@ -359,7 +359,7 @@ _assemble_phase3_result: merge cached + fresh findings per role
 evaluate_results: → (successes, failed_roles, PipelineState)
 ```
 
-Each specialist receives: filtered file tree + plan context + relevant source code. All six run **Opus 4.7 with `effort=xhigh`** (Anthropic's recommended setting for coding/agentic workloads).
+Each specialist receives: filtered file tree + plan context + relevant source code. All six run **Opus 5.5 with `effort=medium`** (Anthropic's recommended starting point for that model).
 
 ### Stage 4: MERGE
 
@@ -385,9 +385,9 @@ findings_json → _should_run_critique() → if eligible:
 
 **Skip conditions**: `--quick` flag, degraded state (2+ failures), no budget remaining.
 
-CritiqueAgent uses **Opus 4.7 with adaptive thinking** (`thinking={"type": "adaptive", "display": "summarized"}`), `effort="high"`, `max_tokens=64_000`, and `task_budget_tokens=80_000` (beta header `task-budgets-2026-03-13`). The `task_budget` is a hard cumulative cap on thinking + output tokens — the model decides how to split between deeper reasoning and longer output, but the total cannot exceed the budget. `display: "summarized"` keeps the SDK from streaming raw chain-of-thought back to the client, so the parser only sees the final answer. Target: <5% false positive rate.
+CritiqueAgent uses **Opus 5.5** with `thinking={"type": "adaptive", "display": "summarized"}`, `effort="medium"`, `max_tokens=64_000`, and `task_budget_tokens=80_000` (beta header `task-budgets-2026-03-13`). The `task_budget` is a hard cumulative cap on thinking + output tokens — the model decides how to split between deeper reasoning and longer output, but the total cannot exceed the budget. `display: "summarized"` keeps the SDK from streaming raw chain-of-thought back to the client, so the parser only sees the final answer. Target: <5% false positive rate.
 
-See [ADR-008](adr/ADR-008-adaptive-thinking-supersedes-extended.md) for the terminology change ("extended" → "adaptive" thinking) and the rationale for `task_budget` over the deprecated `budget_tokens`.
+Every other agent thinks too, because Opus 5.5 has no off switch ([ADR-028](adr/ADR-028-opus-5-5-default.md)). See [ADR-008](adr/ADR-008-adaptive-thinking-supersedes-extended.md) for the terminology change ("extended" → "adaptive" thinking) and the rationale for `task_budget` over the deprecated `budget_tokens`.
 
 ### Stage 6: REPORT (with Phase 2 cache write-back)
 

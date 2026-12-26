@@ -51,8 +51,8 @@ class BaseAgent(ABC):
             model: Anthropic model ID.
             system_prompt: System prompt defining agent behavior.
             max_tokens: Maximum response tokens.
-            effort: Optional ``output_config.effort`` (Opus 4.7: ``xhigh``
-                recommended for coding/agentic; ``high`` is the default).
+            effort: Optional ``output_config.effort``. Omitting it uses the
+                model's own default (``medium`` on Opus 5.5).
         """
         self._role = role
         self._gateway = gateway
@@ -183,6 +183,7 @@ class BaseAgent(ABC):
             raw_response=raw_response,
             dimension_score=dimension_score,
             cache_usage=cache_usage if cache_usage is not None else CacheUsage(),
+            model=self._model,
         )
 
 

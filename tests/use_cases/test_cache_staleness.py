@@ -179,7 +179,7 @@ class TestFullReportCache:
             {"global_effort": "low"},
             {"models": {"security": "claude-sonnet-4-6"}},
             {"efforts": {"critique": "low"}},
-            {"efforts": {"meta_prompter": "low"}},
+            {"efforts": {"meta_prompter": "high"}},
         ],
     )
     async def test_changed_model_or_effort_misses(self, repo: _Repo, overrides: dict[str, object]) -> None:

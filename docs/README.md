@@ -1,7 +1,7 @@
 # Spectra Documentation
 
 > **Spectra** deploys 8 AI agents to analyze your entire repository across 6 dimensions in under 5 minutes.
-> Clean Architecture. Python 3.12+. Opus 4.6 where it counts.
+> Clean Architecture. Python 3.12+. Opus 5.5 where it counts.
 
 ---
 
@@ -35,10 +35,10 @@ That's it. You'll get an HTML report with a ScoreCard, dimension-by-dimension fi
 ```mermaid
 graph LR
     S1["1. INGEST<br/><i>Git clone + file tree</i>"]
-    S2["2. PLAN<br/><i>MetaPrompter</i><br/><i>Sonnet 4.5</i>"]
-    S3["3. ANALYZE<br/><i>6 Specialists</i><br/><i>Opus 4.6, parallel</i>"]
+    S2["2. PLAN<br/><i>MetaPrompter</i><br/><i>Opus 5.5</i>"]
+    S3["3. ANALYZE<br/><i>6 Specialists</i><br/><i>Opus 5.5, parallel</i>"]
     S4["4. MERGE<br/><i>Dedup + validate</i>"]
-    S5["5. CRITIQUE<br/><i>CritiqueAgent</i><br/><i>Opus 4.6 + Thinking</i>"]
+    S5["5. CRITIQUE<br/><i>CritiqueAgent</i><br/><i>Opus 5.5 + budget</i>"]
     S6["6. REPORT<br/><i>HTML / JSON / SARIF</i>"]
 
     S1 --> S2 --> S3 --> S4 --> S5 --> S6

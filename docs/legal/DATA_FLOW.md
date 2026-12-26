@@ -36,7 +36,7 @@ flowchart LR
 
     Report[("<b>Report file</b><br/>spectra-report.{html,json,sarif}<br/>Customer filesystem<br/>path set by --output")]:::storage
 
-    Anthropic["<b>Anthropic API</b><br/>[Sub-Processor]<br/>Claude Opus 4.7<br/>TLS 1.3 · Customer's API key<br/>retention per Anthropic policy + ZDR"]:::external
+    Anthropic["<b>Anthropic API</b><br/>[Sub-Processor]<br/>Claude Opus 5.5<br/>TLS 1.3 · Customer's API key<br/>retention per Anthropic policy + ZDR"]:::external
 
     Inference["<b>Claude inference</b><br/>[Anthropic-controlled]<br/>governed by Anthropic Terms"]:::external
 
@@ -109,7 +109,7 @@ Each edge is numbered to match the diagram above.
    contract); Spectra is the Processor; Anthropic is the Sub-Processor.*
 
 7. **Anthropic API → Claude inference.** Internal Anthropic dispatch to
-   the requested model (`claude-opus-4-7` by default). Governed entirely
+   the requested model (`claude-opus-5-5` by default). Governed entirely
    by Anthropic's Commercial Terms of Service, the Customer's Anthropic
    data-retention configuration (ZDR or default 30-day window), and any
    regional routing the Customer has configured on Anthropic's side.

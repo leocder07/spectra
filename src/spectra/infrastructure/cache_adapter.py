@@ -44,6 +44,7 @@ from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.entities.enums import Dimension, SchemaVersion
 from spectra.entities.errors import ERRORS, AgentError, SpectraError
 from spectra.entities.models import (
+    DEFAULT_MODEL,
     AnalysisReport,
     BatchCacheKey,
     CacheSecret,
@@ -90,7 +91,7 @@ SCHEMA_VERSION: SchemaVersion = "v1"
 """Current ``Finding`` schema version. Bump when shape changes."""
 
 _REPO_SIGNATURE_HEX_LEN = 32  # blake2b digest_size=16 → 32 hex chars
-_DEFAULT_MODEL_VERSION = "claude-opus-4-7"
+_DEFAULT_MODEL_VERSION: str = DEFAULT_MODEL
 _DEFAULT_PROMPT_VERSION = "default-v1"
 _NO_REPO_SIGNATURE = "unknown"
 

@@ -47,13 +47,30 @@ class TestResolveAgentConfigs:
 
     def test_meta_critique_unaffected_by_global_specialist_model(self):
         resolved = resolve_agent_configs({"global_model": "claude-sonnet-4-6"})
-        assert resolved["meta_prompter"].model == "claude-opus-4-7"
-        assert resolved["critique"].model == "claude-opus-4-7"
+        assert resolved["meta_prompter"].model == "claude-opus-5-5"
+        assert resolved["critique"].model == "claude-opus-5-5"
 
     def test_meta_critique_unaffected_by_global_specialist_effort(self):
         resolved = resolve_agent_configs({"global_model": "claude-sonnet-4-6", "global_effort": "low"})
-        assert resolved["meta_prompter"].effort == "medium"
-        assert resolved["critique"].effort == "high"
+        assert resolved["meta_prompter"].effort == "low"
+        assert resolved["critique"].effort == "medium"
+
+    @pytest.mark.parametrize(
+        ("model", "specialist", "critique", "meta"),
+        [
+            ("claude-opus-5-6", "medium", "medium", "low"),
+            ("claude-opus-4-7", "xhigh", "high", "medium"),
+            ("claude-opus-4-6", "xhigh", "high", "medium"),
+            ("claude-sonnet-4-6", "high", "high", "medium"),
+        ],
+    )
+    def test_model_override_inherits_the_effort_tuned_for_that_model(
+        self, model: str, specialist: str, critique: str, meta: str
+    ):
+        """Pinning an older model gives the efforts it ran with before Opus 5.5."""
+        roles = ("security", "critique", "meta_prompter")
+        resolved = resolve_agent_configs({"models": dict.fromkeys(roles, model)})
+        assert [resolved[r].effort for r in roles] == [specialist, critique, meta]
 
     def test_per_role_overrides_for_meta_and_critique_work(self):
         resolved = resolve_agent_configs(

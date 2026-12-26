@@ -105,7 +105,7 @@ def test_recorded_set_replays_and_then_goes_stale(store):
     _run(_record_set(store, "fake"))
     result = evaluate(store, "fake")
     assert result.kind == "recorded"
-    assert result.models == ("claude-opus-4-7",)
+    assert result.models == ("claude-opus-5-5",)
     assert SYNTHETIC_NOTICE not in render(result)
 
     source = store.root / "cases" / "sql-injection" / "flawed" / "app" / "routes.py"

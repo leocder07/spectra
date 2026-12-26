@@ -15,11 +15,11 @@ Engineers debugging a pipeline failure. Reviewers gating any change to `analyze_
 ```
 Stage 1   INGEST       GitPort.prepare_workspace (clone or validate local path)
 Stage 1.5 PREFLIGHT    WorkspaceFilter + SecretScanner (block by default; v0.5.0)
-Stage 2   PLAN         MetaPrompter (Opus 4.7 medium, FILE TREE ONLY ≤5K tokens)
+Stage 2   PLAN         MetaPrompter (Opus 5.5 low, FILE TREE ONLY ≤5K tokens)
 Stage 2½  CACHE        Phase 2 — get_full_report(RepoCacheKey); HIT short-circuits 3-5
 Stage 3   ANALYZE      Phase 3 partition_by_cache → asyncio.gather of 6 specialists
 Stage 4   MERGE        Deduplicate findings, validate file paths
-Stage 5   CRITIQUE     CritiqueAgent (Opus 4.7 high + adaptive thinking + task_budget=80K)
+Stage 5   CRITIQUE     CritiqueAgent (Opus 5.5 medium + task_budget=80K)
 Stage 6   REPORT       put_full_report write-back, then HTML / JSON / SARIF render
 ```
 
@@ -107,7 +107,7 @@ The orchestrator's [`evaluate_results`](../../src/spectra/use_cases/orchestrate_
 | PLAN | ≤30 s | Single MetaPrompter call, file tree only |
 | ANALYZE | ≤120 s per agent | Semaphore(4) caps API concurrency; 6 launched in parallel |
 | MERGE | ≤1 s | O(n) dedupe + O(n) path validation |
-| CRITIQUE | ≤90 s | Adaptive thinking + 80K task budget |
+| CRITIQUE | ≤90 s | 80K task budget |
 | REPORT | ≤2 s | Jinja2 render; SARIF JSON write |
 
 End-to-end target: ≤5 minutes for a typical repo. Cache hits drop this to ~1 second.
@@ -141,7 +141,7 @@ The disclaimer text is sourced from [`entities/disclaimer.py`](../../src/spectra
 
 - **MetaPrompter never gets full code.** File tree only, ≤5K tokens. Enforced by the prompt template.
 - **6 specialists ALWAYS run in parallel.** `asyncio.gather(*tasks, return_exceptions=True)` with a `Semaphore(max_concurrency=4)` to bound API bursts.
-- **Adaptive thinking is CritiqueAgent-only.** No other agent uses it (ADR-008). Q2 work generalises this per-batch (ADR-013).
+- **`task_budget` is CritiqueAgent-only.** Every agent thinks on Opus 5.5 (ADR-028). Q2 work generalises this per-batch (ADR-013).
 - **Every agent output is Pydantic-validated BEFORE merge.** Garbage findings never reach the report.
 - **Per-agent `asyncio.wait_for(timeout=120)`.** No single slow agent stalls the pipeline.
 - **Degraded runs do NOT poison the cache.** `_store_in_cache` returns early when `report.is_degraded`.

@@ -104,7 +104,7 @@ These exist to keep the cache subsystem purely additive — see [06 — Cache Ar
 
 ```python
 class AgentRunConfig(BaseModel, frozen=True):
-    model: ModelId          # claude-opus-4-7 | claude-opus-4-6 | claude-sonnet-4-6 | claude-haiku-4-5
+    model: ModelId          # claude-opus-5-5 | claude-opus-5-6 | claude-opus-4-7 | claude-opus-4-6 | claude-sonnet-4-6 | claude-haiku-4-5
     effort: EffortLevel     # low | medium | high | xhigh | max
     task_budget_tokens: int | None = None
 ```
@@ -113,9 +113,9 @@ The `_validate_opus_tier_effort` model validator rejects `xhigh` / `max` on non-
 
 | Role | Default model | Default effort | Task budget |
 |------|---------------|----------------|-------------|
-| `meta_prompter` | claude-opus-4-7 | medium | — |
-| `architecture` / `security` / `quality` / `documentation` / `dependency` / `performance` | claude-opus-4-7 | xhigh | — |
-| `critique` | claude-opus-4-7 | high | 80_000 |
+| `meta_prompter` | claude-opus-5-5 | low | — |
+| `architecture` / `security` / `quality` / `documentation` / `dependency` / `performance` | claude-opus-5-5 | medium | — |
+| `critique` | claude-opus-5-5 | medium | 80_000 |
 
 CLI overrides ([`use_cases/resolve_agent_configs.py`](../../src/spectra/use_cases/resolve_agent_configs.py)) merge into this map at startup. v0.6.0 generalises `task_budget_tokens` to every agent ([ADR-013](./adr/ADR-013-task-budget-and-rate-coordination.md)) and adds the `CostTrackerPort` budget gate (SPEC-014).
 

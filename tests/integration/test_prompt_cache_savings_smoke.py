@@ -111,10 +111,10 @@ async def test_cache_savings_propagate_to_agent_output():
 
 
 def test_six_specialist_run_savings_arithmetic():
-    """A realistic 6-specialist run with cache hits saves ~$0.10 at xhigh.
+    """A realistic 6-specialist run with cache hits saves ~$0.08.
 
-    Per ADR-024: 6 specialists * ~3500 cached input tokens per call * 90%
-    discount * $0.005 / 1K Opus input rate = ~$0.0945 per scan when the
+    Per ADR-024: 6 specialists * ~3500 cached input tokens per call * 95%
+    discount * $4 / MTok Opus 5.5 input rate = ~$0.08 per scan when the
     cache is hot. This is the "cache savings on every report" line.
     """
     six_outputs = tuple(
@@ -136,8 +136,8 @@ def test_six_specialist_run_savings_arithmetic():
         )
     )
     savings = estimate_cache_savings(six_outputs)
-    # 6 * 3500 * 0.90 * 0.005 / 1000 = 0.0945
-    assert savings == 0.0945
+    # 6 * 3500 * (4.00 - 0.20) / 1_000_000 = 0.0798
+    assert savings == 0.0798
     # And the standard cost calculation still works alongside.
     cost = estimate_cost(six_outputs)
     assert cost > 0

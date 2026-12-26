@@ -1650,36 +1650,36 @@ class TestCLICostBudgetFlags:
 
 class TestPipelineInfoBanner:
     """Pin the per-run pipeline banner so stale model strings cannot creep
-    back in. v0.6.0 runs Opus 4.7 across the board (CLAUDE.md §8 Agents) —
+    back in. Spectra runs Opus 5.5 across the board (CLAUDE.md §8 Agents) —
     the banner must reflect that, with the right effort label per role.
     """
 
-    def test_banner_advertises_opus_47_for_meta(self):
+    def test_banner_advertises_opus_55_for_meta(self):
         from spectra.adapters.cli_controller import _PIPELINE_INFO
 
         assert "MetaPrompter" in _PIPELINE_INFO
-        assert "opus-4.7" in _PIPELINE_INFO
-        # MetaPrompter runs at medium effort (planner only — no full code).
+        assert "opus-5.5" in _PIPELINE_INFO
+        # MetaPrompter runs at low effort (planner only — no full code).
         meta_line = next(line for line in _PIPELINE_INFO.splitlines() if "MetaPrompter" in line)
-        assert "opus-4.7" in meta_line
-        assert "medium" in meta_line
+        assert "opus-5.5" in meta_line
+        assert "low effort" in meta_line
         assert "planner" in meta_line
 
-    def test_banner_advertises_opus_47_xhigh_for_specialists(self):
+    def test_banner_advertises_opus_55_medium_for_specialists(self):
         from spectra.adapters.cli_controller import _PIPELINE_INFO
 
         specialists_line = next(line for line in _PIPELINE_INFO.splitlines() if "Specialists" in line)
-        assert "opus-4.7" in specialists_line
-        assert "xhigh" in specialists_line
+        assert "opus-5.5" in specialists_line
+        assert "medium" in specialists_line
         assert "parallel" in specialists_line
 
-    def test_banner_advertises_opus_47_thinking_for_critique(self):
+    def test_banner_advertises_opus_55_thinking_for_critique(self):
         from spectra.adapters.cli_controller import _PIPELINE_INFO
 
         critique_line = next(line for line in _PIPELINE_INFO.splitlines() if "CritiqueAgent" in line)
-        assert "opus-4.7" in critique_line
-        # CritiqueAgent is the only agent allowed to use adaptive thinking.
-        assert "thinking" in critique_line
+        assert "opus-5.5" in critique_line
+        # Every agent thinks; CritiqueAgent is the only one with a task budget.
+        assert "thinking budget" in critique_line
         assert "validates" in critique_line
 
     def test_banner_does_not_show_stale_model_strings(self):
@@ -1687,6 +1687,7 @@ class TestPipelineInfoBanner:
         from spectra.adapters.cli_controller import _PIPELINE_INFO
 
         assert "sonnet-4.5" not in _PIPELINE_INFO
+        assert "opus-4.7" not in _PIPELINE_INFO
         assert "opus-4.6" not in _PIPELINE_INFO
         assert "sonnet-4.6" not in _PIPELINE_INFO
 

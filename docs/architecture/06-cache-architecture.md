@@ -45,7 +45,7 @@ Every cache key bundles a four-tuple set once at startup by `bind_run_context`:
 
 ```python
 cache.bind_run_context(
-    model_versions   = "claude-opus-4-7",
+    model_versions   = "claude-opus-5-5",
     prompt_versions  = blake2b(_SHARED_GUIDANCE | role+sysprompt x6 | _CRITIQUE_PROMPT).hexdigest(),
     schema_version   = "v1",
     spectra_version  = spectra.__version__,

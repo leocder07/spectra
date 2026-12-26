@@ -951,8 +951,8 @@ class TestBuildSarif:
             configs = call_kwargs["configs"]
             assert configs["security"].model == "claude-sonnet-4-6"
             # Meta + critique unaffected
-            assert configs["meta_prompter"].model == "claude-opus-4-7"
-            assert configs["critique"].model == "claude-opus-4-7"
+            assert configs["meta_prompter"].model == "claude-opus-5-5"
+            assert configs["critique"].model == "claude-opus-5-5"
 
     @pytest.mark.asyncio
     async def test_run_analysis_no_overrides_uses_defaults(self):

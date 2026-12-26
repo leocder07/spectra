@@ -124,7 +124,7 @@ class LLMGateway(Protocol):
             model: Anthropic model identifier.
             max_tokens: Maximum response tokens.
             effort: Optional ``output_config.effort`` (``low|medium|high|xhigh|max``).
-                Opus 4.7 supports ``xhigh``; ``max`` is Opus-tier only.
+                ``xhigh`` and ``max`` are Opus-tier only.
             cache_breakpoint_index: Optional byte index into ``system_prompt``
                 marking the end of the cacheable prefix (ADR-024). When set,
                 Anthropic-backed adapters add a ``cache_control: ephemeral``
