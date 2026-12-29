@@ -145,7 +145,7 @@ Single at-a-glance index for the three numbering schemes that recur
 across code, prompts, audit events, and CLI messages:
 
 - Roadmap **capability numbers** (`#1` through `#70`)
-- **`SPEC-NNN`** error codes (`SPEC-001` through `SPEC-014`)
+- **`SPEC-NNN`** error codes (`SPEC-001` through `SPEC-015`)
 - **`ADR-NNN`** architecture decision records (`ADR-001` through `ADR-027`)
 
 Lookup table: [`docs/glossary.md`](docs/glossary.md). Use it whenever a
@@ -174,6 +174,7 @@ section per code with when it fires, what to do, and the retry policy.
 | SPEC-012 | Config | No | `.spectra-policy.yml` / `.spectra-waivers.yml` malformed (#17, #18) |
 | SPEC-013 | Policy | No | Policy gate failed — fix violations or update `.spectra-policy.yml` (#17) |
 | SPEC-014 | Cost Budget | No | `--max-cost-usd` / `--max-cost-per-hour` cap exceeded — rerun with a higher cap or split scope (#5) |
+| SPEC-015 | Advisory feed | Yes (2x, degrade) | `--check-deps` could not reach OSV.dev — packages are reported as not checked, the run continues |
 
 ---
 

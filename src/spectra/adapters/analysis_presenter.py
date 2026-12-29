@@ -22,6 +22,8 @@ from spectra.adapters.brand import (
     VIOLET,
     build_verdict,
 )
+from spectra.adapters.dependency_audit_presenter import render_dependency_summary
+from spectra.entities.dependency_audit import DependencyAuditReport
 from spectra.entities.enums import Grade
 from spectra.entities.models import DimensionScore
 
@@ -200,6 +202,10 @@ def present_scorecard(report: object, console: Console) -> None:
     body.add_row(summary)
 
     console.print(Panel(body, border_style=VIOLET, padding=(1, 2)))
+
+    dependency_audit = getattr(report, "dependency_audit", None)
+    if isinstance(dependency_audit, DependencyAuditReport):
+        render_dependency_summary(dependency_audit, console)
 
     if getattr(report, "is_degraded", False):
         degraded = getattr(report, "degraded_dimensions", ())

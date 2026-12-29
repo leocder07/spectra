@@ -213,6 +213,11 @@ def _docs_link(code: str) -> str:
 
 
 _DEFAULT_OUTPUT = Path("spectra-report.html")
+_CHECK_DEPS_EXCLUDE_OPTION = typer.Option(
+    None,
+    "--check-deps-exclude",
+    help="Package name glob to never send, e.g. '@acme/*'. Repeatable. Needs --check-deps.",
+)
 _OUTPUT_OPTION = typer.Option(
     _DEFAULT_OUTPUT,
     "--output",
@@ -802,6 +807,15 @@ def analyze(
         envvar="SPECTRA_NO_MEMORY",
         help="Skip the memory port for this run (CI-safe). No reads, writes, or ADR ingest.",
     ),
+    check_deps: bool = typer.Option(
+        False,
+        "--check-deps",
+        help=(
+            "Look up locked dependency versions in OSV.dev and list known vulnerabilities (not scored). "
+            "Sends package names and versions to api.osv.dev, a Google service."
+        ),
+    ),
+    check_deps_exclude: list[str] | None = _CHECK_DEPS_EXCLUDE_OPTION,
 ) -> None:
     """Analyze a repository across 6 dimensions."""
     if verbose:
@@ -811,6 +825,9 @@ def analyze(
         )
 
     _validate_analyze_inputs(repo_url, fmt, fail_on, classification)
+    if check_deps_exclude and not check_deps:
+        console.print(f"[{RED}]✗[/] --check-deps-exclude has no effect without --check-deps")
+        raise typer.Exit(code=1)
     overrides = _gather_and_validate_overrides(
         model_effort=(model, effort),
         per_role_models={
@@ -870,6 +887,8 @@ def analyze(
                 no_drift_alert=no_drift_alert,
                 memory_dir=memory_dir,
                 no_memory=no_memory,
+                check_deps=check_deps,
+                check_deps_exclude=tuple(check_deps_exclude or ()),
             )
         )
     except BaseException as exc:

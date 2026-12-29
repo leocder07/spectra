@@ -20,6 +20,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from spectra.entities.dependency_audit import DependencyAuditReport
 from spectra.entities.enums import (
     AgentRole,
     Dimension,
@@ -467,6 +468,11 @@ class AnalysisReport(BaseModel, frozen=True):
     expired_waiver_count: int = 0
     """#18: count of expired waivers found in ``.spectra-waivers.yml`` —
     surfaced so the team rotates them before they're needed again."""
+
+    dependency_audit: DependencyAuditReport | None = None
+    """Known vulnerabilities in locked dependencies (``--check-deps``). Kept
+    apart from ``findings`` so it never reaches the score, the policy gate,
+    the CritiqueAgent or history. ``None`` means the check did not run."""
 
     def critical_finding_count(self) -> int:
         """Return the number of findings with critical severity."""

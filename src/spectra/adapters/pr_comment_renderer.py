@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Final
 
 from spectra import __version__
 from spectra.adapters.brand import dim_label
+from spectra.adapters.dependency_audit_presenter import dependency_pr_comment_block
 from spectra.entities.models import AnalysisReport, DimensionScore, Finding
 
 if TYPE_CHECKING:
@@ -345,10 +346,13 @@ def _render_findings_block(report: AnalysisReport) -> list[str]:
 
 
 def _render_empty(report: AnalysisReport) -> str:
-    """Render the comment body for a report with zero findings."""
+    """Render the comment body for a report with zero scored findings."""
+    dependencies = dependency_pr_comment_block(report.dependency_audit)
+    label = "No scored findings" if dependencies else "No findings"
     body = [
         *_render_header(report),
-        f"✓ No findings — Spectra v{__version__}",
+        f"✓ {label} — Spectra v{__version__}",
+        *dependencies,
     ]
     return "\n".join(body) + "\n"
 
@@ -375,6 +379,7 @@ def render_pr_comment(report: AnalysisReport) -> str:
         *_render_header(report),
         *_render_dimension_table(report.score_card.dimensions),
         *_render_findings_block(report),
+        *dependency_pr_comment_block(report.dependency_audit),
     ]
     return "\n".join(body) + "\n"
 

@@ -27,6 +27,8 @@ The argument can be an HTTPS Git URL, a local path, or `.` for the current worki
 | `--max-cost-per-hour` | none | Rolling 1-hour cost cap, persisted to `cost_log` (v0.6.0) |
 | `--audit-sink` | `stdout` | Where audit events go: `stdout`, `file:<path>`, or `otlp:<url>` (v0.6.0) |
 | `--classification` | `confidential` | Report mode: `confidential` (watermarked, full) or `public` (redacted summary) (v0.6.0) |
+| `--check-deps` | off | Match locked dependency versions against OSV.dev advisories (not scored). Sends package names and versions to `api.osv.dev`. See [dependency-check.md](dependency-check.md) |
+| `--check-deps-exclude` | none | Package-name glob that is never sent, e.g. `'@acme/*'`; repeatable |
 | `--memory-dir` | `$XDG_DATA_HOME/spectra/memory` | Per-repo memory dir; `SPECTRA_MEMORY_DIR` env override (v0.9.1) |
 | `--no-memory` | off | Skip the memory port — no ADR ingest, no Stage-2 read, no Stage-6 deposit (v0.9.1) |
 
@@ -113,4 +115,4 @@ Cache I/O failures are never fatal — the pipeline degrades to no-cache for the
 
 ## Error codes
 
-Every fallible operation in Spectra raises a typed `SpectraError` — `SPEC-001` through `SPEC-014`. The full reference (when each fires, what to do, retryable yes/no, max retries) lives in [`docs/error-codes.md`](error-codes.md). The CLI surfaces the code in every brand-voice ✗ message so CI logs are searchable.
+Every fallible operation in Spectra raises a typed `SpectraError` — `SPEC-001` through `SPEC-015`. The full reference (when each fires, what to do, retryable yes/no, max retries) lives in [`docs/error-codes.md`](error-codes.md). The CLI surfaces the code in every brand-voice ✗ message so CI logs are searchable.

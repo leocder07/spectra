@@ -63,6 +63,7 @@ from spectra.adapters.cli_controller import (
     set_shred_executor,
     set_verifier,
 )
+from spectra.adapters.dependency_audit_presenter import dependency_sarif_results
 from spectra.adapters.progress_reporter import RichProgressReporter
 from spectra.entities.audit import new_event_id
 from spectra.entities.disclaimer import disclaimer_payload
@@ -105,9 +106,11 @@ from spectra.infrastructure.git_adapter import GitAdapter
 from spectra.infrastructure.ingest_adrs import scan_adrs
 from spectra.infrastructure.keyring_adapter import KeyringSecretAdapter
 from spectra.infrastructure.local_file_memory_adapter import LocalFileMemoryAdapter
+from spectra.infrastructure.lockfile_reader import LockfileReader
 from spectra.infrastructure.logging_decorator import LoggingDecorator
 from spectra.infrastructure.memory_paths import memory_db_for, resolve_memory_dir
 from spectra.infrastructure.observability import OtelTracerAdapter
+from spectra.infrastructure.osv_adapter import OsvAdapter
 from spectra.infrastructure.pathspec_filter_adapter import PathspecFilterAdapter
 from spectra.infrastructure.receipt_signer import ReceiptSigner
 from spectra.infrastructure.redis_cache_adapter import RedisCacheAdapter
@@ -118,7 +121,8 @@ from spectra.infrastructure.tiered_cache_adapter import TieredCacheAdapter
 from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
-from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
+from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository, emit_run_event
+from spectra.use_cases.dependency_audit import audit_dependencies, build_inventory
 from spectra.use_cases.identity_resolver import resolve_actor
 from spectra.use_cases.interfaces import ReportStorePort, TracerPort, is_local_path
 from spectra.use_cases.preflight import PreflightConfig, run_preflight
@@ -132,6 +136,7 @@ from spectra.use_cases.source_file_selection import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from spectra.entities.dependency_audit import DependencyAuditReport
     from spectra.use_cases.interfaces import AuditPort, CachePort, LLMGateway
     from spectra.use_cases.orchestrate_agents import AnalysisAgent
 
@@ -398,6 +403,29 @@ async def _run_and_stamp(
     return report
 
 
+async def _check_dependencies(ctx: PipelineContext, exclude: tuple[str, ...]) -> DependencyAuditReport | None:
+    """Run the opt-in ``--check-deps`` lookup; warn and return ``None`` on a bug.
+
+    Runs before the pipeline because the pipeline closes the audit sink, and
+    the audit event is written before anything is sent.
+    """
+    try:
+        reader = LockfileReader(ctx.codebase.local_path)
+        inventory = await asyncio.to_thread(build_inventory, ctx.codebase.file_tree, reader, exclude)
+        feed = OsvAdapter()
+        if inventory.packages:
+            payload: dict[str, str | int | float | bool] = {
+                "host": feed.host,
+                "packages": len(inventory.packages),
+                "not_sent": len(inventory.unchecked),
+            }
+            await emit_run_event(ctx, "egress.advisory_lookup", payload)
+        return await audit_dependencies(inventory, feed)
+    except Exception as exc:
+        logging.getLogger("spectra").warning("dependency check did not run: %s: %s", type(exc).__name__, exc)
+        return None
+
+
 async def _ingest_workspace(
     git: GitAdapter,
     observer: RichProgressReporter,
@@ -488,6 +516,8 @@ async def _run_analysis(
     no_drift_alert: bool = False,
     memory_dir: str | None = None,
     no_memory: bool = False,
+    check_deps: bool = False,
+    check_deps_exclude: tuple[str, ...] = (),
 ) -> AnalysisReport:
     """Run the full pipeline: clone, plan, analyze, critique, report.
 
@@ -535,6 +565,9 @@ async def _run_analysis(
         no_drift_alert: When True, suppress automatic post-scan drift
             firing for this run. Per-finding critical alerts are still
             sent if a notifier is wired.
+        check_deps: Look up locked dependency versions in OSV.dev. Off by
+            default because it sends package names and versions out.
+        check_deps_exclude: Package-name globs never sent to OSV.dev.
 
     Returns:
         Completed analysis report.
@@ -613,7 +646,9 @@ async def _run_analysis(
             report_url=output_path,
             memory_port=memory_port,
         )
+        dependency_audit = await _check_dependencies(ctx, check_deps_exclude) if check_deps else None
         report = await _run_and_stamp(ctx, classification, run_id)
+        report = report.model_copy(update={"dependency_audit": dependency_audit})
         _enforce_policy(workspace_dir, report)
         _render_report(report, output_path, output_format, report_renderer, deps.observer)
         return report
@@ -1285,6 +1320,7 @@ def _redact_public_payload(body: dict[str, object]) -> dict[str, object]:
     redacted = dict(body)
     redacted["findings"] = []
     redacted["cross_cutting_insights"] = []
+    redacted["dependency_audit"] = None
     return redacted
 
 
@@ -1323,7 +1359,7 @@ def _build_sarif(report: AnalysisReport) -> dict[str, object]:
         SARIF-compliant dictionary ready for JSON serialization.
     """
     is_public = report.classification == "public"
-    results = [] if is_public else _sarif_results(report)
+    results = [] if is_public else [*_sarif_results(report), *dependency_sarif_results(report.dependency_audit)]
     run_properties = _sarif_run_properties(report)
     return {
         "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",

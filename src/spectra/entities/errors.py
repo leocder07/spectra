@@ -1,7 +1,7 @@
 """Error taxonomy for fallible operations.
 
 Defines the ``SpectraError`` hierarchy and the canonical error registry
-(SPEC-001 through SPEC-014).  Each error carries retry metadata so the
+(SPEC-001 through SPEC-015).  Each error carries retry metadata so the
 ``RetryDecorator`` can decide whether to back-off or abort.
 
 The full table — and the "what to do when this fires" guidance — lives
@@ -68,6 +68,7 @@ ERRORS: dict[str, SpectraError] = {
         retryable=False,
     ),
     "SPEC-014": SpectraError("SPEC-014", "Cost budget exceeded", retryable=False),
+    "SPEC-015": SpectraError("SPEC-015", "Advisory feed unreachable", retryable=True, max_retries=2),
 }
 
 

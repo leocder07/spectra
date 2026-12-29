@@ -34,7 +34,8 @@ For the purposes of this DPA:
 
 - **"Sub-Processor"** means a third party engaged by Spectra to Process
   Customer Data on Spectra's behalf. As of the version of this DPA listed
-  above, the sole Sub-Processor is **Anthropic, PBC** ("Anthropic"). The
+  above, the Sub-Processors are **Anthropic, PBC** ("Anthropic") and, only
+  when the Customer passes `--check-deps`, **Google LLC** (OSV.dev). The
   current list is maintained in [`SUBPROCESSORS.md`](./SUBPROCESSORS.md).
 
 - **"Process" / "Processing"** has the meaning given in GDPR Article 4(2):
@@ -66,6 +67,10 @@ Spectra Processes Customer Data only to deliver the Service. Specifically:
   commit the Customer scans — to Anthropic over TLS for LLM inference.
   The MetaPrompter agent receives only the file tree (paths and sizes),
   capped at 5,000 tokens, and never receives file bodies.
+- **Dependency names and versions**, only when the Customer passes
+  `--check-deps`. Spectra sends the ecosystem, name and version of locked
+  dependencies to OSV.dev over TLS to match them against published
+  advisories. No file contents, paths or repository identity are sent.
 - **Findings and reports.** Spectra renders the Anthropic responses into
   HTML, JSON, and SARIF reports written to the Customer's filesystem.
 - **Local cache.** Spectra writes a per-user SQLite cache under
@@ -93,9 +98,10 @@ data plane. Specifically, Spectra does not:
 - **Aggregate Customer Data across customers or runs of other customers.**
   There is no multi-tenant data store. Each Customer's cache lives on the
   Customer's own filesystem.
-- **Transmit Customer Data to any third party other than Anthropic.** No
+- **Transmit Customer Data to any third party other than Anthropic**, except the
+  dependency lookups to OSV.dev that `--check-deps` turns on. No
   analytics, no error reporters, no telemetry providers. The only
-  outbound network call is to Anthropic; the only inbound clone source is
+  outbound network calls are to Anthropic and, with that flag, OSV.dev; the only inbound clone source is
   the Customer-specified Git URL (or a local path).
 - **Read environment variables, files outside the workspace, or any host
   state beyond what is required to clone and analyze the named repository.**
@@ -167,7 +173,9 @@ Spectra engages the Sub-Processors listed in
 [`SUBPROCESSORS.md`](./SUBPROCESSORS.md), which is hereby incorporated by
 reference. As of this DPA's effective date, the only Sub-Processor is
 Anthropic, PBC, which performs LLM inference for the six specialist
-agents, the MetaPrompter agent, and the CritiqueAgent.
+agents, the MetaPrompter agent, and the CritiqueAgent. Google LLC
+(OSV.dev) is added for dependency lookups, only when the Customer passes
+`--check-deps`.
 
 Spectra will give the Customer at least thirty (30) days' prior written
 notice (via update to `SUBPROCESSORS.md` and a release note in
@@ -183,7 +191,8 @@ the Service for cause without penalty.
 
 The Service is a CLI; it executes on infrastructure controlled by the
 Customer, in the geographic location the Customer chooses to run it. The
-only outbound transfer is to Anthropic's API for LLM inference.
+only outbound transfers are to Anthropic's API for LLM inference and, when
+the Customer passes `--check-deps`, to OSV.dev for dependency lookups.
 
 Anthropic operates from the United States and offers regional routing
 options (including EU regions via Amazon Bedrock and Google Vertex AI) to

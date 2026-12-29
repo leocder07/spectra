@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Sub-processor notice — Google LLC (OSV.dev)
+
+This notice adds **Google LLC** to [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md) under DPA §5, for the opt-in `--check-deps` flag.
+
+- **Notice date:** the day this entry is merged to `main`. No release that includes `--check-deps` will be published until 30 days after that.
+- **Who is affected:** only users who pass `--check-deps`. Without it, nothing is sent to OSV.dev and no existing data flow changes.
+- **What OSV.dev receives:** ecosystem, name and version of locked dependencies, and the ids of matching advisories. No source code, paths or repository identity.
+- **Objections:** customers with a signed DPA can object under DPA §5 within the 30 days by opening an issue at github.com/leocder07/spectra.
+
+### Added
+- **`spectra analyze --check-deps`** lists known vulnerabilities in locked
+  dependencies, from OSV.dev, in a section labelled "not scored". Off by
+  default because it sends package names and versions out. Reads `uv.lock`,
+  pinned requirements files, `package-lock.json`, `pnpm-lock.yaml` and
+  `go.mod`. Anything it could not check is listed as not checked. An
+  unreachable feed is SPEC-015 and never fails the run. See
+  `docs/dependency-check.md`.
+
 ## [0.9.4] - 2026-12-29
 
 **Your grade can change with this release, even if your code did not.** Three
