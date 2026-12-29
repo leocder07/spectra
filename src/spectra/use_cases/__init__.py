@@ -22,7 +22,7 @@ Key modules:
 It never imports from adapters or infrastructure.
 """
 
-from spectra.use_cases.ai_lint import lint_repository, scan_agent_files
+from spectra.use_cases.ai_lint import attach_ai_lint, lint_repository, scan_agent_files
 from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
 from spectra.use_cases.dependency_audit import audit_dependencies, build_inventory
 from spectra.use_cases.interfaces import (
@@ -79,6 +79,7 @@ __all__ = [
     "VulnerabilityFeedPort",
     "allocate_specialist_budgets",
     "analyze_repository",
+    "attach_ai_lint",
     "audit_dependencies",
     "build_inventory",
     "check_budget_remaining",

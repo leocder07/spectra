@@ -58,6 +58,8 @@ from spectra.entities.models import AnalysisReport, DimensionScore, Finding
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from spectra.entities.ai_lint import AgentScanFinding
+
 # ── Public constants ─────────────────────────────────────────
 
 PR_COMMENT_SENTINEL: Final[str] = "<!-- SPECTRA -->"
@@ -261,10 +263,16 @@ def _sanitize_summary(description: str) -> str | None:
     return html.escape(truncated, quote=False)
 
 
+def _keep_in_code_span(text: str) -> str:
+    """Swap backticks and line breaks, which would end an inline code span."""
+    return re.sub(r"[\r\n]+", " ", text).replace("`", _BACKTICK_REPLACEMENT)
+
+
 def _sanitize_file_path(path: str) -> str:
     """Backslash-escape link metacharacters so the path is safe inside
     an inline code span.
     """
+    path = _keep_in_code_span(path)
     return path.replace("\\", "\\\\").replace("[", r"\[").replace("]", r"\]").replace("(", r"\(").replace(")", r"\)")
 
 
@@ -345,13 +353,38 @@ def _render_findings_block(report: AnalysisReport) -> list[str]:
     return lines
 
 
+def _render_ai_lint_block(report: AnalysisReport) -> list[str]:
+    """List ai-lint findings by rule, title and location.
+
+    Evidence is left out: it quotes the workflow, which a PR author controls.
+    """
+    scan = report.ai_lint
+    if scan is None or not scan.findings:
+        return []
+    top = scan.findings[:TOP_FINDINGS_LIMIT]
+    lines = ["", f"### AI workflow checks ({len(scan.findings)}, not scored)", ""]
+    lines.extend(_render_ai_lint_finding(f) for f in top)
+    remaining = len(scan.findings) - len(top)
+    if remaining > 0:
+        lines.extend(["", f"_+{remaining} more — see the full report artifact._"])
+    return lines
+
+
+def _render_ai_lint_finding(finding: AgentScanFinding) -> str:
+    location = f"`{_sanitize_file_path(finding.file_path)}:{finding.line}`"
+    title = _sanitize_title(finding.title)
+    return f"- **[{finding.severity.upper()}]** {title} — {location} _(`{_keep_in_code_span(finding.rule_id)}`)_"
+
+
 def _render_empty(report: AnalysisReport) -> str:
     """Render the comment body for a report with zero scored findings."""
+    ai_lint = _render_ai_lint_block(report)
     dependencies = dependency_pr_comment_block(report.dependency_audit)
-    label = "No scored findings" if dependencies else "No findings"
+    label = "No scored findings" if ai_lint or dependencies else "No findings"
     body = [
         *_render_header(report),
         f"✓ {label} — Spectra v{__version__}",
+        *ai_lint,
         *dependencies,
     ]
     return "\n".join(body) + "\n"
@@ -379,6 +412,7 @@ def render_pr_comment(report: AnalysisReport) -> str:
         *_render_header(report),
         *_render_dimension_table(report.score_card.dimensions),
         *_render_findings_block(report),
+        *_render_ai_lint_block(report),
         *dependency_pr_comment_block(report.dependency_audit),
     ]
     return "\n".join(body) + "\n"

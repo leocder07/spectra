@@ -66,6 +66,38 @@ Run it next to [zizmor](https://docs.zizmor.sh/), which covers general workflow
 hardening (template injection, `persist-credentials`, excessive permissions). The
 rules here are specific to AI agents and do not duplicate zizmor's.
 
+## In `spectra analyze` reports
+
+`spectra analyze` runs the same checks and lists the result in its own section,
+labelled "not scored". The findings do not change any grade, finding count or policy
+gate, and `--fail-on` for `analyze` ignores them. To gate on them, run `spectra ai-lint`.
+
+| Output | Where |
+|---|---|
+| Terminal | One line under the scorecard with the count per severity |
+| HTML | "AI Workflow Checks (not scored)" section |
+| JSON | Top-level `ai_lint` object, separate from `findings` |
+| SARIF | Results with an `ai-lint (not scored)` message prefix and `properties.scored: false` |
+| PR comment | "AI workflow checks" list, only when there is a finding |
+
+- The scan runs fresh every time, also when the rest of the report comes from cache.
+- `--classification public` leaves the section out of the HTML, JSON and SARIF files.
+- If the scan itself fails, `analyze` logs a warning and `ai_lint` is `null`. That means
+  "did not run", not "clean".
+- In SARIF, high and critical findings have level `error`, so they appear as code
+  scanning alerts. If you also upload `spectra ai-lint` SARIF, you get each alert twice.
+
+To suppress a finding, sign a waiver with its path, rule and severity:
+
+```bash
+spectra waive --file .github/workflows/triage.yml --rule-id ai-workflow-privileged-trigger \
+  --severity high --reason "read-only triage bot" --waived-by alice
+```
+
+The report shows how many findings were waived. Inline `# spectra: ignore-next-line`
+comments are ignored here, because the pull request being checked could add one.
+Waivers apply to `analyze` only, not to the `spectra ai-lint` command.
+
 ## Rules
 
 | Rule | Severity | Fires when |
@@ -141,8 +173,8 @@ alarms elsewhere. Twelve findings are too few for a per-rule rate. No finding ca
 hidden characters in the 2,222 instruction files. We don't name packages with findings.
 
 Findings are pattern matches, not proof of exploitability. A rule can fire on a setup
-that is safe by design (for example a triage bot with read-only tools); suppress those
-with `.spectra-waivers.yml` once `ai-lint` findings join `spectra analyze` reports.
+that is safe by design (for example a triage bot with read-only tools). In `analyze`
+reports, suppress those with a [signed waiver](#in-spectra-analyze-reports).
 
 ## References
 

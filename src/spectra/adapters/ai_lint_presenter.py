@@ -7,6 +7,7 @@ also escapes Rich markup so a crafted path cannot inject console markup.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from urllib.parse import quote
 
 from rich.console import Console
@@ -65,6 +66,33 @@ def render_sarif(report: AgentScanReport) -> str:
     return json.dumps(log, indent=2)
 
 
+def render_unscored_summary(report: AgentScanReport, console: Console) -> None:
+    """Print the one-line ai-lint tally shown under the ``analyze`` scorecard."""
+    waived = f", {report.waived_count} waived" if report.waived_count else ""
+    if not report.findings:
+        console.print(f"  [{GREEN}]✓[/] ai-lint: no findings in {report.files_scanned} file(s){waived} (not scored)")
+        return
+    counts: Counter[str] = Counter(f.severity for f in report.findings)
+    tally = ", ".join(f"{counts[s]} {s}" for s in _SEVERITY_COLOR if counts[s])
+    console.print(f"  [{AMBER}]⚠[/] ai-lint: {tally}{waived} (not scored)")
+
+
+def unscored_sarif(report: AgentScanReport | None) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Return the SARIF ``(rules, results)`` that ``analyze`` adds for ai-lint."""
+    if report is None:
+        return [], []
+    return [_sarif_rule(rule) for rule in ALL_RULES], [_unscored_result(f) for f in report.findings]
+
+
+def _unscored_result(finding: AgentScanFinding) -> dict[str, object]:
+    text = f"ai-lint (not scored): {finding.title}. Evidence: {finding.evidence}"
+    return {
+        **_sarif_result(finding),
+        "message": {"text": text},
+        "properties": {"source": "ai-lint", "scored": False, "severity": finding.severity},
+    }
+
+
 def _driver() -> dict[str, object]:
     return {
         "name": "spectra-ai-lint",
@@ -101,4 +129,4 @@ def _sarif_result(finding: AgentScanFinding) -> dict[str, object]:
     }
 
 
-__all__ = ["render_json", "render_sarif", "render_text"]
+__all__ = ["render_json", "render_sarif", "render_text", "render_unscored_summary", "unscored_sarif"]
