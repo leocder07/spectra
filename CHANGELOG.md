@@ -8,34 +8,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Offline eval harness** (maintainer tool, not in the wheel).
-  `python -m evals` replays stored agent responses through the real
-  pipeline and scores the reports against six labelled repos, each with a
-  flawed and a fixed version. It makes no API calls. The only set so far is
-  hand-written, so it checks Spectra's own scoring code, not a model. See
-  `golden_files/evals/README.md`.
 - **`spectra analyze` reports now include `ai-lint` findings**, in their own
   section labelled "not scored". They change no grade, count or policy gate.
   Signed waivers apply. JSON gains a top-level `ai_lint` object. SARIF gains
   the ai-lint rules and results, so code scanning may show new alerts. Public
   reports leave the section out. See `docs/ai-lint.md`.
 
-### Changed
-- **A dimension with no findings now scores 100, not 70.** Before, fixing
-  your last finding could lower the grade: one low finding scored about 99
-  and none scored 70. Repos with an empty dimension will see their grade
-  rise, so a policy gate or trend may shift. Dimensions whose agent failed
-  are still left out of the grade.
-
 ### Fixed
-- **Severities adjusted by the CritiqueAgent are normalised.** A value such
-  as `"High"` matched no penalty, so the finding stopped counting against
-  the score and could slip past a severity gate. Unknown values now keep
-  the original severity.
-- **A partly failed scan of a clean repo no longer crashes.** Rounded weights
-  could push the overall score to 100.1, which the report model rejects.
 - **PR comments escape backticks in file paths.** A crafted file name could
   end the code span and add its own markdown.
+
+## [0.9.4] - 2026-12-29
+
+**Your grade can change with this release, even if your code did not.** Three
+scoring bugs are fixed:
+
+- It goes **up** if any dimension has no findings. That dimension now scores
+  100 instead of 70, which adds 7.5 points to the overall score for an empty
+  Architecture or Security, 6 for Quality, and 3 for each of the others.
+- It can go **down** if the CritiqueAgent changed a finding's severity and wrote
+  it in an unexpected form, such as `"High"`. Those findings used to cost
+  nothing and now count.
+
+Scores from before and after the upgrade are not comparable. If a CI gate or
+trend line depends on the score, take a new baseline with 0.9.4.
+
+### Changed
+- **A dimension with no findings scores 100, not 70.** One low finding scored
+  about 99 and none scored 70, so fixing your last finding could lower the
+  grade. The trade-off: an agent that wrongly reports nothing now earns 100.
+  Dimensions whose agent failed are still left out of the grade.
+
+### Fixed
+- **Severities adjusted by the CritiqueAgent are normalised.** A value such as
+  `"High"` matched no penalty, so the finding stopped counting against the
+  score and could slip past a severity gate. Unknown values now keep the
+  original severity.
+- **A partly failed scan of a clean repo no longer crashes.** Rounded weights
+  could push the overall score to 100.1, which the report model rejects.
+- **Runs on Haiku 4.5 and Opus 4.6 no longer send settings those models
+  reject.** `--model claude-opus-4-6` inherited `xhigh` effort, which Opus 4.6
+  does not have; it now uses `high`, and asking for `xhigh` there is a clear
+  CLI error. Haiku 4.5 requests leave out `effort` and stay within its 64K
+  output limit. A critique on Haiku 4.5, Sonnet 4.6 or Opus 4.6 leaves out the
+  task budget. The default model, Opus 4.7, is unaffected.
+
+### Added
+- **Offline eval harness** (maintainer tool, not in the wheel).
+  `python -m evals` replays stored agent responses through the real
+  pipeline and scores the reports against six labelled repos, each with a
+  flawed and a fixed version. It makes no API calls. The only set so far is
+  hand-written, so it checks Spectra's own scoring code, not a model. See
+  `golden_files/evals/README.md`.
 
 ## [0.9.3] - 2026-12-25
 
