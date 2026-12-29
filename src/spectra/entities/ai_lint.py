@@ -93,11 +93,16 @@ class AgentScanFinding(BaseModel, frozen=True):
 
 
 class AgentScanReport(BaseModel, frozen=True):
-    """Result of one scan."""
+    """Result of one scan.
+
+    ``waived_count`` is how many findings a signed waiver removed. Only
+    ``spectra analyze`` applies waivers, so it is 0 for ``spectra ai-lint``.
+    """
 
     findings: tuple[AgentScanFinding, ...] = ()
     files_scanned: int = 0
     unanalysed: tuple[str, ...] = ()
+    waived_count: int = 0
 
 
 ScanNode.model_rebuild()

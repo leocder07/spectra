@@ -22,6 +22,7 @@ from spectra.entities.ai_lint import (
     AgentScanReport,
     ScanNode,
 )
+from spectra.entities.models import compute_finding_signature
 from spectra.use_cases import ai_lint_rules as rules
 from spectra.use_cases.ai_lint_text import find_hidden_chars, sanitize_untrusted
 from spectra.use_cases.ai_lint_yaml import (
@@ -39,6 +40,8 @@ from spectra.use_cases.interfaces import AgentFileSourcePort
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
+
+    from spectra.entities.models import AnalysisReport, Waiver
 
 _SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 _PRIVILEGED = frozenset({"pull_request_target", "workflow_run"})
@@ -123,6 +126,20 @@ def scan_agent_files(bundle: AgentFileBundle) -> AgentScanReport:
     ordered = sorted(found.values(), key=lambda f: (_SEVERITY_ORDER[f.severity], f.file_path, f.line, f.rule_id))
     unanalysed = tuple(sanitize_untrusted(label, limit=300) for label in bundle.unanalysed)
     return AgentScanReport(findings=tuple(ordered), files_scanned=len(bundle.files), unanalysed=unanalysed)
+
+
+def attach_ai_lint(report: AnalysisReport, scan: AgentScanReport, waivers: tuple[Waiver, ...]) -> AnalysisReport:
+    """Return ``report`` carrying ``scan``, minus findings a signed waiver covers.
+
+    The scan goes in its own field: ``findings`` and ``score_card`` are untouched.
+    Inline pragmas are ignored, because the PR under review could add one.
+    """
+    waived = {w.finding_signature for w in waivers}
+    kept = tuple(
+        f for f in scan.findings if compute_finding_signature(f.file_path, f.rule_id, f.severity) not in waived
+    )
+    section = scan.model_copy(update={"findings": kept, "waived_count": len(scan.findings) - len(kept)})
+    return report.model_copy(update={"ai_lint": section})
 
 
 def _scan_file(agent_file: AgentFile, index: Mapping[str, AgentFile]) -> list[AgentScanFinding]:
@@ -337,4 +354,4 @@ def _unverified_reusable(path: str, job: ScanNode, line: int) -> list[AgentScanF
     return []
 
 
-__all__ = ["lint_repository", "scan_agent_files"]
+__all__ = ["attach_ai_lint", "lint_repository", "scan_agent_files"]

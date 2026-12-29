@@ -55,7 +55,7 @@ corpus with per-rule precision.
 | 4 | `ai-lint` corpus: labelled vulnerable and safe twins per rule, per-rule precision on pinned real repos | M | **First version implemented** (25 Dec 2026): labelled cases per rule, one survey of published packages. Too few real findings for per-rule precision |
 | 5 | Minimal eval harness for `analyze` (needs seeded-bug repos built and labelled) | M-L | After 2 |
 | 6 | Model and harness update to Opus 5.5 (checklist in §7) | M | After 5 |
-| 7 | Merge `ai-lint` findings into `analyze` reports (merge contract in §4) | M | After 4 |
+| 7 | Merge `ai-lint` findings into `analyze` reports (merge contract in §4) | M | **Implemented** (29 Dec 2026): own `ai_lint` report section, unscored |
 | 8 | SBOM fixes and dependency-vulnerability matching (§6) | M-L | Later |
 | — | Not now: SARIF ingest, LLM-app lens, adversary pass, CVE reachability, test generation, specialist tools | — | Revisit after usage data |
 
@@ -112,6 +112,11 @@ infrastructure `ai_lint_source.py`, wired in `main.py`.
 until item 4 measures noise; `Finding` identity including `rule_id`; one SARIF
 builder in Layer 3 with `rules[]` and `helpUri`; suppression through
 `.spectra-waivers.yml` only (JSON and YAML configs can't carry pragmas reliably).
+
+**As built (29 Dec 2026):** the findings live in `AnalysisReport.ai_lint` instead of being
+mapped into `Finding`. A separate field keeps them out of dedup, the CritiqueAgent, the
+score, policy gates and history without a provenance check in each place. If they are ever
+scored, `to_finding()` is the step to add.
 
 **Acceptance (met in this PR):** a positive and negative test per rule; hostile
 input tests for each bypass in the contract; exit codes; SARIF shape; no key or

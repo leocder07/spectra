@@ -12,6 +12,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from spectra.adapters.ai_lint_presenter import render_unscored_summary
 from spectra.adapters.brand import (
     AMBER,
     CYAN,
@@ -22,6 +23,7 @@ from spectra.adapters.brand import (
     VIOLET,
     build_verdict,
 )
+from spectra.entities.ai_lint import AgentScanReport
 from spectra.entities.enums import Grade
 from spectra.entities.models import DimensionScore
 
@@ -200,6 +202,10 @@ def present_scorecard(report: object, console: Console) -> None:
     body.add_row(summary)
 
     console.print(Panel(body, border_style=VIOLET, padding=(1, 2)))
+
+    ai_lint = getattr(report, "ai_lint", None)
+    if isinstance(ai_lint, AgentScanReport):
+        render_unscored_summary(ai_lint, console)
 
     if getattr(report, "is_degraded", False):
         degraded = getattr(report, "degraded_dimensions", ())

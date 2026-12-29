@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flawed and a fixed version. It makes no API calls. The only set so far is
   hand-written, so it checks Spectra's own scoring code, not a model. See
   `golden_files/evals/README.md`.
+- **`spectra analyze` reports now include `ai-lint` findings**, in their own
+  section labelled "not scored". They change no grade, count or policy gate.
+  Signed waivers apply. JSON gains a top-level `ai_lint` object. SARIF gains
+  the ai-lint rules and results, so code scanning may show new alerts. Public
+  reports leave the section out. See `docs/ai-lint.md`.
 
 ### Changed
 - **A dimension with no findings now scores 100, not 70.** Before, fixing
@@ -29,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the original severity.
 - **A partly failed scan of a clean repo no longer crashes.** Rounded weights
   could push the overall score to 100.1, which the report model rejects.
+- **PR comments escape backticks in file paths.** A crafted file name could
+  end the code span and add its own markdown.
 
 ## [0.9.3] - 2026-12-25
 
