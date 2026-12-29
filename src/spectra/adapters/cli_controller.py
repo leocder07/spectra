@@ -191,12 +191,12 @@ def _model_help(role: str) -> str:
 def _effort_help(role: str) -> str:
     """Return ``help=`` text for a per-role ``--<role>-effort`` flag.
 
-    Includes the allowed-effort list and the Opus-tier constraint
-    (``xhigh``/``max`` are only valid on Opus models). Validated against
+    Includes the allowed-effort list and the per-model constraint
+    (``xhigh`` needs Opus 4.7, ``max`` needs an Opus model). Validated against
     ``_ALLOWED_EFFORTS`` so help text and validator stay in lock-step.
     """
     allowed = ", ".join(_ALLOWED_EFFORTS)
-    return f"Override {role} effort. Allowed: {allowed} (xhigh/max Opus-tier only)"
+    return f"Override {role} effort. Allowed: {allowed} (xhigh: Opus 4.7 only, max: Opus only)"
 
 
 _ERROR_DOCS_BASE = "https://github.com/leocder07/spectra/blob/main/docs/error-codes.md"
@@ -678,7 +678,8 @@ def analyze(
         None,
         "--effort",
         help=(
-            f"Default effort for the 6 specialists. Allowed: {', '.join(_ALLOWED_EFFORTS)} (xhigh/max Opus-tier only)"
+            f"Default effort for the 6 specialists. Allowed: {', '.join(_ALLOWED_EFFORTS)} "
+            "(xhigh: Opus 4.7 only, max: Opus only)"
         ),
     ),
     meta_model: str | None = typer.Option(None, "--meta-model", help=_model_help("MetaPrompter")),

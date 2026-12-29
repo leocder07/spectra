@@ -17,7 +17,7 @@ already wins over per-flag at that seam.
 from __future__ import annotations
 
 from spectra.entities.enums import AgentRole
-from spectra.entities.models import _DEFAULT_AGENT_CONFIGS, AgentRunConfig
+from spectra.entities.models import _DEFAULT_AGENT_CONFIGS, AgentRunConfig, supports_effort
 
 _SPECIALIST_ROLES: frozenset[AgentRole] = frozenset(
     {
@@ -30,11 +30,9 @@ _SPECIALIST_ROLES: frozenset[AgentRole] = frozenset(
     }
 )
 
-# Sonnet/Haiku top out at "high" — auto-downgrade when the user changed
-# only the model but kept the default Opus-tier "xhigh" effort.
-_OPUS_TIER_MODELS: frozenset[str] = frozenset({"claude-opus-4-7", "claude-opus-4-6"})
-_OPUS_ONLY_EFFORTS: frozenset[str] = frozenset({"xhigh", "max"})
-_NON_OPUS_FALLBACK_EFFORT = "high"
+# Used when the user changed only the model and it lacks the inherited
+# default effort (``xhigh`` exists on Opus 4.7 only).
+_FALLBACK_EFFORT = "high"
 
 
 def resolve_agent_configs(
@@ -76,7 +74,7 @@ def _resolve_one(
     """Compose the final AgentRunConfig for a single role.
 
     Auto-downgrade rule: when the model changed but effort did not, and
-    the inherited default effort is Opus-only, fall back to ``high``.
+    the model lacks the inherited default effort, fall back to ``high``.
     Explicit user effort overrides are never silently rewritten — they
     fail fast via Pydantic validation instead.
     """
@@ -99,14 +97,10 @@ def _coerce_effort(
     *,
     explicit: bool,
 ) -> str:
-    """Pick effort, downgrading inherited Opus-only defaults for non-Opus models."""
+    """Pick effort, downgrading an inherited default the model lacks."""
     if explicit and effort_override is not None:
         return effort_override
-    if model in _OPUS_TIER_MODELS:
-        return default_effort
-    if default_effort in _OPUS_ONLY_EFFORTS:
-        return _NON_OPUS_FALLBACK_EFFORT
-    return default_effort
+    return default_effort if supports_effort(model, default_effort) else _FALLBACK_EFFORT
 
 
 def _global_for_role(role: AgentRole, value: str | None) -> str | None:

@@ -1470,6 +1470,13 @@ class TestAgentRunConfig:
         with pytest.raises(ValidationError):
             AgentRunConfig(model="claude-sonnet-4-6", effort="xhigh")
 
+    def test_agent_run_config_xhigh_effort_rejected_for_opus_4_6(self):
+        with pytest.raises(ValidationError, match="does not support effort='xhigh'"):
+            AgentRunConfig(model="claude-opus-4-6", effort="xhigh")
+
+    def test_agent_run_config_max_effort_accepted_for_opus_4_6(self):
+        assert AgentRunConfig(model="claude-opus-4-6", effort="max").effort == "max"
+
     def test_agent_run_config_max_effort_accepted_for_opus(self):
         cfg = AgentRunConfig(model="claude-opus-4-7", effort="max")
         assert cfg.effort == "max"
