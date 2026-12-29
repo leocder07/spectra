@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from spectra.entities.enums import Severity
 
@@ -80,7 +80,12 @@ class AgentFileBundle(BaseModel, frozen=True):
 
 
 class AgentScanFinding(BaseModel, frozen=True):
-    """One rule hit. Every text field is already sanitised for display."""
+    """One rule hit. Every text field is already sanitised for display.
+
+    ``waiver_signature`` hashes the path as it is on disk. Two files can look
+    alike once sanitised, and a waiver must cover only the one that was signed.
+    It stays out of serialised output.
+    """
 
     rule_id: str
     severity: Severity
@@ -90,6 +95,7 @@ class AgentScanFinding(BaseModel, frozen=True):
     evidence: str
     recommendation: str
     reference: str
+    waiver_signature: str = Field(default="", exclude=True)
 
 
 class AgentScanReport(BaseModel, frozen=True):

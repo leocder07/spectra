@@ -262,12 +262,16 @@ def _sanitize_summary(description: str) -> str | None:
     return html.escape(truncated, quote=False)
 
 
+def _keep_in_code_span(text: str) -> str:
+    """Swap backticks and line breaks, which would end an inline code span."""
+    return re.sub(r"[\r\n]+", " ", text).replace("`", _BACKTICK_REPLACEMENT)
+
+
 def _sanitize_file_path(path: str) -> str:
     """Backslash-escape link metacharacters so the path is safe inside
-    an inline code span. A backtick would end the span, so it is swapped
-    for the same look-alike used in titles.
+    an inline code span.
     """
-    path = path.replace("`", _BACKTICK_REPLACEMENT)
+    path = _keep_in_code_span(path)
     return path.replace("\\", "\\\\").replace("[", r"\[").replace("]", r"\]").replace("(", r"\(").replace(")", r"\)")
 
 
@@ -368,7 +372,7 @@ def _render_ai_lint_block(report: AnalysisReport) -> list[str]:
 def _render_ai_lint_finding(finding: AgentScanFinding) -> str:
     location = f"`{_sanitize_file_path(finding.file_path)}:{finding.line}`"
     title = _sanitize_title(finding.title)
-    return f"- **[{finding.severity.upper()}]** {title} — {location} _(`{finding.rule_id}`)_"
+    return f"- **[{finding.severity.upper()}]** {title} — {location} _(`{_keep_in_code_span(finding.rule_id)}`)_"
 
 
 def _render_empty(report: AnalysisReport) -> str:

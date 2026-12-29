@@ -119,10 +119,10 @@ def lint_repository(source: AgentFileSourcePort, root: str) -> AgentScanReport:
 def scan_agent_files(bundle: AgentFileBundle) -> AgentScanReport:
     """Apply every rule to ``bundle`` and return findings sorted by severity."""
     index = {f.path: f for f in bundle.files if f.kind != "instructions"}
-    found: dict[tuple[str, str, int, str], AgentScanFinding] = {}
+    found: dict[tuple[str, int, str], AgentScanFinding] = {}
     for agent_file in bundle.files:
         for item in _scan_file(agent_file, index):
-            found.setdefault((item.rule_id, item.file_path, item.line, item.evidence), item)
+            found.setdefault((item.waiver_signature, item.line, item.evidence), item)
     ordered = sorted(found.values(), key=lambda f: (_SEVERITY_ORDER[f.severity], f.file_path, f.line, f.rule_id))
     unanalysed = tuple(sanitize_untrusted(label, limit=300) for label in bundle.unanalysed)
     return AgentScanReport(findings=tuple(ordered), files_scanned=len(bundle.files), unanalysed=unanalysed)
@@ -135,9 +135,7 @@ def attach_ai_lint(report: AnalysisReport, scan: AgentScanReport, waivers: tuple
     Inline pragmas are ignored, because the PR under review could add one.
     """
     waived = {w.finding_signature for w in waivers}
-    kept = tuple(
-        f for f in scan.findings if compute_finding_signature(f.file_path, f.rule_id, f.severity) not in waived
-    )
+    kept = tuple(f for f in scan.findings if f.waiver_signature not in waived)
     section = scan.model_copy(update={"findings": kept, "waived_count": len(scan.findings) - len(kept)})
     return report.model_copy(update={"ai_lint": section})
 
@@ -167,6 +165,7 @@ def _finding(rule: rules.Rule, where: tuple[str, int], evidence: str) -> AgentSc
         evidence=sanitize_untrusted(evidence),
         recommendation=rule.recommendation,
         reference=rule.reference,
+        waiver_signature=compute_finding_signature(path, rule.rule_id, rule.severity),
     )
 
 
