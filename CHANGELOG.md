@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`spectra analyze` reports now include `ai-lint` findings**, in their own
+  section labelled "not scored". They change no grade, count or policy gate.
+  Signed waivers apply. JSON gains a top-level `ai_lint` object. SARIF gains
+  the ai-lint rules and results, so code scanning may show new alerts. Public
+  reports leave the section out. See `docs/ai-lint.md`.
+
+### Fixed
+- **PR comments escape backticks in file paths.** A crafted file name could
+  end the code span and add its own markdown.
+
 ## [0.9.4] - 2026-12-29
 
 **Your grade can change with this release, even if your code did not.** Three
