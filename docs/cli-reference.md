@@ -84,12 +84,14 @@ spectra analyze <repo> \
 
 Roles: `meta`, `architecture`, `security`, `quality`, `documentation`, `dependency`, `performance`, `critique`.
 
-**Constraint:** `xhigh` and `max` are Opus-tier only (Sonnet 4.6 and Haiku 4.5 reject them).
+**Constraints:** `xhigh` effort needs Opus 5.6, 5.5 or 4.7. `max` needs any Opus model. Haiku 4.5 has
+no effort setting: `low`, `medium` and `high` are accepted but ignored, and `xhigh` and `max`
+are rejected.
 
-**Older models keep their old effort.** If you pick `claude-opus-4-7` or
-`claude-opus-4-6` and set no effort, specialists run at `xhigh`, critique at
-`high` and meta at `medium`, as before Opus 5.5 became the default. To get the
-previous setup back for all eight agents:
+**Older models keep their old effort.** If you pick an older model and set no
+effort, specialists run at `xhigh` on `claude-opus-4-7` and `high` on the
+others, critique at `high` and meta at `medium`, as before Opus 5.5 became the
+default. To get the previous setup back for all eight agents:
 
 ```bash
 spectra analyze <repo> --model claude-opus-4-7 \

@@ -44,6 +44,7 @@ from spectra.entities.models import (
     CacheUsage,
 )
 from spectra.infrastructure.anthropic_adapter import _build_system_blocks
+from spectra.infrastructure.model_limits import supported_effort, supported_max_tokens
 
 _log = logging.getLogger("spectra.batch")
 
@@ -148,15 +149,16 @@ def _request_to_payload(request: BatchRequestItem) -> dict[str, object]:
     """Translate a ``BatchRequestItem`` into Anthropic's batch request shape."""
     params: dict[str, object] = {
         "model": request.model,
-        "max_tokens": request.max_tokens,
+        "max_tokens": supported_max_tokens(request.model, request.max_tokens),
         "system": _build_system_blocks(
             request.system_prompt,
             request.cache_breakpoint_index,
         ),
         "messages": [{"role": "user", "content": request.user_prompt}],
     }
-    if request.effort is not None:
-        params["output_config"] = {"effort": request.effort}
+    effort = supported_effort(request.model, request.effort)
+    if effort is not None:
+        params["output_config"] = {"effort": effort}
     return {"custom_id": request.custom_id, "params": params}
 
 

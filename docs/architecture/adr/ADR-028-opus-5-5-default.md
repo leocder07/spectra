@@ -51,8 +51,9 @@ would make every agent fail for them. Users without that constraint can pass
   is room for thinking.
 - **CLAUDE.md agent rule 2 changes** to "`task_budget` and thinking summaries:
   CritiqueAgent only".
-- **An older model keeps its old effort.** Picking Opus 4.6 or 4.7 without an
-  effort gives `xhigh`, `high` and `medium` as before.
+- **An older model keeps its old effort.** Picking Opus 4.7 without an effort
+  gives `xhigh`, `high` and `medium` as before. Specialists on a model without
+  `xhigh` (Opus 4.6, Sonnet, Haiku) get `high`.
 - **Costs use the price of the model that ran.** `AgentOutput.model` records
   it. Otherwise `--max-cost-usd` would undercount a run pinned to Opus 4.7.
 - **Prompts are unchanged**, so a later comparison isolates the model.

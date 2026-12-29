@@ -42,6 +42,12 @@ import httpx
 
 from spectra.entities.errors import ERRORS, SpectraRetryError
 from spectra.entities.models import CacheUsage
+from spectra.infrastructure.model_limits import (
+    supported_effort,
+    supported_max_tokens,
+    supported_task_budget,
+    thinking_config,
+)
 
 if TYPE_CHECKING:
     from anthropic.types.message_create_params import MessageCreateParamsBase
@@ -260,10 +266,11 @@ class AnthropicAdapter:
             cache_usage = CacheUsage()
             stream_kwargs: dict[str, object] = {
                 "model": model,
-                "max_tokens": max_tokens,
+                "max_tokens": supported_max_tokens(model, max_tokens),
                 "system": _build_system_blocks(system_prompt, cache_breakpoint_index),
                 "messages": [{"role": "user", "content": user_prompt}],
             }
+            effort = supported_effort(model, effort)
             if effort is not None:
                 stream_kwargs["output_config"] = {"effort": effort}
             typed_kwargs = cast("MessageCreateParamsBase", stream_kwargs)
@@ -331,6 +338,10 @@ class AnthropicAdapter:
         cache_breakpoint_index: int | None = None,
     ) -> anthropic.types.Message:
         """Send a thinking-enabled streaming request."""
+        effort = supported_effort(model, effort)
+        task_budget_tokens = supported_task_budget(model, task_budget_tokens)
+        max_tokens = supported_max_tokens(model, max_tokens)
+        thinking = thinking_config(model, max_tokens)
         output_config: dict[str, object] = {}
         if effort is not None:
             output_config["effort"] = effort
@@ -345,8 +356,9 @@ class AnthropicAdapter:
             "max_tokens": max_tokens,
             "system": _build_system_blocks(system_prompt, cache_breakpoint_index),
             "messages": [{"role": "user", "content": user_prompt}],
-            "thinking": {"type": "adaptive", "display": "summarized"},
         }
+        if thinking is not None:
+            stream_kwargs["thinking"] = thinking
         if output_config:
             stream_kwargs["output_config"] = output_config
         # task_budget is gated behind a beta header

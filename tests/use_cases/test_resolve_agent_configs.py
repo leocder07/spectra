@@ -60,7 +60,7 @@ class TestResolveAgentConfigs:
         [
             ("claude-opus-5-6", "medium", "medium", "low"),
             ("claude-opus-4-7", "xhigh", "high", "medium"),
-            ("claude-opus-4-6", "xhigh", "high", "medium"),
+            ("claude-opus-4-6", "high", "high", "medium"),
             ("claude-sonnet-4-6", "high", "high", "medium"),
         ],
     )
@@ -100,6 +100,15 @@ class TestResolveAgentConfigs:
         resolved = resolve_agent_configs({})
         for cfg in resolved.values():
             assert isinstance(cfg, AgentRunConfig)
+
+    @pytest.mark.parametrize("model", ["claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5"])
+    def test_inherited_xhigh_drops_to_high_when_model_lacks_it(self, model):
+        resolved = resolve_agent_configs({"global_model": model})
+        assert resolved["security"].effort == "high"
+
+    def test_explicit_xhigh_on_opus_4_6_raises(self):
+        with pytest.raises(ValueError, match="does not support effort"):
+            resolve_agent_configs({"global_model": "claude-opus-4-6", "global_effort": "xhigh"})
 
     def test_max_effort_on_haiku_raises_validation_error(self):
         with pytest.raises(ValueError):  # Pydantic ValidationError is a ValueError subclass

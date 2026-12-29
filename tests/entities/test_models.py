@@ -1486,9 +1486,10 @@ class TestAgentRunConfig:
         with pytest.raises(ValidationError):
             AgentRunConfig(model="gpt-4", effort="medium")
 
-    def test_agent_run_config_validates_effort_level(self):
+    @pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-opus-5-6", "claude-opus-4-7"])
+    def test_agent_run_config_validates_effort_level(self, model):
         for effort in ("low", "medium", "high", "xhigh", "max"):
-            cfg = AgentRunConfig(model="claude-opus-4-7", effort=effort)
+            cfg = AgentRunConfig(model=model, effort=effort)
             assert cfg.effort == effort
 
     def test_agent_run_config_rejects_unknown_effort(self):
@@ -1510,6 +1511,13 @@ class TestAgentRunConfig:
     def test_agent_run_config_xhigh_effort_rejected_for_sonnet(self):
         with pytest.raises(ValidationError):
             AgentRunConfig(model="claude-sonnet-4-6", effort="xhigh")
+
+    def test_agent_run_config_xhigh_effort_rejected_for_opus_4_6(self):
+        with pytest.raises(ValidationError, match="does not support effort='xhigh'"):
+            AgentRunConfig(model="claude-opus-4-6", effort="xhigh")
+
+    def test_agent_run_config_max_effort_accepted_for_opus_4_6(self):
+        assert AgentRunConfig(model="claude-opus-4-6", effort="max").effort == "max"
 
     def test_agent_run_config_max_effort_accepted_for_opus(self):
         cfg = AgentRunConfig(model="claude-opus-4-7", effort="max")

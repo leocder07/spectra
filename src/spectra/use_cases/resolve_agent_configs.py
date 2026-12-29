@@ -21,9 +21,8 @@ from spectra.entities.models import (
     _ALWAYS_THINKING_MODELS,
     _DEFAULT_AGENT_CONFIGS,
     _OPUS_4_EFFORTS,
-    _OPUS_ONLY_EFFORTS,
-    _OPUS_TIER_MODELS,
     AgentRunConfig,
+    supports_effort,
 )
 
 _SPECIALIST_ROLES: frozenset[AgentRole] = frozenset(
@@ -37,9 +36,9 @@ _SPECIALIST_ROLES: frozenset[AgentRole] = frozenset(
     }
 )
 
-# Sonnet/Haiku top out at "high" — auto-downgrade when the user changed
-# only the model and the role inherits the Opus 4 "xhigh" effort.
-_NON_OPUS_FALLBACK_EFFORT = "high"
+# Used when the user changed only the model and it lacks the inherited
+# ``xhigh`` effort (Opus 4.6, Sonnet and Haiku).
+_FALLBACK_EFFORT = "high"
 
 
 def resolve_agent_configs(
@@ -106,9 +105,7 @@ def _inherited_effort(role: AgentRole, model: str) -> str:
     if model in _ALWAYS_THINKING_MODELS:
         return _DEFAULT_AGENT_CONFIGS[role].effort
     effort = _OPUS_4_EFFORTS[role]
-    if effort in _OPUS_ONLY_EFFORTS and model not in _OPUS_TIER_MODELS:
-        return _NON_OPUS_FALLBACK_EFFORT
-    return effort
+    return effort if supports_effort(model, effort) else _FALLBACK_EFFORT
 
 
 def _global_for_role(role: AgentRole, value: str | None) -> str | None:

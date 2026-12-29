@@ -109,7 +109,7 @@ class AgentRunConfig(BaseModel, frozen=True):
     task_budget_tokens: int | None = None
 ```
 
-The `_validate_opus_tier_effort` model validator rejects `xhigh` / `max` on non-Opus models. `_DEFAULT_AGENT_CONFIGS` (line 605) is the canonical source of the per-role baseline:
+The `_validate_effort_for_model` model validator rejects `xhigh` / `max` on models that lack them. `_DEFAULT_AGENT_CONFIGS` (line 605) is the canonical source of the per-role baseline:
 
 | Role | Default model | Default effort | Task budget |
 |------|---------------|----------------|-------------|

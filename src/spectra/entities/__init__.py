@@ -104,6 +104,7 @@ from spectra.entities.models import (
     estimate_cache_savings,
     estimate_cost,
     score_to_grade,
+    supports_effort,
 )
 from spectra.entities.receipt import ScanReceipt
 
@@ -184,4 +185,5 @@ __all__ = [
     "new_event_id",
     "score_to_grade",
     "strip_code_fence",
+    "supports_effort",
 ]

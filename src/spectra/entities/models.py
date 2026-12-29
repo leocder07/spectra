@@ -874,11 +874,20 @@ DEFAULT_MODEL: ModelId = "claude-opus-5-5"
 EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
 """Reasoning effort levels accepted by Spectra's --effort flag."""
 
-# Effort levels reserved for Opus-tier models (Sonnet/Haiku reject these).
-_OPUS_TIER_MODELS: frozenset[str] = frozenset(
-    {"claude-opus-5-5", "claude-opus-5-6", "claude-opus-4-7", "claude-opus-4-6"}
-)
-_OPUS_ONLY_EFFORTS: frozenset[str] = frozenset({"xhigh", "max"})
+# Models that accept each restricted effort level. ``xhigh`` arrived with
+# Opus 4.7, so Opus 4.6 takes ``max`` but not ``xhigh``.
+_XHIGH_MODELS: frozenset[str] = frozenset({"claude-opus-5-5", "claude-opus-5-6", "claude-opus-4-7"})
+_RESTRICTED_EFFORTS: dict[str, frozenset[str]] = {
+    "xhigh": _XHIGH_MODELS,
+    "max": _XHIGH_MODELS | {"claude-opus-4-6"},
+}
+
+
+def supports_effort(model: str, effort: str) -> bool:
+    """Return whether Spectra accepts ``effort`` on ``model``."""
+    allowed = _RESTRICTED_EFFORTS.get(effort)
+    return allowed is None or model in allowed
+
 
 # Models that always think: effort is the only control, and thinking counts
 # toward ``max_tokens`` and the per-agent timeout (ADR-028).
@@ -890,8 +899,8 @@ class AgentRunConfig(BaseModel, frozen=True):
 
     Frozen so the resolved configs can be shared across asyncio tasks
     without risk of mutation. The ``model``/``effort`` validation rejects
-    unknown models, unknown effort levels, and the Opus-tier-only effort
-    levels (``xhigh``, ``max``) when paired with a Sonnet or Haiku model.
+    unknown models, unknown effort levels, and the restricted effort
+    levels (``xhigh``, ``max``) on models that do not support them.
 
     Attributes:
         model: Anthropic model id (one of ``ModelId``).
@@ -907,13 +916,12 @@ class AgentRunConfig(BaseModel, frozen=True):
     task_budget_tokens: int | None = None
 
     @model_validator(mode="after")
-    def _validate_opus_tier_effort(self) -> AgentRunConfig:
-        """Reject ``xhigh``/``max`` effort on non-Opus models."""
-        if self.effort in _OPUS_ONLY_EFFORTS and self.model not in _OPUS_TIER_MODELS:
+    def _validate_effort_for_model(self) -> AgentRunConfig:
+        """Reject ``xhigh``/``max`` effort on models that lack it."""
+        if not supports_effort(self.model, self.effort):
             msg = (
-                f"effort={self.effort!r} is Opus-tier only — "
-                f"model={self.model!r} does not support it. "
-                f"Use one of: {sorted(_OPUS_TIER_MODELS)}."
+                f"model={self.model!r} does not support effort={self.effort!r}. "
+                f"Models that do: {sorted(_RESTRICTED_EFFORTS[self.effort])}."
             )
             raise ValueError(msg)
         return self
