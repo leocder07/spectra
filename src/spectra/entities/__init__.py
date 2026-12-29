@@ -109,6 +109,7 @@ from spectra.entities.models import (
     estimate_cost,
     provider_for_model,
     score_to_grade,
+    supports_effort,
 )
 from spectra.entities.receipt import ScanReceipt
 
@@ -194,4 +195,5 @@ __all__ = [
     "provider_for_model",
     "score_to_grade",
     "strip_code_fence",
+    "supports_effort",
 ]

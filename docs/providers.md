@@ -72,8 +72,8 @@ spectra analyze . --provider openai --effort high --quick
 
 1. Add the id to `OpenAIModelId` (or `AnthropicModelId`) in
    `src/spectra/entities/models.py`.
-2. If it accepts `xhigh`/`max`, add it to `_TOP_EFFORT_MODELS` there and
-   in `src/spectra/use_cases/resolve_agent_configs.py`.
+2. If it accepts `xhigh` or `max`, add it to that level's set in
+   `_RESTRICTED_EFFORTS` there.
 3. Add it to `_ALLOWED_MODELS` in `src/spectra/adapters/cli_controller.py`.
 
 Design background: [ADR-026](architecture/adr/ADR-026-multi-cloud-llm-gateway.md)

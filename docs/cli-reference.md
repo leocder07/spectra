@@ -84,7 +84,9 @@ spectra analyze <repo> \
 
 Roles: `meta`, `architecture`, `security`, `quality`, `documentation`, `dependency`, `performance`, `critique`.
 
-**Constraint:** `max` effort is Opus-tier only (Sonnet 4.6 and Haiku 4.5 reject it).
+**Constraints:** `xhigh` effort needs Opus 4.7 or GPT-6.3 Astra. `max` needs Opus 4.7, Opus 4.6 or GPT-6.3 Astra. If you change only the model, an
+unsupported default drops to `high`. Haiku 4.5 has no effort setting: `low`, `medium` and
+`high` are accepted but ignored, and `xhigh` and `max` are rejected.
 
 JSON overrides win over per-flag overrides when both are present.
 

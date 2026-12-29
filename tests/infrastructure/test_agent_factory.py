@@ -124,7 +124,7 @@ class TestAgentFactoryWithConfigs:
             "quality": AgentRunConfig(model="claude-sonnet-4-6", effort="medium"),
             "documentation": AgentRunConfig(model="claude-haiku-4-5", effort="low"),
             "dependency": AgentRunConfig(model="claude-sonnet-4-6", effort="high"),
-            "performance": AgentRunConfig(model="claude-opus-4-6", effort="xhigh"),
+            "performance": AgentRunConfig(model="claude-opus-4-6", effort="max"),
             "critique": AgentRunConfig(model="claude-opus-4-6", effort="high", task_budget_tokens=80_000),
         }
         factory = AgentFactory(gateway=gateway, configs=configs)

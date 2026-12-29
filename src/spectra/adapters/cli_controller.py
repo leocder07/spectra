@@ -163,7 +163,7 @@ _ALLOWED_MODELS: tuple[str, ...] = (
     "gpt-6.3-astra",
 )
 _ALLOWED_PROVIDERS: tuple[str, ...] = ("anthropic", "openai")
-_TOP_EFFORT_NOTE = "xhigh/max: Opus 4.6+ or GPT-6.3 Astra only"
+_TOP_EFFORT_NOTE = "xhigh: Opus 4.7 or GPT-6.3 Astra, max: Opus or GPT-6.3 Astra"
 _ALLOWED_EFFORTS: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 _ALLOWED_CLASSIFICATIONS: tuple[str, ...] = ("confidential", "public")
 _PER_AGENT_ROLES: tuple[str, ...] = (
@@ -194,8 +194,8 @@ def _model_help(role: str) -> str:
 def _effort_help(role: str) -> str:
     """Return ``help=`` text for a per-role ``--<role>-effort`` flag.
 
-    Includes the allowed-effort list and the top-tier constraint
-    (``xhigh``/``max`` are only valid on Opus 4.6+ and GPT-6.3 Astra). Validated against
+    Includes the allowed-effort list and the per-model constraint
+    (``xhigh`` needs Opus 4.7 or GPT-6.3 Astra, ``max`` needs Opus or GPT-6.3 Astra). Validated against
     ``_ALLOWED_EFFORTS`` so help text and validator stay in lock-step.
     """
     allowed = ", ".join(_ALLOWED_EFFORTS)

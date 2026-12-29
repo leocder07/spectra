@@ -586,3 +586,60 @@ class TestPromptCacheUsage:
             a = AnthropicAdapter(api_key="test")
             assert a.last_cache_usage.creation_tokens == 0
             assert a.last_cache_usage.read_tokens == 0
+
+
+class TestModelLimits:
+    """Requests leave out settings the chosen model answers with a 400."""
+
+    @staticmethod
+    async def _analyze(adapter, model: str) -> dict:
+        a, client = adapter
+        client.messages.stream = MagicMock(return_value=_FakeStream(_make_events()))
+        await a.analyze("sys", "user", model, 80_000, effort="high")
+        return client.messages.stream.call_args.kwargs
+
+    @staticmethod
+    async def _think(adapter, model: str, max_tokens: int = 64_000) -> dict:
+        a, client = adapter
+        client.messages.stream = MagicMock(return_value=_FakeThinkingStream(_mock_thinking_response()))
+        await a.analyze_with_thinking("sys", "user", model, max_tokens, effort="high", task_budget_tokens=80_000)
+        return client.messages.stream.call_args.kwargs
+
+    @pytest.mark.asyncio
+    async def test_haiku_gets_no_effort_and_capped_output(self, adapter):
+        sent = await self._analyze(adapter, "claude-haiku-4-5")
+        assert "output_config" not in sent
+        assert sent["max_tokens"] == 64_000
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("model", ["claude-opus-4-7", "claude-opus-4-6", "claude-sonnet-4-6"])
+    async def test_other_models_keep_effort_and_output_limit(self, adapter, model):
+        sent = await self._analyze(adapter, model)
+        assert sent["output_config"] == {"effort": "high"}
+        assert sent["max_tokens"] == 80_000
+
+    @pytest.mark.asyncio
+    async def test_haiku_critique_uses_fixed_thinking_budget(self, adapter):
+        sent = await self._think(adapter, "claude-haiku-4-5")
+        assert sent["thinking"] == {"type": "enabled", "budget_tokens": 16_000}
+        assert "output_config" not in sent
+        assert "extra_headers" not in sent
+
+    @pytest.mark.asyncio
+    async def test_haiku_omits_thinking_when_output_limit_is_too_small(self, adapter):
+        sent = await self._think(adapter, "claude-haiku-4-5", max_tokens=2_000)
+        assert "thinking" not in sent
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("model", ["claude-opus-4-6", "claude-sonnet-4-6"])
+    async def test_critique_drops_task_budget_where_unsupported(self, adapter, model):
+        sent = await self._think(adapter, model)
+        assert sent["output_config"] == {"effort": "high"}
+        assert sent["thinking"]["type"] == "adaptive"
+        assert "extra_headers" not in sent
+
+    @pytest.mark.asyncio
+    async def test_opus_4_7_critique_is_unchanged(self, adapter):
+        sent = await self._think(adapter, "claude-opus-4-7")
+        assert sent["output_config"] == {"effort": "high", "task_budget": {"type": "tokens", "total": 80_000}}
+        assert sent["extra_headers"] == {"anthropic-beta": "task-budgets-2026-03-13"}
