@@ -22,6 +22,7 @@ from spectra.entities.ai_lint import (
     AgentScanReport,
     ScanNode,
 )
+from spectra.entities.models import compute_finding_signature
 from spectra.use_cases import ai_lint_rules as rules
 from spectra.use_cases.ai_lint_text import find_hidden_chars, sanitize_untrusted
 from spectra.use_cases.ai_lint_yaml import (
@@ -39,6 +40,8 @@ from spectra.use_cases.interfaces import AgentFileSourcePort
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
+
+    from spectra.entities.models import AnalysisReport, Waiver
 
 _SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 _PRIVILEGED = frozenset({"pull_request_target", "workflow_run"})
@@ -116,13 +119,25 @@ def lint_repository(source: AgentFileSourcePort, root: str) -> AgentScanReport:
 def scan_agent_files(bundle: AgentFileBundle) -> AgentScanReport:
     """Apply every rule to ``bundle`` and return findings sorted by severity."""
     index = {f.path: f for f in bundle.files if f.kind != "instructions"}
-    found: dict[tuple[str, str, int, str], AgentScanFinding] = {}
+    found: dict[tuple[str, int, str], AgentScanFinding] = {}
     for agent_file in bundle.files:
         for item in _scan_file(agent_file, index):
-            found.setdefault((item.rule_id, item.file_path, item.line, item.evidence), item)
+            found.setdefault((item.waiver_signature, item.line, item.evidence), item)
     ordered = sorted(found.values(), key=lambda f: (_SEVERITY_ORDER[f.severity], f.file_path, f.line, f.rule_id))
     unanalysed = tuple(sanitize_untrusted(label, limit=300) for label in bundle.unanalysed)
     return AgentScanReport(findings=tuple(ordered), files_scanned=len(bundle.files), unanalysed=unanalysed)
+
+
+def attach_ai_lint(report: AnalysisReport, scan: AgentScanReport, waivers: tuple[Waiver, ...]) -> AnalysisReport:
+    """Return ``report`` carrying ``scan``, minus findings a signed waiver covers.
+
+    The scan goes in its own field: ``findings`` and ``score_card`` are untouched.
+    Inline pragmas are ignored, because the PR under review could add one.
+    """
+    waived = {w.finding_signature for w in waivers}
+    kept = tuple(f for f in scan.findings if f.waiver_signature not in waived)
+    section = scan.model_copy(update={"findings": kept, "waived_count": len(scan.findings) - len(kept)})
+    return report.model_copy(update={"ai_lint": section})
 
 
 def _scan_file(agent_file: AgentFile, index: Mapping[str, AgentFile]) -> list[AgentScanFinding]:
@@ -150,6 +165,7 @@ def _finding(rule: rules.Rule, where: tuple[str, int], evidence: str) -> AgentSc
         evidence=sanitize_untrusted(evidence),
         recommendation=rule.recommendation,
         reference=rule.reference,
+        waiver_signature=compute_finding_signature(path, rule.rule_id, rule.severity),
     )
 
 
@@ -337,4 +353,4 @@ def _unverified_reusable(path: str, job: ScanNode, line: int) -> list[AgentScanF
     return []
 
 
-__all__ = ["lint_repository", "scan_agent_files"]
+__all__ = ["attach_ai_lint", "lint_repository", "scan_agent_files"]

@@ -28,6 +28,17 @@ This notice adds **OpenAI, L.L.C.** to [`docs/legal/SUBPROCESSORS.md`](docs/lega
 - The provider is part of the cache key, so cached reports never cross providers. Anthropic cache keys are unchanged.
 - `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
 
+### Added
+- **`spectra analyze` reports now include `ai-lint` findings**, in their own
+  section labelled "not scored". They change no grade, count or policy gate.
+  Signed waivers apply. JSON gains a top-level `ai_lint` object. SARIF gains
+  the ai-lint rules and results, so code scanning may show new alerts. Public
+  reports leave the section out. See `docs/ai-lint.md`.
+
+### Fixed
+- **PR comments escape backticks in file paths.** A crafted file name could
+  end the code span and add its own markdown.
+
 ## [0.9.4] - 2026-12-29
 
 **Your grade can change with this release, even if your code did not.** Three

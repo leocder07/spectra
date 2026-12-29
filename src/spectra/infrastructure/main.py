@@ -52,6 +52,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
+from spectra.adapters.ai_lint_presenter import unscored_sarif
 from spectra.adapters.cli_controller import (
     cli_entry,
     set_analyzer_factory,
@@ -84,6 +85,7 @@ from spectra.infrastructure.agents.specialist_prompts import (
     _SHARED_GUIDANCE,
     SPECIALIST_CONFIGS,
 )
+from spectra.infrastructure.ai_lint_source import FileAgentSource
 from spectra.infrastructure.anthropic_adapter import AnthropicAdapter
 from spectra.infrastructure.audit_wiring import (
     KeyringReceiptKeyStore,
@@ -120,6 +122,7 @@ from spectra.infrastructure.tiered_cache_adapter import TieredCacheAdapter
 from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
+from spectra.use_cases.ai_lint import attach_ai_lint, lint_repository
 from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
 from spectra.use_cases.identity_resolver import resolve_actor
 from spectra.use_cases.interfaces import LLMGateway, ReportStorePort, TracerPort, is_local_path
@@ -415,12 +418,27 @@ async def _run_and_stamp(
     gate and report-render stage.
     """
     report = await analyze_repository(ctx)
+    report = _attach_ai_lint_safe(report, ctx)
     report = _attach_receipt(report, run_id)
     # Capability #56 — stamp the chosen classification onto the frozen
     # report so every render path (HTML / JSON / SARIF) reads one field.
     if report.classification != classification:
         report = report.model_copy(update={"classification": classification})
     return report
+
+
+def _attach_ai_lint_safe(report: AnalysisReport, ctx: PipelineContext) -> AnalysisReport:
+    """Add the unscored ai-lint section; warn and leave it out if the scan fails.
+
+    Runs after the pipeline, so a report served from cache still gets a fresh
+    scan and a bug in the scanner cannot discard a paid analysis.
+    """
+    try:
+        scan = lint_repository(FileAgentSource(), ctx.codebase.local_path)
+        return attach_ai_lint(report, scan, ctx.waivers)
+    except Exception as exc:
+        logging.getLogger("spectra").warning("ai-lint did not run: %s: %s", type(exc).__name__, exc)
+        return report
 
 
 async def _ingest_workspace(
@@ -1321,6 +1339,7 @@ def _redact_public_payload(body: dict[str, object]) -> dict[str, object]:
     redacted = dict(body)
     redacted["findings"] = []
     redacted["cross_cutting_insights"] = []
+    redacted["ai_lint"] = None
     return redacted
 
 
@@ -1359,7 +1378,8 @@ def _build_sarif(report: AnalysisReport) -> dict[str, object]:
         SARIF-compliant dictionary ready for JSON serialization.
     """
     is_public = report.classification == "public"
-    results = [] if is_public else _sarif_results(report)
+    ai_rules, ai_results = unscored_sarif(None if is_public else report.ai_lint)
+    results = [] if is_public else [*_sarif_results(report), *ai_results]
     run_properties = _sarif_run_properties(report)
     return {
         "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
@@ -1371,7 +1391,7 @@ def _build_sarif(report: AnalysisReport) -> dict[str, object]:
                         "name": "Spectra",
                         "version": _SPECTRA_VERSION,
                         "informationUri": "https://github.com/leocder07/spectra",
-                        "rules": [],
+                        "rules": ai_rules,
                     },
                 },
                 "invocations": [
@@ -1649,11 +1669,9 @@ def cli() -> None:
     """
     from spectra.adapters.ai_lint_cli import set_ai_lint_runner
     from spectra.adapters.waiver_cli import set_signer
-    from spectra.infrastructure.ai_lint_source import FileAgentSource
     from spectra.infrastructure.audit_wiring import default_receipt_public_key_path
     from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
     from spectra.infrastructure.receipt_signer import verify_receipt
-    from spectra.use_cases.ai_lint import lint_repository
 
     set_analyzer_factory(_run_analysis)
     set_cache_provider(_provision_cache_only)
