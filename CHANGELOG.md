@@ -30,6 +30,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A partly failed scan of a clean repo no longer crashes.** Rounded weights
   could push the overall score to 100.1, which the report model rejects.
 
+- **Runs on Haiku 4.5 and Opus 4.6 no longer send settings those models
+  reject.** `--model claude-opus-4-6` inherited `xhigh` effort, which Opus 4.6
+  does not have; it now uses `high`, and asking for `xhigh` there is a clear
+  CLI error. Haiku 4.5 requests leave out `effort` and stay within its 64K
+  output limit. A critique on Haiku 4.5, Sonnet 4.6 or Opus 4.6 leaves out the
+  task budget. The default model, Opus 4.7, is unaffected.
+
 ## [0.9.3] - 2026-12-25
 
 Repairs the GitHub Action, which could not start in v0.9.2, and lets

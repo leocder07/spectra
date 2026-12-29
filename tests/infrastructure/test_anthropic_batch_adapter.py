@@ -107,6 +107,16 @@ class TestSubmit:
         assert [r["custom_id"] for r in sent_requests] == ["plant-001", "plant-002"]
 
     @pytest.mark.asyncio
+    async def test_haiku_gets_no_effort_and_capped_output(self, adapter):
+        a, client = adapter
+        client.messages.batches.create = AsyncMock(return_value=SimpleNamespace(id="msgbatch_h"))
+        update = {"model": "claude-haiku-4-5", "max_tokens": 80_000, "effort": "high"}
+        await a.submit((_make_request().model_copy(update=update),))
+        params = client.messages.batches.create.call_args.kwargs["requests"][0]["params"]
+        assert "output_config" not in params
+        assert params["max_tokens"] == 64_000
+
+    @pytest.mark.asyncio
     async def test_forwards_cache_breakpoint_index(self, adapter):
         """Cached prefixes still apply inside batch (cost stacks per ADR-024)."""
         a, client = adapter
