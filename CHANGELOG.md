@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **`claude-opus-5-5` and `claude-opus-5-6`** can be picked with every model
   flag. Opus 5.6 needs 30-day data retention on your Anthropic organization.
+- **`spectra analyze` reports now include `ai-lint` findings**, in their own
+  section labelled "not scored". They change no grade, count or policy gate.
+  Signed waivers apply. JSON gains a top-level `ai_lint` object. SARIF gains
+  the ai-lint rules and results, so code scanning may show new alerts. Public
+  reports leave the section out. See `docs/ai-lint.md`.
 
 ### Changed
 - **All 8 agents now default to Claude Opus 5.5** (was Opus 4.7), with
@@ -24,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Refused or cut-off replies are explained.** The log now says when the
   model declined a request or hit the output limit, before SPEC-005.
+- **PR comments escape backticks in file paths.** A crafted file name could
+  end the code span and add its own markdown.
 
 ## [0.9.4] - 2026-12-29
 

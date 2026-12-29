@@ -20,6 +20,7 @@ from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from spectra.entities.ai_lint import AgentScanReport
 from spectra.entities.enums import (
     AgentRole,
     Dimension,
@@ -470,6 +471,11 @@ class AnalysisReport(BaseModel, frozen=True):
     expired_waiver_count: int = 0
     """#18: count of expired waivers found in ``.spectra-waivers.yml`` —
     surfaced so the team rotates them before they're needed again."""
+
+    ai_lint: AgentScanReport | None = None
+    """Deterministic AI-workflow findings, kept apart from ``findings`` so
+    they never reach the score, the policy gate, the CritiqueAgent or
+    history. ``None`` means the check did not run, not that it was clean."""
 
     def critical_finding_count(self) -> int:
         """Return the number of findings with critical severity."""

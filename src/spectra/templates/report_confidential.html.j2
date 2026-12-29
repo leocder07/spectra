@@ -2601,6 +2601,7 @@
             <a href="#dim-{{ dimension }}">{{ _dim_label(dimension) }}</a>
             {% endif %}
             {% endfor %}
+            {% if report.ai_lint %}<a href="#ai-lint">AI Workflows</a>{% endif %}
             {% if report.cross_cutting_insights %}<a href="#cross-cutting">Insights</a>{% endif %}
             {% if tech_debt and tech_debt.total_hours > 0 %}<a href="#tech-debt">Tech Debt</a>{% endif %}
             {% if dd_compliance %}<a href="#dd-compliance">Compliance</a>{% endif %}
@@ -2973,6 +2974,30 @@
         </section>
         {% endif %}
         {% endfor %}
+
+        <!-- ai-lint: deterministic AI-workflow checks, outside the score -->
+        {% if report.ai_lint %}
+        <section class="dd-section dd-amber scroll-reveal" id="ai-lint">
+            <div class="section-label">AI Workflow Checks (not scored)</div>
+            <p>
+                Fixed rules from <code>spectra ai-lint</code>, no model involved. These findings do not change any grade, count or policy gate in this report. {{ report.ai_lint.files_scanned }} file(s) checked{% if report.ai_lint.waived_count %}, {{ report.ai_lint.waived_count }} finding(s) waived{% endif %}.
+            </p>
+            {% for item in report.ai_lint.findings %}
+            <div class="insight-card">
+                <span class="badge badge-{{ item.severity }}">{{ item.severity }}</span>
+                <strong>{{ item.title }}</strong> <code>{{ item.rule_id }}</code>
+                <div class="finding-location">{{ item.file_path }}:{{ item.line }}</div>
+                <pre class="finding-snippet"><code>{{ item.evidence }}</code></pre>
+                <div><strong>Recommendation:</strong> {{ item.recommendation }}</div>
+            </div>
+            {% else %}
+            <p>No findings.</p>
+            {% endfor %}
+            {% if report.ai_lint.unanalysed %}
+            <p>Present but not analysed: {{ report.ai_lint.unanalysed | join(", ") }}</p>
+            {% endif %}
+        </section>
+        {% endif %}
 
         <!-- Cross-Cutting Insights -->
         {% if report.cross_cutting_insights %}
