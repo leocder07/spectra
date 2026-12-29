@@ -53,7 +53,7 @@ With [pre-commit](https://pre-commit.com/):
 ```yaml
 repos:
   - repo: https://github.com/leocder07/spectra
-    rev: v0.9.3
+    rev: v0.9.4
     hooks:
       - id: spectra-ai-lint
 ```
