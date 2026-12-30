@@ -6,6 +6,7 @@ stub agents: run once, change one input, run again, and check who was called.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -226,6 +227,16 @@ class TestBatchCache:
         repo.files["src/a.py"] = "fixed"
         repo.security_paths = ()
         assert _paths(await repo.scan()) == ["src/b.py"]
+
+    async def test_edited_readme_reruns_documentation_only(self, repo: _Repo) -> None:
+        roles = ("documentation", "security")
+        repo.plan = json.dumps({"focus_areas": [{"agent": r, "files": ["src/a.py"]} for r in roles]})
+        repo.files["README.md"] = "r1"
+        await repo.scan(replace(repo.context(), source_files=dict(repo.files)))
+        repo.files["README.md"] = "r2"
+        await repo.scan(replace(repo.context(), source_files=dict(repo.files)))
+        assert "documentation" in repo.calls
+        assert "security" not in repo.calls
 
     async def test_finding_outside_every_batch_is_not_lost(self, repo: _Repo) -> None:
         repo.files |= {"src/c.py": "c1", "README.md": "r1"}
