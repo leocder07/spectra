@@ -16,7 +16,9 @@ from __future__ import annotations
 from spectra.use_cases.source_file_selection import (
     MAX_HEURISTIC_FILES,
     MAX_HEURISTIC_TOKENS,
+    MAX_README_CHARS,
     prioritize_source_files,
+    shorten_readme,
 )
 
 
@@ -46,7 +48,19 @@ class TestPrioritizeSourceFiles:
     def test_non_source_extension_is_excluded(self) -> None:
         tree = ["README.md", "docs/guide.txt", "src/main.py"]
         result = prioritize_source_files(tree)
-        assert result == ["src/main.py"]
+        assert result == ["README.md", "src/main.py"]
+
+    def test_only_the_root_readme_is_read(self) -> None:
+        tree = ["docs/README.md", "src/a.py", "readme.rst", "README.png"]
+        assert prioritize_source_files(tree) == ["readme.rst", "src/a.py"]
+
+    def test_readme_alone_leaves_the_choice_to_the_plan(self) -> None:
+        assert prioritize_source_files(["README.md", "index.php"]) == []
+
+    def test_long_readme_is_cut_and_says_so(self) -> None:
+        assert shorten_readme("short") == "short"
+        cut = shorten_readme("x" * (MAX_README_CHARS + 7))
+        assert cut.endswith("[README continues: 7 more characters not shown]")
 
     def test_known_entry_stems_across_extensions(self) -> None:
         # All five entry stems are recognised across language extensions.
@@ -74,9 +88,9 @@ class TestPrioritizeSourceFiles:
         assert tree == snapshot
 
     def test_ranking_matches_legacy_infrastructure_helper(self) -> None:
-        """Byte-identical contract with the previous infra helper.
+        """Same order as the previous infra helper, with the README in front.
 
-        Ranking order: entry stems → config files → ``src/``-prefixed
+        Ranking order: root README → entry stems → config files → ``src/``-prefixed
         source → other source extensions.
         """
         tree = [
@@ -84,9 +98,10 @@ class TestPrioritizeSourceFiles:
             "src/main.py",  # entry stem
             "pyproject.toml",  # config
             "src/lib/util.py",  # src/ source
-            "README.md",  # excluded
+            "README.md",  # root README, always first
         ]
         expected = [
+            "README.md",
             "src/main.py",
             "pyproject.toml",
             "src/lib/util.py",

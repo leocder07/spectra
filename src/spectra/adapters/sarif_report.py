@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.adapters.ai_lint_presenter import unscored_sarif
@@ -77,7 +78,7 @@ def _sarif_invocation() -> dict[str, object]:
     """Record a successful run that carries the disclaimer."""
     return {
         "executionSuccessful": True,
-        "notifications": [_sarif_disclaimer_notification()],
+        "toolExecutionNotifications": [_sarif_disclaimer_notification()],
     }
 
 
@@ -106,7 +107,7 @@ def _sarif_location(finding: Finding) -> dict[str, object]:
     """Point at the finding's file and first line. SARIF lines start at 1."""
     return {
         "physicalLocation": {
-            "artifactLocation": {"uri": finding.location.file_path},
+            "artifactLocation": {"uri": quote(finding.location.file_path, safe="/")},
             "region": {"startLine": max(1, finding.location.line_start)},
         },
     }
