@@ -16,7 +16,9 @@ import pytest
 from rich.console import Console
 
 from spectra.adapters.analysis_presenter import present_scorecard
+from spectra.adapters.json_report import build_json_payload
 from spectra.adapters.pr_comment_renderer import render_pr_comment
+from spectra.adapters.sarif_report import build_sarif
 from spectra.entities.ai_lint import AgentScanFinding, AgentScanReport
 from spectra.entities.models import (
     AnalysisReport,
@@ -140,7 +142,7 @@ async def test_secret_in_an_ignored_workflow_stays_out_of_the_report(
     assert "[redacted]" in written.read_text(encoding="utf-8")
     assert secret not in written.read_text(encoding="utf-8")
     assert secret not in report.model_dump_json()
-    assert secret not in json.dumps(main._build_sarif(report))
+    assert secret not in json.dumps(build_sarif(report))
     assert secret not in render_pr_comment(report)
 
 
@@ -180,7 +182,7 @@ def test_policy_gate_ignores_ai_lint_findings() -> None:
 
 
 def test_sarif_marks_results_as_unscored_and_declares_rules() -> None:
-    run = json.loads(json.dumps(main._build_sarif(_with_scan(_finding()))))["runs"][0]
+    run = json.loads(json.dumps(build_sarif(_with_scan(_finding()))))["runs"][0]
     result = run["results"][0]
     assert result["ruleId"] == _RULE
     assert result["properties"]["scored"] is False
@@ -190,8 +192,8 @@ def test_sarif_marks_results_as_unscored_and_declares_rules() -> None:
 
 def test_public_reports_leave_ai_lint_out(tmp_path: Path) -> None:
     report = _with_scan(_finding(), classification="public")
-    assert main.build_json_payload(report)["ai_lint"] is None
-    run = json.loads(json.dumps(main._build_sarif(report)))["runs"][0]
+    assert build_json_payload(report)["ai_lint"] is None
+    run = json.loads(json.dumps(build_sarif(report)))["runs"][0]
     assert run["results"] == []
     assert run["tool"]["driver"]["rules"] == []
     written = ReportAdapter().render(report, str(tmp_path / "report.html"))

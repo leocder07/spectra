@@ -1,0 +1,154 @@
+"""SARIF v2.1.0 form of an ``AnalysisReport`` for the GitHub Security tab."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
+from spectra.adapters.ai_lint_presenter import unscored_sarif
+from spectra.entities.disclaimer import disclaimer_payload
+
+if TYPE_CHECKING:
+    from spectra.entities.models import AnalysisReport, DimensionScore, Finding, ScoreCard
+
+_SARIF_SCHEMA = "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json"
+
+_SARIF_SEVERITY: dict[str, str] = {
+    "critical": "error",
+    "high": "error",
+    "medium": "warning",
+    "low": "note",
+    "info": "note",
+}
+
+
+def _sarif_disclaimer_notification() -> dict[str, object]:
+    """SARIF ``notification`` carrying the indicative-analysis disclaimer.
+
+    Uses level=``note`` and a ``descriptor.helpUri`` that points at the
+    docs anchor — the standard SARIF mechanism for surfacing tool-level
+    advisories to consumers.
+    """
+    payload = disclaimer_payload()
+    return {
+        "level": "note",
+        "message": {"text": payload["text"]},
+        "descriptor": {
+            "id": "spectra/disclaimer/indicative-analysis",
+            "name": "IndicativeAnalysis",
+            "shortDescription": {"text": "Indicative analysis — not auditor-grade evidence."},
+            "helpUri": payload["url"],
+        },
+    }
+
+
+def build_sarif(report: AnalysisReport) -> dict[str, object]:
+    """Build SARIF v2.1.0 output for GitHub Security tab integration.
+
+    Capability #56 §7 — when ``report.classification == "public"`` the
+    ``runs[0].results`` array is emptied (no findings shared in public
+    mode) and the score summary surfaces under
+    ``runs[0].properties.scoreCard``. Confidential SARIF is unchanged.
+    """
+    is_public = report.classification == "public"
+    ai_rules, ai_results = unscored_sarif(None if is_public else report.ai_lint)
+    run = {
+        "tool": _sarif_tool(ai_rules),
+        "invocations": [_sarif_invocation()],
+        "results": [] if is_public else [*_sarif_results(report), *ai_results],
+        "properties": _sarif_run_properties(report),
+    }
+    return {"$schema": _SARIF_SCHEMA, "version": "2.1.0", "runs": [run]}
+
+
+def _sarif_tool(rules: list[dict[str, object]]) -> dict[str, object]:
+    """Describe Spectra as the tool that produced the run."""
+    return {
+        "driver": {
+            "name": "Spectra",
+            "version": _SPECTRA_VERSION,
+            "informationUri": "https://github.com/leocder07/spectra",
+            "rules": rules,
+        },
+    }
+
+
+def _sarif_invocation() -> dict[str, object]:
+    """Record a successful run that carries the disclaimer."""
+    return {
+        "executionSuccessful": True,
+        "notifications": [_sarif_disclaimer_notification()],
+    }
+
+
+def _sarif_results(report: AnalysisReport) -> list[dict[str, object]]:
+    """Map every finding to a SARIF result entry. Confidential mode only."""
+    return [_sarif_result(f) for f in report.findings]
+
+
+def _sarif_result(finding: Finding) -> dict[str, object]:
+    """Map one finding to a SARIF result entry."""
+    return {
+        "ruleId": f"spectra/{finding.dimension}/{finding.id}",
+        "level": _SARIF_SEVERITY.get(finding.severity, "note"),
+        "message": {"text": f"{finding.title}: {finding.description}"},
+        "locations": [_sarif_location(finding)],
+        "properties": {
+            "severity": finding.severity,
+            "dimension": finding.dimension,
+            "recommendation": finding.recommendation,
+            "estimatedHours": finding.estimated_hours,
+        },
+    }
+
+
+def _sarif_location(finding: Finding) -> dict[str, object]:
+    """Point at the finding's file and first line. SARIF lines start at 1."""
+    return {
+        "physicalLocation": {
+            "artifactLocation": {"uri": finding.location.file_path},
+            "region": {"startLine": max(1, finding.location.line_start)},
+        },
+    }
+
+
+def _sarif_run_properties(report: AnalysisReport) -> dict[str, object]:
+    """Build the ``runs[0].properties`` block — classification + scoreCard."""
+    return {
+        "classification": report.classification,
+        "isCompromised": report.is_compromised,
+        # Q2 #20: trust stamp surfaced in SARIF properties bag so GitHub
+        # Code Scanning and other SAST consumers can tell whether the
+        # adversarial CritiqueAgent check ran without parsing per-finding
+        # metadata.
+        "validation_status": report.validation_status,
+        "scoreCard": _sarif_score_card(report.score_card),
+    }
+
+
+def _sarif_score_card(card: ScoreCard) -> dict[str, object]:
+    """Summarize the scores.
+
+    Public reports keep this block, so they still carry their grade for
+    downstream ingestion (capability #56 §7) without per-finding details.
+    """
+    return {
+        "overall_score": card.overall_score,
+        "overall_grade": card.overall_grade,
+        "total_findings": card.total_findings,
+        "dimensions": [_sarif_dimension(d) for d in card.dimensions],
+    }
+
+
+def _sarif_dimension(score: DimensionScore) -> dict[str, object]:
+    """Summarize one dimension's score."""
+    return {
+        "dimension": score.dimension,
+        "score": score.score,
+        "grade": score.grade,
+        "weight": score.weight,
+        "findings_count": score.findings_count,
+    }
+
+
+__all__ = ["build_sarif"]

@@ -54,7 +54,7 @@ flowchart TD
         REPORT --> FMT{"output_format?"}
         FMT -->|"html"| HTML["ReportAdapter.render()<br/>Jinja2 -> report.html"]
         FMT -->|"json"| JSON["json.dumps(report.model_dump())"]
-        FMT -->|"sarif"| SARIF["_build_sarif(report)<br/>SARIF v2.1.0"]
+        FMT -->|"sarif"| SARIF["build_sarif(report)<br/>SARIF v2.1.0"]
     end
 
     style REQ fill:#7C3AED,color:#fff
