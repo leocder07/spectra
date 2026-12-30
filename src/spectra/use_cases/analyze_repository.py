@@ -100,9 +100,9 @@ from spectra.use_cases.policy_evaluation import SEVERITY_RANK
 from spectra.use_cases.tracing import safe_span
 from spectra.use_cases.waiver_filter import (
     InlinePragma,
+    drop_ignored_findings,
     filter_findings_by_waivers,
     parse_inline_pragmas,
-    pragmas_to_ephemeral_waivers,
 )
 
 if TYPE_CHECKING:
@@ -171,6 +171,9 @@ class PipelineContext:
     expired_waivers: tuple[Waiver, ...] = ()
     """Verified waivers past ``expires_at`` — surfaced on the report so
     the team knows the gate has gaps that need rotation."""
+    protected_rules: tuple[str, ...] = ()
+    """``forbidden_rule_ids`` of the active policy: an ignore comment cannot
+    hide them, because a pull request can add one."""
     cost_tracker: CostTrackerPort | None = None
     """SPEC-014: ledger behind the two caps below. ``None`` (the default)
     disables both."""
@@ -537,9 +540,8 @@ def _apply_waivers_and_pragmas(
     """Drop findings matched by ``.spectra-waivers.yml`` or inline pragmas.
 
     Inline pragmas are scanned across the source files we read for the
-    specialists (``state.source_files``). They are converted to ephemeral
-    waivers bound to the exact (file, line, rule) of an actual finding —
-    a pragma alone cannot suppress something that was never flagged.
+    specialists (``state.source_files``). Each one drops only the finding
+    with that rule on the next line.
 
     Args:
         ctx: Pipeline context carrying the verified waiver tuple.
@@ -550,11 +552,8 @@ def _apply_waivers_and_pragmas(
         Filtered findings + the count of suppressions for the report.
     """
     pragmas = _scan_pragmas(state.source_files)
-    ephemeral = pragmas_to_ephemeral_waivers(pragmas, findings)
-    all_waivers = tuple(ctx.waivers) + ephemeral
-    if not all_waivers:
-        return _SuppressionResult(findings, waived_count=0)
-    filtered = filter_findings_by_waivers(findings, all_waivers)
+    kept = drop_ignored_findings(findings, pragmas, ctx.protected_rules)
+    filtered = filter_findings_by_waivers(kept, ctx.waivers)
     return _SuppressionResult(filtered, waived_count=len(findings) - len(filtered))
 
 
@@ -864,6 +863,7 @@ async def _collect_report_inputs(ctx: PipelineContext) -> ReportInputs:
         quick=ctx.request.quick,
         waived=tuple(w.finding_signature for w in ctx.waivers),
         expired=tuple(w.finding_signature for w in ctx.expired_waivers),
+        protected_rules=ctx.protected_rules,
     )
 
 
@@ -1862,14 +1862,15 @@ def _merge_findings(
 
 
 def _keep_most_severe(findings: list[Finding]) -> tuple[Finding, ...]:
-    """Collapse findings on one line of one dimension into the most severe.
+    """Collapse findings of one rule on one line into the most severe.
 
     Keeping the first would let a low finding hide a critical one from the
-    gates. Order follows each location's first appearance.
+    gates. Another rule on that line stays, since a policy may forbid it.
+    Order follows each location's first appearance.
     """
-    best: dict[tuple[str, int, Dimension], Finding] = {}
+    best: dict[tuple[str, int, Dimension, str], Finding] = {}
     for finding in findings:
-        key = (finding.location.file_path, finding.location.line_start, finding.dimension)
+        key = (finding.location.file_path, finding.location.line_start, finding.dimension, finding.rule_id)
         kept = best.get(key)
         if kept is None or SEVERITY_RANK[finding.severity] > SEVERITY_RANK[kept.severity]:
             best[key] = finding
@@ -2180,7 +2181,10 @@ def _build_source_context(
     """Format source files into a single prompt section."""
     if not source_files:
         return ""
-    parts = ["SOURCE CODE:"]
+    parts = [
+        "SOURCE CODE:",
+        "(A selection. Other files in the tree exist but are not shown, so do not report them as missing or empty.)",
+    ]
     for path, content in source_files.items():
         parts.append(f"--- {path} ---")
         parts.append(content)

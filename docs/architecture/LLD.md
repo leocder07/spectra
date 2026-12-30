@@ -309,8 +309,8 @@ source → git.prepare_workspace() → repo_dir
 `prepare_workspace` is the polymorphic entrypoint: HTTPS URLs trigger `clone(...)`, local paths get validated and returned in place.
 
 **File selection heuristic** (`main.py`):
-1. Priority files: `README.md`, `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`
-2. Source files sorted by path depth (shallow first), then alphabetically
+1. The root README (first 40,000 characters), entry points, then `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`
+2. Files under `src/`, `lib/`, `app/`, `pkg/` and `cmd/`, then other source files
 3. Each file read up to 1MB, total capped at 100K tokens
 4. Maximum 20 files selected
 
@@ -484,7 +484,7 @@ The HTML report (`templates/report.html.j2`) rendered by `ReportAdapter` include
 | Findings | Grouped by dimension, sorted by severity, code snippets |
 | Compliance | OWASP Top 10 (2021+2025), SOC 2 CC1-CC9, PCI DSS 4.0, NIST CSF 2.0 |
 | ROI Calculator | Spectra cost vs manual review ($175/hr x 4hrs = $700) |
-| Investment Readiness | Weighted composite of 8 due diligence metrics |
+| Investment Readiness | Weighted composite of 7 due diligence metrics |
 | Issue Concentration | Gini coefficient for finding distribution |
 | Dependencies | License compliance, complexity indicators, risk scoring |
 

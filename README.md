@@ -118,7 +118,7 @@ This repo runs the `ai-lint` mode on its own pull requests. The graded mode is [
 
 A planner agent reads the file tree (never the code) and splits the work. Six specialist agents (architecture, security, quality, documentation, dependencies, performance) analyze the code in parallel. A critic agent then reviews the list of findings, and can reject one or change its severity. It works from the findings, not from the source code, so check a finding yourself before you act on it. You get a weighted A+ to F score, an HTML report, and JSON or SARIF for CI. All agents run on Claude Opus 5.5.
 
-**What the agents read.** Every run covers the full file tree, but not every file's contents. Spectra picks up to 20 files, 100,000 tokens in total: entry points first, then manifests such as `pyproject.toml`, then the rest of the source. It reads Python, JavaScript, TypeScript, Go, Rust, Java and Ruby. On a large repo, treat the grade as a reading of its core files, not of every line.
+**What the agents read.** Every run covers the full file tree, but not every file's contents. Spectra picks up to 20 files, 100,000 tokens in total: the main README first, then entry points, then manifests such as `pyproject.toml`, then the rest of the source. For code, it reads Python, JavaScript, TypeScript, Go, Rust, Java and Ruby. On a large repo, treat the grade as a reading of its core files, not of every line.
 
 **What you get from a run:**
 

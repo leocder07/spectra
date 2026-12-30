@@ -1,4 +1,4 @@
-"""Spectra — 8 AI agents analyze your entire repository in under 5 minutes.
+"""Spectra — 8 AI agents grade your repository across 6 dimensions.
 
 The full spectrum of your codebase: architecture, security, quality,
 documentation, maintainability, and performance — analyzed in parallel
