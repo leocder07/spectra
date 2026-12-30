@@ -19,14 +19,14 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from hashlib import blake2b
 from typing import TYPE_CHECKING, cast, get_args
 
 from spectra.entities.audit import AuditEvent, AuditTarget, Identity, new_event_id
 from spectra.entities.enums import AgentRole, Dimension, coerce_severity
-from spectra.entities.errors import ERRORS, strip_code_fence
+from spectra.entities.errors import ERRORS, AgentError, strip_code_fence
 from spectra.entities.models import (
     DEFAULT_DIMENSION_SCORE,
     AgentOutput,
@@ -346,6 +346,7 @@ async def _run_pipeline_body(
         plan = await _run_plan_stage(ctx, state)
         await _resolve_source_files(ctx, plan, state)
         state.analysis = await _run_analyze_stage(ctx, plan, state)
+        _abort_if_all_failed(state.analysis)
         with safe_span(ctx.tracer, "spectra.stage.merge"):
             findings = _run_merge_stage(state, ctx)
         output = await _run_critique_pipeline(ctx, findings, state)
@@ -750,11 +751,12 @@ def _try_serve_from_cache(ctx: PipelineContext, key: RepoCacheKey | None) -> Ana
 def _store_in_cache(ctx: PipelineContext, key: RepoCacheKey | None, report: AnalysisReport) -> None:
     """Write ``report`` to the cache when eligible.
 
-    Skips writes on a degraded run — a partial report would poison the
-    cache. ``--force`` still triggers a write so the next run benefits
-    from the freshly-computed result.
+    Skips writes when any agent failed: a cached partial report would be
+    served on every rerun, so the missing dimension would never be retried.
+    ``--force`` still triggers a write so the next run benefits from the
+    freshly-computed result.
     """
-    if report.is_degraded or ctx.cache_port is None or key is None:
+    if report.degraded_dimensions or ctx.cache_port is None or key is None:
         return
     ctx.cache_port.put_full_report(key, report)
 
@@ -927,6 +929,18 @@ async def _run_analyze_stage(
     return analysis
 
 
+def _abort_if_all_failed(analysis: _AnalysisResult) -> None:
+    """Raise SPEC-007 when no specialist finished: there is nothing to grade.
+
+    A report built from zero outputs has no findings, so it would pass every
+    severity gate.
+    """
+    if analysis.successes or not analysis.failed_roles:
+        return
+    count = len(analysis.failed_roles)
+    raise AgentError(replace(ERRORS["SPEC-007"], message=f"all {count} specialist agents failed: no grade, no report"))
+
+
 def _emit_per_agent_spans(ctx: PipelineContext, analysis: _AnalysisResult) -> None:
     """Open one ``spectra.agent.{role}`` span per specialist outcome.
 
@@ -1029,7 +1043,9 @@ async def _run_analyze_stage_with_cache(
         rate_coordinator=ctx.rate_coordinator,
     )
     _persist_fresh_batches(ctx, fresh_per_role, fresh_results)
-    return _assemble_phase3_result(ctx, cached_per_role, fresh_results)
+    analysis = _assemble_phase3_result(ctx, cached_per_role, fresh_results)
+    _notify_agent_failures(ctx.observer, analysis.results, [s.role for s in ctx.specialists])
+    return analysis
 
 
 async def _hash_planned_files(
@@ -1584,16 +1600,27 @@ def _notify_agent_results(
     roles: list[AgentRole],
 ) -> None:
     """Notify observer of each agent's success or failure."""
+    _notify_agent_failures(observer, results, roles)
     for result, role in zip(results, roles, strict=True):
-        if isinstance(result, Exception):
-            _notify(observer, "on_agent_failure", role, str(result))
-        else:
+        if not isinstance(result, Exception):
             _notify(
                 observer,
                 "on_agent_success",
                 role,
                 result.duration_seconds,
             )
+
+
+def _notify_agent_failures(
+    observer: ProgressObserver | None,
+    results: list[AgentOutput | Exception],
+    roles: list[AgentRole],
+) -> None:
+    """Tell the observer why each failed agent failed."""
+    for result, role in zip(results, roles, strict=True):
+        if isinstance(result, Exception):
+            # asyncio.wait_for raises TimeoutError with an empty message.
+            _notify(observer, "on_agent_failure", role, str(result) or type(result).__name__)
 
 
 def _log_spec007_if_needed(

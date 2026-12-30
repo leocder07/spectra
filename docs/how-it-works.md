@@ -206,7 +206,7 @@ graph TB
 - **Thinking** — every agent reasons before it answers; the CritiqueAgent runs under an 80K-token budget
 - **Structured output** — Every agent returns Pydantic-validated JSON
 - **Prompt engineering** — Few-shot JSON examples, hallucination guardrails, CWE/OWASP references
-- **Graceful degradation** — If 2+ agents fail, partial report in DEGRADED state
+- **Graceful degradation** — If one agent fails, the report names the missing dimension. If 2+ fail, you get a partial report and exit code 1. If all fail, no report
 
 ---
 

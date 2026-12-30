@@ -72,6 +72,10 @@ If you set `comment-on-pr: "false"` you can drop `pull-requests: write`.
 | `fail-on`           | no       | `critical` | Severity gate. Exit 1 when any finding sits at or above this level. One of `critical`, `high`, `medium`, `low`, `none`. |
 | `min-score`         | no       | `0`      | Quality gate. Exit 1 when the overall weighted score (0-100) is below this floor. `0` disables it.              |
 
+If two or more agents fail, the job fails whatever `fail-on` and `min-score`
+say. If all of them fail, there is no report, grade or new PR comment. See
+[SPEC-007](error-codes.md#spec-007).
+
 ## Outputs
 
 | Name            | Description                                                       |
