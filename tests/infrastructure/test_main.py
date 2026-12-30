@@ -18,6 +18,7 @@ from spectra.entities.models import (
     Finding,
     ScoreCard,
 )
+from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
 from spectra.infrastructure.main import (
     _SARIF_SEVERITY,
     ReportError,
@@ -25,6 +26,7 @@ from spectra.infrastructure.main import (
     _run_analysis,
     cli,
 )
+from spectra.infrastructure.notifiers import notifier_from_url
 
 # Test-only path constants computed at import time from the platform tempdir.
 # Avoids ruff S108 (hardcoded /tmp literal); these strings are mock return
@@ -580,6 +582,18 @@ class TestCli:
         ):
             cli()
             mock_set.assert_called_once()
+
+    def test_cli_wires_signer_and_notifier_factory(self):
+        # ``spectra waive`` and ``spectra digest --notify`` have no fallback:
+        # without these two calls they exit 1.
+        with (
+            patch("spectra.adapters.waiver_cli.set_signer") as mock_signer,
+            patch("spectra.infrastructure.main.set_notifier_factory") as mock_notifier,
+            patch("spectra.infrastructure.main.cli_entry"),
+        ):
+            cli()
+        assert isinstance(mock_signer.call_args[0][0], Ed25519SignerAdapter)
+        assert mock_notifier.call_args[0][0] is notifier_from_url
 
 
 # ── _build_sarif ─────────────────────────────────────────────
