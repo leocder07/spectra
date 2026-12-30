@@ -156,6 +156,21 @@ _API_KEY_ENV: dict[str, str] = {
     "openai": "OPENAI_API_KEY",
 }
 
+# Per-specialist time limit. OpenAI reasoning models at ``xhigh`` took
+# longer than 120s per specialist in the first live run (30 Dec 2026), so
+# every specialist timed out. 600s matches the OpenAI SDK's own default
+# request timeout.
+_AGENT_TIMEOUT_SECONDS: dict[str, float] = {
+    "anthropic": 120.0,
+    "openai": 600.0,
+}
+
+
+def _agent_timeout_for(agent_overrides: dict[str, object] | None) -> float:
+    """Return the per-specialist time limit for the selected provider."""
+    return _AGENT_TIMEOUT_SECONDS[resolve_provider(agent_overrides or {})]
+
+
 # CLI flag default — when --otel-endpoint is omitted, no tracer is wired
 # (NoopTracerAdapter via PipelineContext default). This keeps the install
 # overhead at zero for users who never enable observability.
@@ -322,6 +337,7 @@ def _assemble_context(
         report_url=report_url,
         memory_port=memory_port,  # type: ignore[arg-type]
         agent_configs=agent_configs,
+        agent_timeout_seconds=_agent_timeout_for(agent_overrides),
     )
 
 

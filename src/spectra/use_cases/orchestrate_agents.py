@@ -119,10 +119,7 @@ async def run_specialists(
         # on a request that would have queued behind the cap anyway.
         async with semaphore:
             await _gate_rate(rate_coordinator)
-            return await asyncio.wait_for(
-                agent.run(prompt),
-                timeout=timeout_seconds,
-            )
+            return await _run_with_timeout(agent, prompt, timeout_seconds)
 
     # Build all coroutines upfront — O(n) list comprehension, no I/O yet
     tasks = [_run_one(agent, prompts.get(agent.role, "")) for agent in agents]
@@ -149,6 +146,19 @@ def _to_exception_results(
             raise item
         results.append(item)
     return results
+
+
+async def _run_with_timeout(agent: AnalysisAgent, prompt: str, timeout_seconds: float) -> AgentOutput:
+    """Run one agent under ``asyncio.wait_for`` and name the limit on timeout.
+
+    A bare ``TimeoutError`` stringifies to ``""``, which left the progress
+    line reading "failed:" with no reason.
+    """
+    try:
+        return await asyncio.wait_for(agent.run(prompt), timeout=timeout_seconds)
+    except TimeoutError as exc:
+        msg = f"timed out after {timeout_seconds:g}s"
+        raise TimeoutError(msg) from exc
 
 
 async def _gate_rate(rate_coordinator: RateCoordinatorPort | None) -> None:
@@ -212,7 +222,7 @@ async def _run_one_batch(
     """Acquire the semaphore + rate token, then run a batched call with timeout."""
     async with config.semaphore:
         await _gate_rate(config.rate_coordinator)
-        return await asyncio.wait_for(agent.run(prompt), timeout=config.timeout_seconds)
+        return await _run_with_timeout(agent, prompt, config.timeout_seconds)
 
 
 def _schedule_batch_tasks(
@@ -351,7 +361,7 @@ async def _run_one_with_record(
 ) -> AgentOutput | Exception:
     """Execute a single agent, capture exceptions, record actual cost."""
     try:
-        output = await asyncio.wait_for(agent.run(prompt), timeout=timeout_seconds)
+        output = await _run_with_timeout(agent, prompt, timeout_seconds)
     except Exception as exc:
         # Orchestrator captures all to preserve fault isolation; the
         # caller (evaluate_results) classifies failures downstream.

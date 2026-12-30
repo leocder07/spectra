@@ -26,6 +26,8 @@ This notice adds **OpenAI, L.L.C.** to [`docs/legal/SUBPROCESSORS.md`](docs/lega
 - New `OpenAIAdapter` (Layer 4) implements the existing `LLMGateway` port behind the same `LoggingDecorator → RetryDecorator` chain (ADR-026 sibling-adapter pattern). Effort maps to `reasoning.effort`; the cacheable prompt prefix maps to `prompt_cache_key`; requests send `store: false`.
 - Per-provider agent defaults (`DEFAULT_AGENT_CONFIGS_BY_PROVIDER`) with the same per-role effort. A model from the other provider is rejected before the run starts.
 - The provider is part of the cache key, so cached reports never cross providers. Anthropic cache keys are unchanged.
+- OpenAI specialists get a 600-second time limit, against 120 seconds on Anthropic. Reasoning at `xhigh` takes longer on OpenAI.
+- A specialist that times out now reports "timed out after 120s" instead of a blank reason.
 - `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
 
 ## [0.9.5] - 2026-12-30

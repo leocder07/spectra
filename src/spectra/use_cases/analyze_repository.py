@@ -211,6 +211,10 @@ class PipelineContext:
     agent_configs: Mapping[AgentRole, AgentRunConfig] | None = None
     """Resolved model + effort per role. Part of every cache key, so a run
     with different settings never reuses results from the old ones."""
+    agent_timeout_seconds: float = 120.0
+    """Per-specialist ``asyncio.wait_for`` limit. 120s for Anthropic. The
+    composition root raises it for providers whose reasoning models take
+    longer at the same effort (see ``docs/providers.md``)."""
 
 
 @dataclass
@@ -1026,6 +1030,7 @@ async def _run_analyze_stage_with_cache(
     fresh_results = await run_specialists_batched(
         ctx.specialists,
         fresh_per_role,
+        timeout_seconds=ctx.agent_timeout_seconds,
         rate_coordinator=ctx.rate_coordinator,
     )
     _persist_fresh_batches(ctx, fresh_per_role, fresh_results)
@@ -1560,11 +1565,13 @@ async def _dispatch_specialists(
             tracker=ctx.cost_tracker,
             max_cost_usd=ctx.max_cost_usd,
             estimate_per_agent=0.005,
+            timeout_seconds=ctx.agent_timeout_seconds,
             rate_coordinator=ctx.rate_coordinator,
         )
     return await run_specialists(
         ctx.specialists,
         prompts,
+        timeout_seconds=ctx.agent_timeout_seconds,
         rate_coordinator=ctx.rate_coordinator,
     )
 

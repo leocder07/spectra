@@ -56,6 +56,12 @@ spectra analyze . --provider openai --effort high --quick
 
 ## Known gaps
 
+- **Longer agent time limit.** Each specialist gets 600 seconds on OpenAI,
+  against 120 seconds on Anthropic. In the first live run (30 Dec 2026),
+  all six OpenAI specialists at `xhigh` effort hit the 120-second limit.
+  A full OpenAI scan can therefore take well over Spectra's usual
+  5 minutes.
+
 - **Cost estimates use Claude Opus pricing.** `--max-cost-usd`, the
   report's cost line, and per-agent cost spans price tokens at Opus 4.7
   rates on both providers. Treat the number as a rough estimate on the

@@ -9,6 +9,7 @@ import pytest
 from spectra.infrastructure.anthropic_adapter import AnthropicAdapter
 from spectra.infrastructure.logging_decorator import LoggingDecorator
 from spectra.infrastructure.main import (
+    _agent_timeout_for,
     _build_adapter,
     _composite_model_versions,
     _make_cache_key_factory,
@@ -74,3 +75,13 @@ class TestCacheKeyIsolation:
         openai_key = _make_cache_key_factory("openai")("sig")
         assert anthropic_key.model_versions != openai_key.model_versions
         assert anthropic_key != openai_key
+
+
+class TestAgentTimeout:
+    """OpenAI specialists at ``xhigh`` all timed out at 120s in the first live run."""
+
+    def test_anthropic_keeps_the_120s_limit(self) -> None:
+        assert _agent_timeout_for(None) == 120.0
+
+    def test_openai_gets_a_longer_limit(self) -> None:
+        assert _agent_timeout_for({"provider": "openai"}) == 600.0
