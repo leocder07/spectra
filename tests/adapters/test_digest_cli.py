@@ -164,7 +164,7 @@ def test_digest_command_since_flag_shrinks_window() -> None:
 )
 def test_digest_notify_never_prints_webhook_url(url: str) -> None:
     """A webhook URL is a credential, so the success line leaves it out."""
-    set_history_store_provider(lambda: _FakeStore([]))  # type: ignore[arg-type]
+    set_history_store_provider(lambda: _FakeStore([]))
     try:
         with patch("spectra.infrastructure.notifiers._post_json_safe", AsyncMock()) as post:
             result = CliRunner().invoke(app, ["digest", "--notify", url])
@@ -179,7 +179,7 @@ def test_digest_notify_never_prints_webhook_url(url: str) -> None:
 
 def test_digest_rejected_webhook_url_is_not_printed() -> None:
     """The error for an unsupported host names the host, not the full URL."""
-    set_history_store_provider(lambda: _FakeStore([]))  # type: ignore[arg-type]
+    set_history_store_provider(lambda: _FakeStore([]))
     try:
         result = CliRunner().invoke(app, ["digest", "--notify", "https://example.com/hook/SECRET"])
     finally:

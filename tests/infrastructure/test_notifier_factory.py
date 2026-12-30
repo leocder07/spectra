@@ -35,15 +35,11 @@ _TEAMS_URL = "https://acme.webhook.office.com/webhookb2/SECRET"
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("adapter_cls", "url"), [(SlackWebhookAdapter, _SLACK_URL), (TeamsWebhookAdapter, _TEAMS_URL)])
+@pytest.mark.parametrize("url", [_SLACK_URL, _TEAMS_URL])
 @pytest.mark.parametrize("status", [200, 500])
-async def test_debug_logs_never_contain_webhook_url(
-    adapter_cls: type[SlackWebhookAdapter] | type[TeamsWebhookAdapter],
-    url: str,
-    status: int,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+async def test_debug_logs_never_contain_webhook_url(url: str, status: int, caplog: pytest.LogCaptureFixture) -> None:
     """httpx logs request URLs at INFO; the webhook path must be redacted."""
+    adapter_cls = SlackWebhookAdapter if url == _SLACK_URL else TeamsWebhookAdapter
     transport = httpx.MockTransport(lambda _request: httpx.Response(status))
     with caplog.at_level(logging.DEBUG):
         await adapter_cls(url, transport=transport).send(NotifierMessage(title="t", body_markdown="b", severity="info"))
