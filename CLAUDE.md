@@ -173,7 +173,7 @@ section per code with when it fires, what to do, and the retry policy.
 | SPEC-011 | Security | No | Secret detected by pre-flight scan — bypass with `--allow-secrets` |
 | SPEC-012 | Config | No | `.spectra-policy.yml` / `.spectra-waivers.yml` malformed (#17, #18) |
 | SPEC-013 | Policy | No | Policy gate failed — fix violations or update `.spectra-policy.yml` (#17) |
-| SPEC-014 | Cost Budget | No | `--max-cost-usd` / `--max-cost-per-hour` cap exceeded — rerun with a higher cap or split scope (#5) |
+| SPEC-014 | Cost Budget | No | `--max-cost-usd` / `--max-cost-per-hour` cap reached — agents that do not fit are skipped, partial report, exit 1 (#5) |
 
 ---
 

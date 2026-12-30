@@ -49,15 +49,15 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, Protocol
 
 from spectra.entities.enums import AgentRole, PipelineState
-from spectra.entities.errors import BudgetExceededError
-from spectra.entities.models import AgentOutput, BatchPrompt, estimate_cost
-from spectra.use_cases.interfaces import CostTrackerPort, RateCoordinatorPort
+from spectra.entities.models import AgentOutput, BatchPrompt
+from spectra.use_cases.cost_gate import CostGate, MeteredAgent
+from spectra.use_cases.interfaces import RateCoordinatorPort
 
 if TYPE_CHECKING:
-    from collections.abc import Coroutine
+    from collections.abc import Awaitable, Callable, Coroutine
 
 
 class AnalysisAgent(Protocol):
@@ -243,7 +243,7 @@ def _collapse_batch_results(
         batches = fresh_batches.get(agent.role, [])
         slice_ = flat[cursor : cursor + len(batches)]
         cursor += len(batches)
-        results[agent.role] = _merge_agent_batches(agent.role, slice_)
+        results[agent.role] = merge_batches(agent.role, slice_)
     return results
 
 
@@ -254,7 +254,7 @@ def _reraise_true_base_exceptions(items: list[AgentOutput | BaseException]) -> N
             raise item
 
 
-def _merge_agent_batches(
+def merge_batches(
     role: AgentRole,
     batch_results: list[AgentOutput | BaseException],
 ) -> AgentOutput | Exception:
@@ -276,89 +276,32 @@ def _merge_agent_batches(
 
 async def run_specialists_with_budget(
     agents: list[AnalysisAgent],
-    prompts: dict[AgentRole, str],
+    prompts: dict[AgentRole, list[str]],
+    run_one: Callable[[MeteredAgent], Awaitable[AgentOutput | Exception]],
     *,
-    tracker: CostTrackerPort,
-    max_cost_usd: float | None,
-    estimate_per_agent: float,
-    timeout_seconds: float = 120.0,
-    rate_coordinator: RateCoordinatorPort | None = None,
-) -> list[AgentOutput | Exception]:
-    """Run specialists sequentially with a per-agent budget gate (SPEC-014).
+    gate: CostGate,
+) -> dict[AgentRole, AgentOutput | Exception]:
+    """Run specialists one at a time while they fit the cost caps (SPEC-014).
 
-    Sequential execution is intentional here: the gate must observe each
-    completed agent's actual cost before deciding whether the next call
-    fits the cap. ``--max-cost-usd`` is fundamentally serial — racing 6
-    agents past the line would defeat the cap by ``cost(6th agent)``.
+    Sequential on purpose: the gate must see what one specialist cost before
+    it admits the next. A specialist that does not fit gets a
+    ``BudgetExceededError`` as its result instead of ending the run, so the
+    finished analyses still reach the report. One with nothing left to run
+    (all of it cached) always passes.
 
     Args:
         agents: Specialists to execute, in run order.
-        prompts: Role-keyed prompt strings.
-        tracker: Cost ledger; ``record`` is called after each success.
-        max_cost_usd: Per-run cap. ``None`` disables enforcement.
-        estimate_per_agent: USD projection for the next call (input to
-            ``would_exceed``). Conservative; the actual cost from
-            ``estimate_cost(output)`` is recorded post-call.
-        timeout_seconds: Per-agent timeout (default 120s).
-        rate_coordinator: Optional fleet RPM coordinator (#22, ADR-013).
-            Awaited once per agent; complements (does not replace) the
-            per-run cost cap.
-
-    Returns:
-        Per-agent ``AgentOutput`` or ``Exception`` in input order.
-
-    Raises:
-        BudgetExceededError: SPEC-014 when the gate fires before a call.
+        prompts: Every prompt each specialist is about to send.
+        run_one: Executes one specialist, booking its cost on ``gate``.
+        gate: Projects calls and enforces the caps.
     """
-    results: list[AgentOutput | Exception] = []
+    results: dict[AgentRole, AgentOutput | Exception] = {}
     for agent in agents:
-        if _gate_would_block(tracker, max_cost_usd, estimate_per_agent):
-            raise BudgetExceededError(
-                spent_usd=tracker.total(),
-                budget_usd=max_cost_usd or 0.0,
-                per_agent=_per_agent_breakdown(tracker),
-            )
-        prompt = prompts.get(agent.role, "")
-        await _gate_rate(rate_coordinator)
-        result = await _run_one_with_record(agent, prompt, tracker, timeout_seconds)
-        results.append(result)
+        if gate.admit(agent.role, prompts.get(agent.role, [])):
+            results[agent.role] = await run_one(MeteredAgent(agent, gate))
+        else:
+            results[agent.role] = gate.error()
     return results
-
-
-def _gate_would_block(
-    tracker: CostTrackerPort,
-    max_cost_usd: float | None,
-    estimate_per_agent: float,
-) -> bool:
-    """Return True when ``--max-cost-usd`` would be exceeded by the next call."""
-    if max_cost_usd is None:
-        return False
-    return tracker.would_exceed(estimate_per_agent, max_cost_usd)
-
-
-def _per_agent_breakdown(tracker: CostTrackerPort) -> dict[str, float]:
-    """Return the tracker's per-agent dict, or empty if unsupported."""
-    per_agent = getattr(tracker, "per_agent", None)
-    if per_agent is None:
-        return {}
-    return cast("dict[str, float]", per_agent())
-
-
-async def _run_one_with_record(
-    agent: AnalysisAgent,
-    prompt: str,
-    tracker: CostTrackerPort,
-    timeout_seconds: float,
-) -> AgentOutput | Exception:
-    """Execute a single agent, capture exceptions, record actual cost."""
-    try:
-        output = await asyncio.wait_for(agent.run(prompt), timeout=timeout_seconds)
-    except Exception as exc:
-        # Orchestrator captures all to preserve fault isolation; the
-        # caller (evaluate_results) classifies failures downstream.
-        return exc
-    tracker.record(agent.role, estimate_cost((output,)))
-    return output
 
 
 def evaluate_results(

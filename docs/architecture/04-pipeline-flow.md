@@ -94,6 +94,7 @@ The Q2-designed `budget_exceeded` transition (ADR-013 + roadmap #5) is shown das
 | CritiqueAgent failed | SPEC-008 | Logged WARN; findings returned unmodified |
 | Report render failed | SPEC-009 | Bubble as `ReportError`; non-zero exit |
 | Cache I/O failed | SPEC-010 | **Never fatal.** Degrade to no-cache for the rest of the run. |
+| Cost cap reached | SPEC-014 | Agents that do not fit are skipped; partial report, not cached, exit 1. No report if no specialist finished |
 | Secret detected in workspace | SPEC-011 | Default: abort. `--allow-secrets`: WARN line per finding, continue. |
 
 The orchestrator's [`evaluate_results`](../../src/spectra/use_cases/orchestrate_agents.py:211) is the failure-state-machine source.
