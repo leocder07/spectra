@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from spectra.adapters.json_report import build_json_payload
+
 # Import enums first so Pydantic can resolve forward refs in models.
 from spectra.entities.disclaimer import DISCLAIMER_TEXT, DISCLAIMER_URL
 from spectra.entities.enums import (  # noqa: F401
@@ -24,7 +26,6 @@ from spectra.entities.models import (
     ScoreCard,
     score_to_grade,
 )
-from spectra.infrastructure.main import build_json_payload
 
 # Resolve deferred Pydantic annotations (TYPE_CHECKING guard in models.py).
 Finding.model_rebuild()
@@ -260,10 +261,10 @@ class TestValidationStatusFormatConsistency:
         return _minimal_report().model_copy(update={"validation_status": "non-validated:quick-mode"})
 
     def test_json_and_sarif_agree_on_quick_mode(self, quick_report):
-        from spectra.infrastructure.main import _build_sarif
+        from spectra.adapters.sarif_report import build_sarif
 
         json_payload = build_json_payload(quick_report)
-        sarif = _build_sarif(quick_report)
+        sarif = build_sarif(quick_report)
         assert (
             json_payload["validation_status"]
             == sarif["runs"][0]["properties"]["validation_status"]
@@ -271,11 +272,11 @@ class TestValidationStatusFormatConsistency:
         )
 
     def test_json_and_sarif_agree_on_validated(self):
-        from spectra.infrastructure.main import _build_sarif
+        from spectra.adapters.sarif_report import build_sarif
 
         report = _minimal_report()
         json_payload = build_json_payload(report)
-        sarif = _build_sarif(report)
+        sarif = build_sarif(report)
         assert json_payload["validation_status"] == sarif["runs"][0]["properties"]["validation_status"] == "validated"
 
 

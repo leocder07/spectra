@@ -98,6 +98,8 @@ normally masks URLs stored as secrets.
   longer. JSON reports have a new `cost_stop` field, `null` when no limit was hit.
 
 ### Internal
+- The JSON and SARIF report code moved out of `infrastructure/main.py` into
+  `adapters/json_report.py` and `adapters/sarif_report.py`. The output is the same.
 - The command-line layer no longer imports infrastructure code, and a test now
   fails if any layer imports from one outside it, including imports inside
   functions.
