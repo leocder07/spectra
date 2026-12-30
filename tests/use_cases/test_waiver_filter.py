@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from spectra.entities.models import (
+    INJECTION_RULE_ID,
     FileLocation,
     Finding,
     Waiver,
@@ -130,3 +131,11 @@ class TestPragmaSuppression:
         ephemeral = pragmas_to_ephemeral_waivers((pragma,), (f,))
         kept = filter_findings_by_waivers((f,), ephemeral)
         assert kept == (f,)
+
+
+def test_pragma_cannot_hide_a_prompt_injection_finding() -> None:
+    """Whoever planted the injection can plant the pragma, so only a signed waiver counts."""
+    finding = _finding(rule_id=INJECTION_RULE_ID, severity="critical")
+    pragma = InlinePragma(file_path="src/x.py", line=10, rule_id=INJECTION_RULE_ID)
+    assert pragmas_to_ephemeral_waivers((pragma,), (finding,)) == ()
+    assert filter_findings_by_waivers((finding,), (_waiver_for(finding),)) == ()

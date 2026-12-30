@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import json as _json
 import logging
+import math
 import os
 import re
 import traceback
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Literal
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from spectra import __version__
@@ -631,6 +633,14 @@ def main(
     """Spectra — The full spectrum of your codebase."""
 
 
+def _valid_min_score(value: float) -> float:
+    """Refuse a threshold no score can fail, such as ``nan`` or ``-1``."""
+    if math.isfinite(value) and 0 <= value <= 100:
+        return value
+    msg = "must be between 0 and 100"
+    raise typer.BadParameter(msg)
+
+
 @app.command()
 def analyze(
     repo_url: str = typer.Argument(
@@ -653,6 +663,7 @@ def analyze(
     min_score: float = typer.Option(
         0.0,
         "--min-score",
+        callback=_valid_min_score,
         help="Minimum overall score to pass (exit 1 if below)",
     ),
     fail_on: str = typer.Option(
@@ -961,7 +972,7 @@ def _print_policy_violations(violations: tuple[Violation, ...]) -> None:
     spec_013 = ERRORS["SPEC-013"]
     console.print(f"[{RED}]✗[/] {spec_013.code}: {len(violations)} policy violations")
     for v in violations:
-        console.print(f"  [{RED}]•[/] [{AMBER}]{v.kind}[/] {v.message}")
+        console.print(f"  [{RED}]•[/] [{AMBER}]{v.kind}[/] {escape(v.message)}")
     console.print(
         "  [dim]Fix the violations or update .spectra-policy.yml; see https://github.com/leocder07/spectra#policy[/]"
     )
@@ -1007,9 +1018,9 @@ def _handle_pipeline_exceptions(exc: BaseException, *, verbose: bool) -> None:
         raise typer.Exit(code=1) from exc
     if isinstance(exc, typer.Exit):
         raise exc
-    console.print(f"[{RED}]✗[/] Unexpected error: {exc}")
+    console.print(f"[{RED}]✗[/] Unexpected error: {escape(str(exc))}")
     if verbose:
-        console.print(traceback.format_exc())
+        console.print(escape(traceback.format_exc()))
     raise typer.Exit(code=1) from exc
 
 
@@ -1062,7 +1073,7 @@ def _print_secret_detection(exc: SecretDetectedError) -> None:
         path = getattr(f, "file_path", "?")
         line = getattr(f, "line", "?")
         pat = getattr(f, "pattern_name", "?")
-        console.print(f"  [{RED}]•[/] [{AMBER}]{pat}[/] {path}:{line}")
+        console.print(f"  [{RED}]•[/] [{AMBER}]{pat}[/] {escape(path)}:{line}")
     console.print("  [dim]Add to .gitignore / .spectraignore, or rerun with [/][bold]--allow-secrets[/]")
 
 
@@ -1127,18 +1138,21 @@ def verify(
     pub_pem = _load_pub_pem(key)
     valid, hash_match = _verify_receipt(report, receipt, pub_pem)
     body_match = _report_body_matches(raw, receipt)
-    if valid and hash_match and body_match:
-        console.print(f"  [{GREEN}]✓[/] receipt verified for scan {receipt.scan_id[:8]}")
-        if not receipt.report_hash:
-            console.print(f"  [{AMBER}]![/] older receipt: covers the score card, not the findings")
-        return
+    if not (valid and hash_match and body_match):
+        console.print(f"[{RED}]✗[/] {_mismatch_reason(hash_match=hash_match, body_match=body_match)}")
+        raise typer.Exit(code=1)
+    console.print(f"  [{GREEN}]✓[/] receipt verified for scan {receipt.scan_id[:8]}")
+    if not receipt.report_hash:
+        console.print(f"  [{AMBER}]![/] older receipt: covers the score card, not the findings")
+
+
+def _mismatch_reason(*, hash_match: bool, body_match: bool) -> str:
+    """Name the first check that failed."""
     if not hash_match:
-        console.print(f"[{RED}]✗[/] score card hash mismatch: report mutated since signing")
-    elif not body_match:
-        console.print(f"[{RED}]✗[/] report hash mismatch: report mutated since signing")
-    else:
-        console.print(f"[{RED}]✗[/] receipt signature invalid")
-    raise typer.Exit(code=1)
+        return "score card hash mismatch: report mutated since signing"
+    if not body_match:
+        return "report hash mismatch: report mutated since signing"
+    return "receipt signature invalid"
 
 
 def _read_report_text(report_path: Path) -> str:
@@ -1659,8 +1673,10 @@ def digest_command(
         body_markdown=body,
         severity=severity,
     )
-    asyncio.run(safe_send(notifier, msg))
     # Never print the URL: anyone who has it can post to the channel.
+    if not asyncio.run(safe_send(notifier, msg)):
+        console.print(f"[{RED}]✗[/] digest not posted: the webhook did not accept it: check the URL and retry")
+        raise typer.Exit(code=1)
     console.print(f"  [{GREEN}]✓[/] digest posted to webhook")
 
 

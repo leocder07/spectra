@@ -1107,6 +1107,12 @@ class TestBuildSarif:
         sarif = build_sarif(self._classified_report("confidential"))
         assert sarif["runs"][0]["properties"]["classification"] == "confidential"
 
+    def test_sarif_says_when_the_scan_was_compromised(self):
+        report = self._make_report()
+        for compromised in (True, False):
+            sarif = build_sarif(report.model_copy(update={"is_compromised": compromised}))
+            assert sarif["runs"][0]["properties"]["isCompromised"] is compromised
+
     def test_sarif_public_keeps_disclaimer_notification(self):
         # Disclaimer rides along in both modes (capability #56 §6).
         from spectra.entities.disclaimer import DISCLAIMER_TEXT

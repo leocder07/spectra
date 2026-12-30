@@ -78,8 +78,9 @@ class TiktokenAdapter:
         # Cached by text hash — O(1) repeat lookups
         key = hash(text)
         if key not in self._cache:
-            # Cache miss: encode once and store
-            self._cache[key] = len(self._encoder.encode(text))
+            # Source code may contain markers such as an end-of-text token;
+            # count them as plain text instead of raising ValueError.
+            self._cache[key] = len(self._encoder.encode(text, disallowed_special=()))
         # Cache hit path: direct dict lookup, skips encode()
         return self._cache[key]
 

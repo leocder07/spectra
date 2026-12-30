@@ -622,6 +622,13 @@ class TestBuildSpectrumSegments:
         expected = ["Architecture", "Security", "Quality", "Documentation", "Maintainability", "Performance"]
         assert labels == expected
 
+    def test_segment_score_is_rounded_like_the_rest_of_the_report(self):
+        report = _minimal_report()
+        dims = tuple(d.model_copy(update={"score": 72.6}) for d in report.score_card.dimensions)
+        card = report.score_card.model_copy(update={"dimensions": dims})
+        segments = _build_spectrum_segments(report.model_copy(update={"score_card": card}))
+        assert {s["score"] for s in segments} == {73}
+
     def test_segment_scores_are_integers(self):
         report = _minimal_report()
         segments = _build_spectrum_segments(report)

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from spectra.entities.models import Waiver, compute_finding_signature
+from spectra.entities.models import INJECTION_RULE_ID, Waiver, compute_finding_signature
 
 if TYPE_CHECKING:
     from spectra.entities.models import Finding
@@ -138,11 +138,16 @@ def pragmas_to_ephemeral_waivers(
 
 
 def _pragma_matches_finding(pragma: InlinePragma, finding: Finding) -> bool:
-    """True when ``pragma`` targets the exact (file, line, rule) of ``finding``."""
+    """True when ``pragma`` targets the exact (file, line, rule) of ``finding``.
+
+    A prompt-injection finding never matches: whoever planted the injection
+    can plant the pragma next to it. Only a signed waiver suppresses it.
+    """
     return (
         pragma.file_path == finding.location.file_path
         and pragma.line == finding.location.line_start
         and pragma.rule_id == finding.rule_id
+        and finding.rule_id != INJECTION_RULE_ID
     )
 
 

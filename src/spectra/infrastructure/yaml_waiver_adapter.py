@@ -42,6 +42,7 @@ from pydantic import ValidationError
 
 from spectra.entities.errors import ERRORS, AgentError
 from spectra.entities.models import Approver, Waiver
+from spectra.infrastructure.config_reader import read_config_text
 from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
 from spectra.use_cases.waiver_signing import canonical_waiver_payload, sign_waiver
 
@@ -73,8 +74,8 @@ class YamlWaiverAdapter:
 
         Behaviour:
             - Either file missing → both tuples empty (policy degrades).
-            - Each waiver verified against ALL approver pubkeys; first
-              match wins. No match → dropped + warning logged.
+            - Each waiver verified against the pubkey of the approver
+              named in ``waived_by``. No match → dropped + warning logged.
             - Verified waivers split by ``is_expired(now)``.
 
         Args:
@@ -120,7 +121,7 @@ class YamlWaiverAdapter:
         waiver: Waiver,
         approvers: tuple[Approver, ...],
     ) -> bool:
-        """Verify ``waiver.signature`` against any approver pubkey."""
+        """Verify ``waiver.signature`` against the key of the approver it names."""
         if not waiver.signature:
             _LOG.warning(
                 "Dropping unsigned waiver for finding %s by %s",
@@ -138,7 +139,8 @@ class YamlWaiverAdapter:
             return False
         payload = canonical_waiver_payload(waiver)
         for approver in approvers:
-            if self._try_verify(approver.public_key, sig_bytes, payload):
+            # One approver must not sign in another's name.
+            if approver.name == waiver.waived_by and self._try_verify(approver.public_key, sig_bytes, payload):
                 return True
         _LOG.warning(
             "Dropping waiver with no matching approver signature: finding=%s by=%s",
@@ -205,8 +207,8 @@ class YamlWaiverAdapter:
     @staticmethod
     def _read(path: Path) -> str:
         try:
-            return path.read_text(encoding="utf-8")
-        except OSError as exc:
+            return read_config_text(path)
+        except (OSError, UnicodeDecodeError) as exc:
             raise _spec_012(f"cannot read {path}: {exc}", exc) from exc
 
     @staticmethod

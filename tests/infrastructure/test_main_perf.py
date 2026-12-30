@@ -210,3 +210,14 @@ def _make_async_return(value: object) -> object:
         return value
 
     return _ret
+
+
+def test_one_large_file_does_not_hide_the_files_after_it() -> None:
+    from unittest.mock import MagicMock
+
+    from spectra.infrastructure.main import MAX_HEURISTIC_TOKENS, _apply_token_cap
+
+    counter = MagicMock()
+    counter.count.side_effect = len
+    kept = _apply_token_cap(["a.js", "dist.js", "b.py"], ["x", "x" * (MAX_HEURISTIC_TOKENS + 1), "y"], counter)
+    assert kept == {"a.js": "x", "b.py": "y"}

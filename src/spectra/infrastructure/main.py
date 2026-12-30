@@ -45,7 +45,7 @@ import logging
 import os
 import shutil
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from hashlib import blake2b
 from pathlib import Path
@@ -66,6 +66,7 @@ from spectra.adapters.cli_controller import (
 )
 from spectra.adapters.json_report import build_json_payload
 from spectra.adapters.progress_reporter import RichProgressReporter
+from spectra.adapters.safe_write import write_output
 from spectra.adapters.sarif_report import build_sarif
 from spectra.entities.audit import new_event_id
 from spectra.entities.enums import AgentRole
@@ -96,9 +97,12 @@ from spectra.infrastructure.audit_wiring import (
 from spectra.infrastructure.cache_adapter import (
     SCHEMA_VERSION,
     SqliteCacheAdapter,
+    all_cache_paths,
     default_cache_path,
     migrate_legacy_cache,
+    plain_sqlite_path,
     shred_cache_file,
+    usable_cache_path,
 )
 from spectra.infrastructure.cost_tracker import (
     InMemoryCostTracker,
@@ -138,7 +142,6 @@ if TYPE_CHECKING:
 
     from spectra.use_cases.interfaces import (
         AuditPort,
-        CachePort,
         LLMGateway,
         MemoryPort,
         NotifierPort,
@@ -286,7 +289,8 @@ def _assemble_context(
         git_port=git,
         observer=deps.observer,
         source_files=source_files,
-        cache_port=_as_cache_port(cache),
+        cache_port=cache,
+        cache_warmer=cache if isinstance(cache, TieredCacheAdapter) else None,
         cache_key_factory=_make_cache_key_factory() if cache else None,
         force_cache_bypass=force,
         audit_port=audit_port,
@@ -359,11 +363,13 @@ def _provision_memory_safe(
 async def _safe_ingest_adrs_at_root(
     *,
     memory_port: MemoryPort | None,
-    workspace_dir: str,
-    repo_url: str,
+    codebase: Codebase,
     actor_name: str,
 ) -> None:
     """Scan workspace ADRs and deposit ``adr_ingested`` events (composition root).
+
+    ADR titles reach the planner's prompt, so only files that passed the
+    pre-flight ignore rules and secret scan (``codebase.file_tree``) count.
 
     Idempotent — re-running on the same workspace is an ``INSERT OR IGNORE``
     no-op per the adapter contract. Failures degrade silently; the scan
@@ -372,8 +378,11 @@ async def _safe_ingest_adrs_at_root(
     if memory_port is None:
         return
     try:
-        events = scan_adrs(workspace=Path(workspace_dir), repo_url=repo_url, actor=actor_name)
+        approved = frozenset(Path(path).as_posix() for path in codebase.file_tree)
+        events = scan_adrs(workspace=Path(codebase.local_path), repo_url=codebase.repo_url, actor=actor_name)
         for event in events:
+            if event.payload.get("adr_path") not in approved:
+                continue
             try:
                 await memory_port.append_event(event)
             except Exception as exc:
@@ -479,10 +488,10 @@ def _render_report(
     try:
         if output_format == "json":
             data = json.dumps(build_json_payload(report), indent=2)
-            Path(output_path).write_text(data, encoding="utf-8")
+            write_output(output_path, data)
         elif output_format == "sarif":
             sarif = build_sarif(report)
-            Path(output_path).write_text(json.dumps(sarif, indent=2), encoding="utf-8")
+            write_output(output_path, json.dumps(sarif, indent=2))
         else:
             report_renderer.render(report, output_path)
     except Exception as exc:
@@ -614,8 +623,7 @@ async def _run_analysis(
         actor_name = resolve_actor().actor
         await _safe_ingest_adrs_at_root(
             memory_port=memory_port,
-            workspace_dir=workspace_dir,
-            repo_url=repo_url,
+            codebase=codebase,
             actor_name=actor_name,
         )
         ctx = _assemble_context(
@@ -642,11 +650,10 @@ async def _run_analysis(
             memory_port=memory_port,
         )
         report = await _run_and_stamp(ctx, classification, run_id)
-        if report.cost_stop is None:
-            # A cost cap already fails the run in the CLI. Policy would stop the
-            # partial report from being written, and that report was paid for.
-            _enforce_policy(workspace_dir, report)
+        # Write the report first: a failed gate must not discard a paid analysis.
         _render_report(report, output_path, output_format, report_renderer, deps.observer)
+        if report.cost_stop is None:  # a cost cap already fails the run in the CLI
+            _enforce_policy(workspace_dir, report)
         return report
     finally:
         if owns_workspace:
@@ -656,7 +663,7 @@ async def _run_analysis(
             # during the synchronous walk).
             await asyncio.to_thread(shutil.rmtree, workspace_dir, ignore_errors=True)
         await deps.adapter.close()
-        _close_cache_quietly(cache)
+        await _close_cache_quietly(cache)
         _close_context_stores_quietly(ctx)
 
 
@@ -667,6 +674,7 @@ _POLICY_FILENAME = ".spectra-policy.yml"
 _WAIVERS_FILENAME = ".spectra-waivers.yml"
 _APPROVERS_FILENAME = ".spectra-approvers.yml"
 _APPROVERS_ENV = "SPECTRA_APPROVERS_FILE"
+_POLICY_ENV = "SPECTRA_POLICY_FILE"
 
 
 def _load_waivers(workspace_dir: str) -> tuple[tuple[Waiver, ...], tuple[Waiver, ...]]:
@@ -694,8 +702,15 @@ def _enforce_policy(workspace_dir: str, report: AnalysisReport) -> None:
     ``PolicyGateError`` if any check returns a violation. The gate runs
     even with ``--quick``: governance is not a function of how many agents
     we ran.
+
+    A pull request can edit the policy in its own checkout.
+    ``SPECTRA_POLICY_FILE`` names a trusted copy outside it. If that copy is
+    missing the run fails, because no policy would mean no gate.
     """
-    policy_path = Path(workspace_dir) / _POLICY_FILENAME
+    trusted = os.environ.get(_POLICY_ENV, "").strip()
+    policy_path = Path(trusted) if trusted else Path(workspace_dir) / _POLICY_FILENAME
+    if trusted and not policy_path.is_file():
+        raise AgentError(replace(ERRORS["SPEC-012"], message=f"{_POLICY_ENV} not found: {trusted}"))
     adapter = YamlPolicyAdapter()
     policy = adapter.load(policy_path)
     violations = adapter.evaluate(policy, report)
@@ -829,25 +844,8 @@ def _build_redis_rate_coordinator(rate_limit_rpm: int, url: str) -> RateCoordina
 _CACHE_BACKEND = SqliteCacheAdapter | TieredCacheAdapter
 """Type alias for the wired cache shape — local-only or tiered.
 
-Both backends satisfy the *subset of* ``CachePort`` the orchestrator
-calls: ``compute_repo_signature``, ``get/put_full_report``,
-``get/put_batch_findings``, ``record_hit``, ``batch_key_for`` and
-``bind_run_context``. The legacy Phase-1 ``get_findings`` /
-``put_findings`` are dead in production paths and are therefore not
-required of ``TieredCacheAdapter``.
+Both backends satisfy ``CachePort``; the tiered one is also a ``CacheWarmer``.
 """
-
-
-def _as_cache_port(cache: _CACHE_BACKEND | None) -> CachePort | None:
-    """Cast the wired cache to ``CachePort`` for ``PipelineContext``.
-
-    ``TieredCacheAdapter.get_findings`` is async (RemoteCachePort surface)
-    while the legacy ``CachePort.get_findings`` is sync — Python cannot
-    satisfy both Protocols on one class. The orchestrator has not used
-    the legacy Phase-1 methods since the move to per-batch caching, so
-    the structural mismatch is a paper cut, not a runtime hazard.
-    """
-    return cache  # type: ignore[return-value]  # see docstring
 
 
 def _provision_cache(
@@ -938,7 +936,7 @@ def _build_cache_adapter() -> SqliteCacheAdapter | None:
         )
     secret = _resolve_cache_secret()
     try:
-        return SqliteCacheAdapter(db_path=default_cache_path(), secret=secret)
+        return SqliteCacheAdapter(db_path=usable_cache_path(), secret=secret)
     except AgentError as exc:
         logging.getLogger("spectra").warning(
             "Cache disabled (%s); analysis will proceed without caching",
@@ -973,7 +971,7 @@ def _provision_cache_only() -> SqliteCacheAdapter:
     is the seam the CLI controller calls via its ``cache_provider`` getter.
     """
     secret = _resolve_cache_secret()
-    return SqliteCacheAdapter(db_path=default_cache_path(), secret=secret)
+    return SqliteCacheAdapter(db_path=usable_cache_path(), secret=secret)
 
 
 def _shred_cache_and_keys() -> Path:
@@ -983,7 +981,8 @@ def _shred_cache_and_keys() -> Path:
     primitives (file shred + keyring entry deletion) so the CLI keeps
     a single ``shred_executor`` setter and never touches infrastructure.
     """
-    db_path = default_cache_path()
+    db_path, plain_path = all_cache_paths()
+    shred_cache_file(plain_path, passes=3)
     shred_cache_file(db_path, passes=3)
     geteuid = getattr(os, "geteuid", None)
     if geteuid is not None:
@@ -1007,7 +1006,7 @@ def _build_cost_tracker(max_cost_per_hour: float | None) -> InMemoryCostTracker 
     """
     if max_cost_per_hour is not None:
         run_id = os.urandom(8).hex()
-        return SqliteCostTracker(db_path=default_cache_path(), run_id=run_id)
+        return SqliteCostTracker(db_path=plain_sqlite_path(default_cache_path()), run_id=run_id)
     return InMemoryCostTracker()
 
 
@@ -1030,19 +1029,19 @@ def _close_context_stores_quietly(ctx: PipelineContext | None) -> None:
             logging.getLogger("spectra").debug("Store close failed; ignoring", exc_info=True)
 
 
-def _close_cache_quietly(cache: _CACHE_BACKEND | None) -> None:
+async def _close_cache_quietly(cache: _CACHE_BACKEND | None) -> None:
     """Close the cache adapter, swallowing any SPEC-010 raised during close.
 
-    For the tiered adapter the close-equivalent is just ``drain()``: the
-    underlying SqliteCacheAdapter owns no socket and the RedisCacheAdapter
-    closes its pool inside ``drain``'s task gather (each adapter is its
-    own lifecycle). The local SqliteCacheAdapter is closed directly.
+    The tiered adapter finishes its outstanding remote writes first, so they
+    are not lost when the process exits.
     """
     if cache is None:
         return
     try:
         if isinstance(cache, SqliteCacheAdapter):
             cache.close()
+        else:
+            await cache.aclose()
     except AgentError:
         logging.getLogger("spectra").debug("Cache close failed; ignoring")
 
@@ -1257,7 +1256,11 @@ def _apply_token_cap(
     contents: list[str | BaseException],
     counter: TiktokenAdapter,
 ) -> dict[str, str]:
-    """Walk reads in priority order, dropping failures and stopping at the cap."""
+    """Walk reads in priority order, dropping failures and files over the cap.
+
+    A file that does not fit is skipped, not the end of the walk: one large
+    bundle near the top must not hide every smaller file after it.
+    """
     result: dict[str, str] = {}
     total_tokens = 0
     log = logging.getLogger("spectra.heuristic")
@@ -1269,7 +1272,8 @@ def _apply_token_cap(
             raise content
         tokens = counter.count(content)
         if total_tokens + tokens > MAX_HEURISTIC_TOKENS:
-            break
+            log.debug("Skipping %s: %d tokens do not fit the cap", path, tokens)
+            continue
         result[path] = content
         total_tokens += tokens
     return result
@@ -1316,7 +1320,9 @@ def _build_audit_port(spec: str | None) -> AuditPort | None:
     try:
         return build_audit_adapter(sink)
     except (ValueError, OSError) as exc:
-        logging.getLogger("spectra.audit").warning("Audit disabled: failed to build sink %r: %s", sink, exc)
+        # The spec can hold credentials, so log only which kind of sink failed.
+        kind = sink.partition(":")[0]
+        logging.getLogger("spectra.audit").warning("Audit disabled: %s sink failed: %s", kind, type(exc).__name__)
         return None
 
 
@@ -1441,7 +1447,7 @@ def _provision_portfolio_registry() -> RepoRegistryPort:
     """
     from spectra.infrastructure.history.sqlite_repo_registry import SqliteRepoRegistry
 
-    return SqliteRepoRegistry(db_path=default_cache_path())
+    return SqliteRepoRegistry(db_path=plain_sqlite_path(default_cache_path()))
 
 
 def _portfolio_analyzer(repo_url: str) -> Awaitable[AnalysisReport]:
