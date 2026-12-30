@@ -158,3 +158,52 @@ class TestVerifyCli:
         result = runner.invoke(app, ["verify", str(report_path)])
         assert result.exit_code == 0
         assert json.loads(report_path.read_text())["receipt"]["scan_id"]
+
+
+class TestVerifyCoversWholeReport:
+    """The receipt covers every field of the file, not only the score card."""
+
+    def _verify(self, tmp_path: Path, body: dict[str, object], pub_pem: bytes) -> tuple[int, str]:
+        path = tmp_path / "report.json"
+        path.write_text(json.dumps(body), encoding="utf-8")
+        pub_path = tmp_path / "receipt.pub"
+        pub_path.write_bytes(pub_pem)
+        set_verifier(verify_receipt)
+        result = runner.invoke(app, ["verify", str(path), "--key", str(pub_path)])
+        return result.exit_code, result.stdout
+
+    def test_changed_repo_url_fails(self, tmp_path: Path) -> None:
+        report, pem = _report_with_receipt(tmp_path)
+        body = report.model_dump(mode="json")
+        body["repo_url"] = "https://example.com/other"
+        code, out = self._verify(tmp_path, body, pem)
+        assert code == 1
+        assert "report hash mismatch" in out
+
+    def test_added_field_fails(self, tmp_path: Path) -> None:
+        report, pem = _report_with_receipt(tmp_path)
+        body = {**report.model_dump(mode="json"), "note": "approved"}
+        assert self._verify(tmp_path, body, pem)[0] == 1
+
+    def test_removing_the_report_hash_breaks_the_signature(self, tmp_path: Path) -> None:
+        report, pem = _report_with_receipt(tmp_path)
+        body = report.model_dump(mode="json")
+        body["receipt"]["report_hash"] = ""
+        code, out = self._verify(tmp_path, body, pem)
+        assert code == 1
+        assert "signature invalid" in out
+
+    def test_written_file_verifies_for_both_classifications(self, tmp_path: Path) -> None:
+        from spectra.infrastructure.main import build_json_payload
+
+        for classification in ("confidential", "public"):
+            unsigned, _ = _report_with_receipt(tmp_path)
+            report = unsigned.model_copy(
+                update={"receipt": None, "classification": classification, "cross_cutting_insights": ("x",)}
+            )
+            keystore = InMemoryKeyStore(public_key_path=tmp_path / "k.pub")
+            receipt = ReceiptSigner(keystore=keystore, to_body=build_json_payload).sign(report)
+            body = build_json_payload(report.model_copy(update={"receipt": receipt}))
+            code, out = self._verify(tmp_path, body, keystore.public_key_pem() or b"")
+            assert code == 0, out
+            assert "older receipt" not in out

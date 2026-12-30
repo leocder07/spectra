@@ -15,6 +15,9 @@ Key modules:
   box-drawing characters for a premium terminal aesthetic.
 - **analysis_presenter.py** — ``present_scorecard()`` renders the ScoreCard
   as a Rich Panel with colored grade badges and block-character score bars.
+- **json_report.py** / **sarif_report.py** — ``build_json_payload()`` and
+  ``build_sarif()`` turn a report into its JSON and SARIF forms. The
+  composition root writes them to disk.
 - **brand.py** — Shared brand constants (hex colors, dimension labels) and
   the ``build_verdict()`` helper used by both CLI and HTML report renderers.
 
@@ -43,6 +46,7 @@ from spectra.adapters.cli_controller import (
     cli_entry,
     set_analyzer_factory,
 )
+from spectra.adapters.json_report import build_json_payload
 from spectra.adapters.pr_comment_renderer import (
     PR_COMMENT_SENTINEL,
     SUMMARY_MAX_CHARS,
@@ -54,6 +58,7 @@ from spectra.adapters.progress_reporter import (
     SPECTRA_THEME,
     RichProgressReporter,
 )
+from spectra.adapters.sarif_report import build_sarif
 
 __all__ = [
     # progress reporter
@@ -78,6 +83,8 @@ __all__ = [
     "RichProgressReporter",
     # CLI
     "app",
+    "build_json_payload",
+    "build_sarif",
     "build_verdict",
     "cli_entry",
     "dim_label",

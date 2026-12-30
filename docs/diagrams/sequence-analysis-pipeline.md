@@ -172,7 +172,7 @@ sequenceDiagram
         else format = json
             Main->>Main: json.dumps(report)
         else format = sarif
-            Main->>Main: _build_sarif(report)
+            Main->>Main: build_sarif(report)
         end
         Main->>Observer: on_stage_complete("REPORT")
     end

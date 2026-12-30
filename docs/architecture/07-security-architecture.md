@@ -150,7 +150,7 @@ action.yml gains `inputs.fail-on: critical|high|medium|low|none` (default `criti
 
 ### 13. Ed25519-signed scan receipt (roadmap #57)
 
-`Receipt` entity uses Ed25519 with lazy keypair generation; private key in OS keyring (`spectra-receipt-key`); public PEM at `~/.config/spectra/receipt.pub`. Receipt embedded in JSON output and surfaced in HTML footer. New `spectra verify <report.json>` subcommand exits 0 on signature match + intact score-card hash.
+`Receipt` entity uses Ed25519 with lazy keypair generation; private key in OS keyring (`spectra-receipt-key`); public PEM at `~/.config/spectra/receipt.pub`. Receipt embedded in JSON output and surfaced in HTML footer. New `spectra verify <report.json>` subcommand exits 0 on signature match + unchanged report. Since the release after v0.9.6 the receipt signs a hash of the whole JSON report; older receipts cover only the score card, and `verify` says so.
 
 ### 14. DPA + sub-processor declaration (roadmap #11)
 

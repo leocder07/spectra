@@ -16,7 +16,9 @@ import pytest
 from rich.console import Console
 
 from spectra.adapters.analysis_presenter import present_scorecard
+from spectra.adapters.json_report import build_json_payload
 from spectra.adapters.pr_comment_renderer import render_pr_comment
+from spectra.adapters.sarif_report import build_sarif
 from spectra.entities.ai_lint import AgentScanFinding, AgentScanReport
 from spectra.entities.models import (
     AnalysisReport,
@@ -104,7 +106,6 @@ async def _run(repo: Path, monkeypatch: pytest.MonkeyPatch, waivers: tuple[Waive
         return _report()
 
     monkeypatch.setattr(main, "analyze_repository", fake_pipeline)
-    monkeypatch.setattr(main, "_attach_receipt", lambda report, _run_id: report)
     url = "https://github.com/test/repo"
     ctx = PipelineContext(
         request=AnalysisRequest(repo_url=url),
@@ -113,7 +114,7 @@ async def _run(repo: Path, monkeypatch: pytest.MonkeyPatch, waivers: tuple[Waive
         specialists=[],
         waivers=waivers,
     )
-    return await main._run_and_stamp(ctx, "confidential", "run-1")
+    return await main._run_and_stamp(ctx, "confidential")
 
 
 async def test_analyze_reports_finding_without_changing_the_score(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -161,7 +162,7 @@ def test_policy_gate_ignores_ai_lint_findings() -> None:
 
 
 def test_sarif_marks_results_as_unscored_and_declares_rules() -> None:
-    run = json.loads(json.dumps(main._build_sarif(_with_scan(_finding()))))["runs"][0]
+    run = json.loads(json.dumps(build_sarif(_with_scan(_finding()))))["runs"][0]
     result = run["results"][0]
     assert result["ruleId"] == _RULE
     assert result["properties"]["scored"] is False
@@ -171,8 +172,8 @@ def test_sarif_marks_results_as_unscored_and_declares_rules() -> None:
 
 def test_public_reports_leave_ai_lint_out(tmp_path: Path) -> None:
     report = _with_scan(_finding(), classification="public")
-    assert main.build_json_payload(report)["ai_lint"] is None
-    run = json.loads(json.dumps(main._build_sarif(report)))["runs"][0]
+    assert build_json_payload(report)["ai_lint"] is None
+    run = json.loads(json.dumps(build_sarif(report)))["runs"][0]
     assert run["results"] == []
     assert run["tool"]["driver"]["rules"] == []
     written = ReportAdapter().render(report, str(tmp_path / "report.html"))

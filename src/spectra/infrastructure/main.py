@@ -52,7 +52,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
-from spectra.adapters.ai_lint_presenter import unscored_sarif
 from spectra.adapters.cli_controller import (
     cli_entry,
     set_analyzer_factory,
@@ -65,10 +64,10 @@ from spectra.adapters.cli_controller import (
     set_shred_executor,
     set_verifier,
 )
-from spectra.adapters.dependency_audit_presenter import dependency_sarif_results
+from spectra.adapters.json_report import build_json_payload
 from spectra.adapters.progress_reporter import RichProgressReporter
+from spectra.adapters.sarif_report import build_sarif
 from spectra.entities.audit import new_event_id
-from spectra.entities.disclaimer import disclaimer_payload
 from spectra.entities.enums import AgentRole
 from spectra.entities.errors import ERRORS, AgentError, PolicyGateError, SpectraError
 from spectra.entities.models import (
@@ -395,21 +394,15 @@ async def _safe_ingest_adrs_at_root(
         )
 
 
-async def _run_and_stamp(
-    ctx: PipelineContext,
-    classification: str,
-    run_id: str,
-) -> AnalysisReport:
-    """Run the use-case pipeline, attach the receipt, and stamp classification.
+async def _run_and_stamp(ctx: PipelineContext, classification: str) -> AnalysisReport:
+    """Run the use-case pipeline, add ai-lint findings, and stamp classification.
 
-    All three are post-pipeline transformations the use case must NOT
-    own — receipts are signed in infrastructure, classification is a
-    composition-root flag. Returns the final report ready for the policy
-    gate and report-render stage.
+    Both are post-pipeline transformations the use case must NOT own —
+    classification is a composition-root flag. The caller signs the receipt
+    once every other section is on the report.
     """
     report = await analyze_repository(ctx)
     report = _attach_ai_lint_safe(report, ctx)
-    report = _attach_receipt(report, run_id)
     # Capability #56 — stamp the chosen classification onto the frozen
     # report so every render path (HTML / JSON / SARIF) reads one field.
     if report.classification != classification:
@@ -509,7 +502,7 @@ def _render_report(
             data = json.dumps(build_json_payload(report), indent=2)
             Path(output_path).write_text(data, encoding="utf-8")
         elif output_format == "sarif":
-            sarif = _build_sarif(report)
+            sarif = build_sarif(report)
             Path(output_path).write_text(json.dumps(sarif, indent=2), encoding="utf-8")
         else:
             report_renderer.render(report, output_path)
@@ -675,8 +668,10 @@ async def _run_analysis(
             memory_port=memory_port,
         )
         dependency_audit = await _check_dependencies(ctx, check_deps_exclude) if check_deps else None
-        report = await _run_and_stamp(ctx, classification, run_id)
+        report = await _run_and_stamp(ctx, classification)
         report = report.model_copy(update={"dependency_audit": dependency_audit})
+        # Sign last: the receipt covers the whole report body.
+        report = _attach_receipt(report, run_id)
         if report.cost_stop is None:
             # A cost cap already fails the run in the CLI. Policy would stop the
             # partial report from being written, and that report was paid for.
@@ -701,6 +696,7 @@ async def _run_analysis(
 _POLICY_FILENAME = ".spectra-policy.yml"
 _WAIVERS_FILENAME = ".spectra-waivers.yml"
 _APPROVERS_FILENAME = ".spectra-approvers.yml"
+_APPROVERS_ENV = "SPECTRA_APPROVERS_FILE"
 
 
 def _load_waivers(workspace_dir: str) -> tuple[tuple[Waiver, ...], tuple[Waiver, ...]]:
@@ -708,9 +704,16 @@ def _load_waivers(workspace_dir: str) -> tuple[tuple[Waiver, ...], tuple[Waiver,
 
     Returns ``((), ())`` for repos without a waivers file. Verification
     failures are logged + dropped by ``YamlWaiverAdapter``; never fatal.
+
+    The scanned checkout also holds the approver keys, so a pull request
+    could add its own. ``SPECTRA_APPROVERS_FILE`` points at a trusted copy
+    outside the checkout; when set, the copy in the checkout is ignored.
     """
     waivers_path = Path(workspace_dir) / _WAIVERS_FILENAME
-    approvers_path = Path(workspace_dir) / _APPROVERS_FILENAME
+    trusted = os.environ.get(_APPROVERS_ENV, "").strip()
+    approvers_path = Path(trusted) if trusted else Path(workspace_dir) / _APPROVERS_FILENAME
+    if trusted and not approvers_path.is_file():
+        logging.getLogger("spectra.waiver").warning("%s not found: no waivers applied", _APPROVERS_ENV)
     return YamlWaiverAdapter().load(waivers_path, approvers_path)
 
 
@@ -1302,184 +1305,6 @@ def _apply_token_cap(
     return result
 
 
-_SARIF_SEVERITY: dict[str, str] = {
-    "critical": "error",
-    "high": "error",
-    "medium": "warning",
-    "low": "note",
-    "info": "note",
-}
-
-
-def build_json_payload(report: AnalysisReport) -> dict[str, object]:
-    """Build the JSON output payload with the indicative-analysis disclaimer.
-
-    The disclaimer is a top-level data field so SAST consumers and
-    machine pipelines see it natively. It is always present and cannot
-    be dismissed (UI dismissal is HTML-only).
-
-    Capability #56 — when ``report.classification == "public"``, every
-    individual finding and the cross-cutting insights are stripped from
-    the payload before serialization. The score card, dimension counts,
-    and scan metadata survive so consumers can still ingest aggregate
-    metrics. Confidential mode keeps everything.
-
-    Args:
-        report: Completed analysis report.
-
-    Returns:
-        Dict ready for ``json.dumps`` — disclaimer first, then report fields.
-    """
-    body = report.model_dump(mode="json")
-    if report.classification == "public":
-        body = _redact_public_payload(body)
-    return {
-        "disclaimer": disclaimer_payload(),
-        **body,
-    }
-
-
-def _redact_public_payload(body: dict[str, object]) -> dict[str, object]:
-    """Drop individual findings + cross-cutting insights for public mode.
-
-    Capability #56 §4 — public reports keep only aggregate signal:
-    overall grade + per-dimension scores + counts + scan metadata. Every
-    individual finding (titles, descriptions, file paths, code snippets,
-    recommendations) is removed before serialization so a public report
-    cannot be reverse-engineered into a vulnerability intel feed.
-    """
-    redacted = dict(body)
-    redacted["findings"] = []
-    redacted["cross_cutting_insights"] = []
-    redacted["ai_lint"] = None
-    redacted["dependency_audit"] = None
-    return redacted
-
-
-def _sarif_disclaimer_notification() -> dict[str, object]:
-    """SARIF ``notification`` carrying the indicative-analysis disclaimer.
-
-    Uses level=``note`` and a ``descriptor.helpUri`` that points at the
-    docs anchor — the standard SARIF mechanism for surfacing tool-level
-    advisories to consumers.
-    """
-    payload = disclaimer_payload()
-    return {
-        "level": "note",
-        "message": {"text": payload["text"]},
-        "descriptor": {
-            "id": "spectra/disclaimer/indicative-analysis",
-            "name": "IndicativeAnalysis",
-            "shortDescription": {"text": "Indicative analysis — not auditor-grade evidence."},
-            "helpUri": payload["url"],
-        },
-    }
-
-
-def _build_sarif(report: AnalysisReport) -> dict[str, object]:
-    """Build SARIF v2.1.0 output for GitHub Security tab integration.
-
-    Capability #56 §7 — when ``report.classification == "public"`` the
-    ``runs[0].results`` array is emptied (no findings shared in public
-    mode) and the score summary surfaces under
-    ``runs[0].properties.scoreCard``. Confidential SARIF is unchanged.
-
-    Args:
-        report: Completed analysis report.
-
-    Returns:
-        SARIF-compliant dictionary ready for JSON serialization.
-    """
-    is_public = report.classification == "public"
-    ai_rules, ai_results = unscored_sarif(None if is_public else report.ai_lint)
-    dependency_results = dependency_sarif_results(report.dependency_audit)
-    results = [] if is_public else [*_sarif_results(report), *ai_results, *dependency_results]
-    run_properties = _sarif_run_properties(report)
-    return {
-        "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
-        "version": "2.1.0",
-        "runs": [
-            {
-                "tool": {
-                    "driver": {
-                        "name": "Spectra",
-                        "version": _SPECTRA_VERSION,
-                        "informationUri": "https://github.com/leocder07/spectra",
-                        "rules": ai_rules,
-                    },
-                },
-                "invocations": [
-                    {
-                        "executionSuccessful": True,
-                        "notifications": [_sarif_disclaimer_notification()],
-                    }
-                ],
-                "results": results,
-                "properties": run_properties,
-            }
-        ],
-    }
-
-
-def _sarif_results(report: AnalysisReport) -> list[dict[str, object]]:
-    """Map every finding to a SARIF result entry. Confidential mode only."""
-    return [
-        {
-            "ruleId": f"spectra/{f.dimension}/{f.id}",
-            "level": _SARIF_SEVERITY.get(f.severity, "note"),
-            "message": {"text": f"{f.title}: {f.description}"},
-            "locations": [
-                {
-                    "physicalLocation": {
-                        "artifactLocation": {"uri": f.location.file_path},
-                        "region": {"startLine": max(1, f.location.line_start)},
-                    },
-                }
-            ],
-            "properties": {
-                "severity": f.severity,
-                "dimension": f.dimension,
-                "recommendation": f.recommendation,
-                "estimatedHours": f.estimated_hours,
-            },
-        }
-        for f in report.findings
-    ]
-
-
-def _sarif_run_properties(report: AnalysisReport) -> dict[str, object]:
-    """Build the ``runs[0].properties`` block — classification + scoreCard.
-
-    The score summary surfaces under ``properties.scoreCard`` so public
-    reports still carry their grade for downstream ingestion (capability
-    #56 §7) without exposing per-finding details.
-    """
-    score_card = {
-        "overall_score": report.score_card.overall_score,
-        "overall_grade": report.score_card.overall_grade,
-        "total_findings": report.score_card.total_findings,
-        "dimensions": [
-            {
-                "dimension": d.dimension,
-                "score": d.score,
-                "grade": d.grade,
-                "weight": d.weight,
-                "findings_count": d.findings_count,
-            }
-            for d in report.score_card.dimensions
-        ],
-    }
-    return {
-        "classification": report.classification,
-        # Q2 #20: trust stamp surfaced in SARIF properties bag so GitHub
-        # Code Scanning and other SAST consumers can tell whether the
-        # adversarial CritiqueAgent check ran without parsing per-finding
-        # metadata.
-        "validation_status": report.validation_status,
-        "scoreCard": score_card,
-    }
-
-
 # ── Audit + receipt wiring (ADR-018, #57) ────────────────────
 
 
@@ -1546,7 +1371,7 @@ def _attach_receipt(report: AnalysisReport, run_id: str) -> AnalysisReport:
     """
     try:
         keystore = KeyringReceiptKeyStore(public_key_path=default_receipt_public_key_path())
-        signer = ReceiptSigner(keystore=keystore)
+        signer = ReceiptSigner(keystore=keystore, to_body=build_json_payload)
         receipt = signer.sign(report, scan_id=run_id)
     except _RECEIPT_DEGRADE_EXCEPTIONS as exc:
         logging.getLogger("spectra.receipt").debug(

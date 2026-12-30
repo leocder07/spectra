@@ -17,6 +17,7 @@ from rich.console import Console
 
 from spectra.adapters.analysis_presenter import present_scorecard
 from spectra.adapters.pr_comment_renderer import render_pr_comment
+from spectra.adapters.sarif_report import build_sarif
 from spectra.entities.audit import AuditEvent, Identity
 from spectra.entities.dependency_audit import (
     Advisory,
@@ -26,8 +27,10 @@ from spectra.entities.dependency_audit import (
     UncheckedDependency,
 )
 from spectra.entities.models import AnalysisReport, DimensionScore, Policy, ScoreCard
+from spectra.entities.receipt import compute_report_hash
 from spectra.infrastructure import main
 from spectra.infrastructure.osv_adapter import OsvAdapter
+from spectra.infrastructure.receipt_signer import InMemoryKeyStore
 from spectra.infrastructure.report_adapter import ReportAdapter
 from spectra.use_cases.policy_evaluation import evaluate_policy
 
@@ -129,12 +132,30 @@ async def test_run_analysis_only_checks_when_asked(
     assert (json.loads(output.read_text())["dependency_audit"] is not None) is enabled
 
 
+@pytest.mark.parametrize("classification", ["confidential", "public"])
+async def test_receipt_covers_the_dependency_section(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, classification: str
+) -> None:
+    keystore = InMemoryKeyStore(tmp_path / "key.pub")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(main, "KeyringReceiptKeyStore", lambda **_: keystore)
+    monkeypatch.setattr(main, "_check_dependencies", AsyncMock(return_value=_audit()))
+    monkeypatch.setattr(main, "_run_and_stamp", AsyncMock(return_value=_report(classification=classification)))
+    monkeypatch.setattr(main, "_ingest_workspace", AsyncMock(return_value=(str(repo), ["requirements.txt"], {})))
+    output = tmp_path / "out.json"
+    await main._run_analysis(
+        str(repo), str(output), output_format="json", no_cache=True, no_memory=True, check_deps=True
+    )
+    written = json.loads(output.read_text())
+    assert compute_report_hash(written) == written["receipt"]["report_hash"]
+
+
 def test_policy_gate_ignores_dependency_findings() -> None:
     assert evaluate_policy(Policy(severity_gate="low"), _report(_audit())) == ()
 
 
 def test_sarif_marks_results_as_unscored() -> None:
-    (result,) = main._build_sarif(_report(_audit()))["runs"][0]["results"]  # type: ignore[index]
+    (result,) = build_sarif(_report(_audit()))["runs"][0]["results"]  # type: ignore[index]
     assert result["ruleId"] == "spectra/vulnerable-dependency/GHSA-1"
     assert result["properties"]["scored"] is False
     assert "Fixed in 4.17.21" in result["message"]["text"]
@@ -143,7 +164,7 @@ def test_sarif_marks_results_as_unscored() -> None:
 def test_public_reports_leave_the_section_out(tmp_path: Path) -> None:
     report = _report(_audit(), classification="public")
     assert main.build_json_payload(report)["dependency_audit"] is None
-    assert main._build_sarif(report)["runs"][0]["results"] == []  # type: ignore[index]
+    assert build_sarif(report)["runs"][0]["results"] == []  # type: ignore[index]
     written = ReportAdapter().render(report, str(tmp_path / "report.html"))
     assert "GHSA-1" not in Path(written).read_text(encoding="utf-8")
 
