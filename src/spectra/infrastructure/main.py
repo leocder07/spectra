@@ -378,7 +378,7 @@ async def _safe_ingest_adrs_at_root(
     if memory_port is None:
         return
     try:
-        approved = frozenset(codebase.file_tree)
+        approved = frozenset(Path(path).as_posix() for path in codebase.file_tree)
         events = scan_adrs(workspace=Path(codebase.local_path), repo_url=codebase.repo_url, actor=actor_name)
         for event in events:
             if event.payload.get("adr_path") not in approved:

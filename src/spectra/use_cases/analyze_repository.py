@@ -645,7 +645,7 @@ async def _safe_drift_alert(
         return
     if not events:
         return
-    body = render_drift_message(repo_name=repo_name, events=events, report_url=report_url)
+    body = render_drift_message(repo_name=repo_name, events=events)
     overall = next((e for e in events if e.dimension == "overall"), events[0])
     title = (
         f"Spectra: {repo_name} dropped from {overall.previous_grade} to {overall.current_grade}"
