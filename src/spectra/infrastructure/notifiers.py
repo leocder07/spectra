@@ -61,6 +61,35 @@ _SLACK_HOST_SUFFIX: Final[str] = "hooks.slack.com"
 _TEAMS_HOST_SUBSTRING: Final[str] = "webhook.office"
 
 
+def _is_webhook_host(host: str) -> bool:
+    """Return True for a Slack or Teams incoming-webhook host."""
+    return host.endswith(_SLACK_HOST_SUFFIX) or _TEAMS_HOST_SUBSTRING in host
+
+
+def _redact_webhook_url(value: object) -> object:
+    """Drop the path of a webhook URL; return anything else unchanged."""
+    if isinstance(value, httpx.URL) and _is_webhook_host(value.host.lower()):
+        return f"{value.scheme}://{value.host}/[redacted]"
+    return value
+
+
+class _WebhookUrlFilter(logging.Filter):
+    """Keep webhook URLs out of httpx's own request log.
+
+    A webhook URL is a credential: anyone who has it can post. httpx logs
+    every request URL at INFO, which ``analyze --verbose`` prints.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Redact webhook URLs in the record's arguments; never drop it."""
+        if isinstance(record.args, tuple):
+            record.args = tuple(_redact_webhook_url(arg) for arg in record.args)
+        return True
+
+
+logging.getLogger("httpx").addFilter(_WebhookUrlFilter())
+
+
 class SlackWebhookAdapter:
     """``NotifierPort`` implementation for Slack incoming webhooks (#27).
 
@@ -85,7 +114,7 @@ class SlackWebhookAdapter:
         """
         host = (urlparse(webhook_url).hostname or "").lower()
         if not host.endswith(_SLACK_HOST_SUFFIX):
-            msg = f"Not a Slack webhook URL (expected hooks.slack.com host): {webhook_url!r}"
+            msg = f"Not a Slack webhook URL (expected hooks.slack.com host), got host {host!r}"
             raise ValueError(msg)
         self._webhook_url = webhook_url
         self._timeout = timeout_seconds
@@ -116,7 +145,7 @@ class TeamsWebhookAdapter:
         """Wire the webhook target. Raises ValueError on a non-Teams URL."""
         host = (urlparse(webhook_url).hostname or "").lower()
         if _TEAMS_HOST_SUBSTRING not in host:
-            msg = f"Not a Teams webhook URL (expected webhook.office.com host): {webhook_url!r}"
+            msg = f"Not a Teams webhook URL (expected webhook.office.com host), got host {host!r}"
             raise ValueError(msg)
         self._webhook_url = webhook_url
         self._timeout = timeout_seconds

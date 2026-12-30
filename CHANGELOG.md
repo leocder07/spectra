@@ -30,6 +30,15 @@ This notice adds **OpenAI, L.L.C.** to [`docs/legal/SUBPROCESSORS.md`](docs/lega
 - A specialist that times out now reports "timed out after 120s" instead of a blank reason.
 - `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
 
+### Security
+- **Webhook URLs are no longer printed.** `spectra digest --notify` printed the
+  full Slack or Teams webhook URL after posting, and `spectra analyze --verbose`
+  logged it with each notification. Anyone who has such a URL can post to the
+  channel. The digest now says only that it was posted, and the log keeps only
+  the host.
+- Error messages for a wrong webhook URL show its host, not the full URL, and a
+  crash no longer prints local variables with older Typer versions.
+
 ## [0.9.6] - 2026-12-30
 
 This release moves Spectra off `cryptography` versions with known security
