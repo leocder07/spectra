@@ -1799,7 +1799,7 @@ class TestPipelineCacheShortCircuit:
         self, analysis_request, codebase, meta_prompter, critique_agent, make_agent, cached
     ):
         roles = ("architecture", "security", "quality", "documentation", "dependency", "performance")
-        cache = _make_cache_mock(hit=None)
+        cache = _make_batch_cache_mock()
         observer = MagicMock()
         ctx = PipelineContext(
             request=analysis_request,
@@ -1811,6 +1811,8 @@ class TestPipelineCacheShortCircuit:
             observer=observer,
             cache_port=cache if cached else None,
             cache_key_factory=_build_cache_key if cached else None,
+            # Batch caching needs both ports; without git the run takes the uncached path.
+            git_port=_make_phase3_git_port() if cached else None,
         )
 
         with pytest.raises(AgentError) as excinfo:
@@ -1818,6 +1820,7 @@ class TestPipelineCacheShortCircuit:
 
         assert excinfo.value.error.code == "SPEC-007"
         assert "all 6" in excinfo.value.error.message
+        assert cache.get_batch_findings.called is cached
         cache.put_full_report.assert_not_called()
         failures = [c.args for c in observer.on_agent_failure.call_args_list]
         assert failures == [(r, "TimeoutError") for r in roles]
