@@ -6,11 +6,11 @@ Redis honour one fleet-wide RPM ceiling. The orchestrator integration
 verified here is the single seam that turns the Layer-2 Port into a
 real per-call await.
 
-Three runner functions are exercised:
+Both runner functions are exercised:
     - ``run_specialists`` — the Phase 1 parallel path
     - ``run_specialists_batched`` — the Phase 3 per-batch path
-    - ``run_specialists_with_budget`` — the SPEC-014 sequential path
-All three honour the same ``rate_coordinator`` keyword argument; the
+The capped path (SPEC-014) runs one agent at a time through these two.
+Both honour the same ``rate_coordinator`` keyword argument; the
 tests below enforce the contract.
 """
 
@@ -26,7 +26,6 @@ from spectra.infrastructure.inmemory_rate_adapter import InMemoryRateAdapter
 from spectra.use_cases.orchestrate_agents import (
     run_specialists,
     run_specialists_batched,
-    run_specialists_with_budget,
 )
 
 
@@ -128,57 +127,3 @@ async def test_run_specialists_batched_no_coordinator_unchanged() -> None:
     fresh = {"architecture": [_bp("b1")]}
     results = await run_specialists_batched(agents, fresh)
     assert "architecture" in results
-
-
-# ── run_specialists_with_budget ──────────────────────────────
-
-
-class _StubTracker:
-    """Minimal CostTrackerPort for the gated path."""
-
-    def __init__(self) -> None:
-        self._total = 0.0
-
-    def record(self, _agent: str, cost_usd: float) -> None:
-        self._total += cost_usd
-
-    def total(self) -> float:
-        return self._total
-
-    def would_exceed(self, additional: float, max_usd: float) -> bool:
-        return self._total + additional > max_usd
-
-    def last_hour_total(self) -> float:
-        return self._total
-
-
-@pytest.mark.asyncio
-async def test_run_specialists_with_budget_acquires_per_agent() -> None:
-    """Sequential budget-gated path also threads through the rate coordinator."""
-    agents = [_make_agent(r) for r in ("architecture", "security")]
-    prompts = {a.role: "x" for a in agents}
-    coord = _CountingCoordinator()
-    await run_specialists_with_budget(
-        agents,
-        prompts,
-        tracker=_StubTracker(),
-        max_cost_usd=10.0,
-        estimate_per_agent=0.001,
-        rate_coordinator=coord,
-    )
-    assert coord.acquired == [1, 1]
-
-
-@pytest.mark.asyncio
-async def test_run_specialists_with_budget_no_coordinator_unchanged() -> None:
-    """Backward compat for the budget-gated path."""
-    agents = [_make_agent("architecture")]
-    prompts = {"architecture": "x"}
-    results = await run_specialists_with_budget(
-        agents,
-        prompts,
-        tracker=_StubTracker(),
-        max_cost_usd=10.0,
-        estimate_per_agent=0.001,
-    )
-    assert len(results) == 1
