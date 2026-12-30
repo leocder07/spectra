@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Webhook URLs are no longer printed.** `spectra digest --notify` printed the
+  full Slack or Teams webhook URL after posting, and `spectra analyze --verbose`
+  logged it with each notification. Anyone who has such a URL can post to the
+  channel. The digest now says only that it was posted, and the log keeps only
+  the host.
+- Error messages for a wrong webhook URL show its host, not the full URL, and a
+  crash no longer prints local variables with older Typer versions.
+
 ### Fixed
 - **HTML reports show their colours and bars again.** The report's content
   security policy blocked inline styles, so the score band across the top and the
