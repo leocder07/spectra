@@ -6,6 +6,7 @@ user is sanitised here, because advisory text is third-party content.
 
 from __future__ import annotations
 
+import re
 from typing import Final
 
 from spectra.entities.dependency_audit import Advisory, PackageRef
@@ -22,6 +23,7 @@ _SEVERITIES: Final[dict[str, Severity]] = {
 }
 _RANK: Final[dict[Severity | None, int]] = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0, None: -1}
 _MAX_FIXED_SHOWN = 5
+_RELEASE: Final = re.compile(r"v?(\d+(?:\.\d+)*)")
 
 
 def advisories_for(package: PackageRef, records: list[dict[str, object]]) -> tuple[Advisory, ...]:
@@ -72,7 +74,28 @@ def _fixed_versions(package: PackageRef, record: dict[str, object]) -> tuple[str
         ranges = [r for r in _dicts(affected.get("ranges")) if r.get("type") != "GIT"]
         events = [event for r in ranges for event in _dicts(r.get("events"))]
         fixed.extend(sanitize_untrusted(str(event["fixed"]), 64) for event in events if "fixed" in event)
-    return tuple(dict.fromkeys(fixed))[:_MAX_FIXED_SHOWN]
+    upgrades = [version for version in fixed if not _is_older(version, package.version)]
+    return tuple(dict.fromkeys(upgrades))[:_MAX_FIXED_SHOWN]
+
+
+def _is_older(candidate: str, locked: str) -> bool:
+    """True for a fix on an older release line, which would be a downgrade.
+
+    Compares release numbers only. Anything unclear counts as not older, so
+    a real fix is never hidden.
+    """
+    left, right = _release(candidate), _release(locked)
+    return left is not None and right is not None and left < right
+
+
+def _release(version: str) -> tuple[int, ...] | None:
+    match = _RELEASE.match(version)
+    if match is None or "!" in version:
+        return None
+    parts = [int(part) for part in match.group(1).split(".")]
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
 
 
 def _same_issue(left: Advisory, right: Advisory) -> bool:

@@ -62,6 +62,26 @@ async def test_match_carries_severity_summary_and_registry_fix() -> None:
     assert (finding.advisory.severity, finding.advisory.fixed_versions) == ("medium", ("2.10.1",))
 
 
+@pytest.mark.parametrize(
+    ("locked", "fixes", "shown"),
+    [
+        ("1.2.0", ["1.2.6", "0.2.4"], ("1.2.6",)),
+        ("1.10.0", ["1.9.9", "1.10.1"], ("1.10.1",)),
+        ("2.0", ["2.0.0", "2.0.1"], ("2.0.0", "2.0.1")),
+        ("v1.2.0", ["1.1.9", "1.2.3"], ("1.2.3",)),
+        ("3.0", ["1!2.0", "unknown"], ("1!2.0", "unknown")),
+    ],
+)
+def test_fix_older_than_the_locked_version_is_left_out(locked: str, fixes: list[str], shown: tuple[str, ...]) -> None:
+    affected = {
+        "package": {"ecosystem": "npm", "name": "minimist"},
+        "ranges": [{"type": "SEMVER", "events": [{"introduced": "0"}, {"fixed": fix}]} for fix in fixes],
+    }
+    package = PackageRef(ecosystem="npm", name="minimist", version=locked, file_path="package-lock.json")
+    (advisory,) = advisories_for(package, [{"id": "GHSA-x", "affected": [affected]}])
+    assert advisory.fixed_versions == shown
+
+
 async def test_request_holds_only_ecosystem_name_and_version() -> None:
     osv = _Osv({}, {})
     await _lookup(osv, _LODASH)
