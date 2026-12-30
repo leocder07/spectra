@@ -65,3 +65,31 @@ def test_constructor_error_leaves_out_full_url(
     with pytest.raises(ValueError, match=r"example\.com") as excinfo:
         adapter_cls("https://example.com/hook/SECRET")
     assert "SECRET" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://hooks.slack.com/services/T0/B0/x",
+        "http://acme.webhook.office.com/webhookb2/x",
+        "https://evilhooks.slack.com/services/T0/B0/x",
+        "https://webhook.office.com.attacker.example/x",
+        "https://webhook.office.attacker.example/x",
+    ],
+)
+def test_plain_http_and_lookalike_hosts_are_refused(url: str) -> None:
+    with pytest.raises(ValueError, match=r"(?i)webhook URL"):
+        notifier_from_url(url)
+
+
+async def test_finding_text_cannot_ping_a_slack_channel() -> None:
+    sent: list[str] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content.decode())
+        return httpx.Response(200)
+
+    adapter = SlackWebhookAdapter(_SLACK_URL, transport=httpx.MockTransport(record))
+    await adapter.send(NotifierMessage(title="t", body_markdown="<!channel> hi", severity="info"))
+    assert "<!channel>" not in sent[0]
+    assert "&lt;!channel&gt; hi" in sent[0]

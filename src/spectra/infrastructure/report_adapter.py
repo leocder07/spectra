@@ -29,6 +29,7 @@ import jinja2
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.adapters.brand import build_verdict, dim_label
+from spectra.adapters.safe_write import write_output
 from spectra.entities.disclaimer import disclaimer_payload
 from spectra.entities.enums import AgentRole, Dimension, Grade
 from spectra.entities.models import AnalysisReport, Finding
@@ -221,7 +222,7 @@ def _build_spectrum_segments(
         segments.append(
             {
                 "label": dim_label(dim),
-                "score": int(ds.score),
+                "score": round(ds.score),
                 "grade": ds.grade,
                 "weight_pct": ds.weight * 100,
                 "color": _SPECTRUM_COLOR.get(gc, "#EF4444"),
@@ -2080,7 +2081,7 @@ class ReportAdapter:
             disclaimer=disclaimer_payload(),
             watermark=watermark,
         )
-        Path(output_path).write_text(html, encoding="utf-8")
+        write_output(output_path, html)
         return output_path
 
     def _render_public(
@@ -2109,7 +2110,7 @@ class ReportAdapter:
             spectra_version=_SPECTRA_VERSION,
             dimension_summaries=_public_dimension_summaries(report),
         )
-        Path(output_path).write_text(html, encoding="utf-8")
+        write_output(output_path, html)
         return output_path
 
     def _build_dd_frameworks(

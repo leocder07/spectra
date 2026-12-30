@@ -159,8 +159,8 @@ proceeds without the cache.
 
 **Name:** Secret detected in workspace
 **When it fires:** The pre-flight scan found one or more potential
-secrets (AWS access key, GitHub PAT, Anthropic key, bearer token, Slack
-webhook, RSA / OpenSSH private key, or anything matching the `.env*`
+secrets (AWS access key, GitHub token, Anthropic or OpenAI key, bearer
+token, Slack webhook, private key, or anything matching the `.env*`
 heuristic).
 **What to do:** Either remove the secrets and rerun, add the offending
 file to `.gitignore` / `.spectraignore`, or rerun with `--allow-secrets`
@@ -190,6 +190,10 @@ etc.) returned a violation against the final report.
 **What to do:** Either fix the violations the policy flagged, file a
 waiver via `spectra waive` (signed, with an expiry date), or relax the
 policy. The CLI prints every violation in one block before exiting.
+**On pull requests:** the policy and the approver list are read from the
+scanned checkout, which the pull request can edit. Set `SPECTRA_POLICY_FILE`
+and `SPECTRA_APPROVERS_FILE` to copies outside it. A missing policy copy stops
+the run with SPEC-012; a missing approver copy means no waiver applies.
 **Retryable:** No — governance is intentional; rerun once the violations
 are resolved.
 

@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from spectra.entities.errors import AgentError
 from spectra.entities.models import MIN_CONFIDENCE
 from spectra.infrastructure.agents.specialist_agent import SpecialistAgent
 
@@ -58,10 +59,18 @@ class TestValidateOutput:
         findings = agent.validate_output(parsed)
         assert findings == ()
 
-    def test_missing_findings_key_returns_empty(self, agent: SpecialistAgent):
-        parsed = {"something_else": []}
-        findings = agent.validate_output(parsed)
-        assert findings == ()
+    @pytest.mark.parametrize(
+        "parsed",
+        [{"something_else": []}, {"findings": None}, {"findings": "none"}, {"findings": ["text", {"line_start": "x"}]}],
+    )
+    def test_answer_without_readable_findings_is_not_a_clean_review(self, agent: SpecialistAgent, parsed):
+        with pytest.raises(AgentError):
+            agent.validate_output(parsed)
+
+    @pytest.mark.parametrize("hours", [float("nan"), float("inf"), -3])
+    def test_impossible_hour_estimate_becomes_zero(self, agent: SpecialistAgent, hours):
+        entry = {"title": "t", "severity": "low", "file_path": "a.py", "confidence": 0.9, "estimated_hours": hours}
+        assert agent.validate_output({"findings": [entry]})[0].estimated_hours == 0.0
 
     def test_low_confidence_filtered_out(self, agent: SpecialistAgent):
         parsed = {
@@ -538,3 +547,23 @@ class TestSpecialistDifferentRoles:
             system_prompt="test",
         )
         assert agent._max_tokens == 80_000
+
+
+def test_null_or_malformed_finding_does_not_discard_the_others() -> None:
+    from unittest.mock import MagicMock
+
+    from spectra.infrastructure.agents.specialist_agent import SpecialistAgent
+
+    agent = MagicMock(_id_prefix="sec", _dimension="security", _role="security")
+    agent._build_finding = lambda i, raw: SpecialistAgent._build_finding(agent, i, raw)
+    good = {"title": "ok", "severity": "high", "file_path": "a.py", "line_start": 3, "confidence": 0.9}
+    parsed = {
+        "findings": [
+            {**good, "line_end": None, "estimated_hours": None},
+            {**good, "line_start": "x"},
+            {**good, "line_start": 1e309},
+            "text",
+        ]
+    }
+    findings = SpecialistAgent.validate_output(agent, parsed)
+    assert [(f.id, f.location.line_start, f.location.line_end) for f in findings] == [("sec-000", 3, None)]

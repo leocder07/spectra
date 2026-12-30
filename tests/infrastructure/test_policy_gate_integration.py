@@ -86,3 +86,23 @@ class TestEnforcePolicy:
         (tmp_path / ".spectra-policy.yml").write_text("min_score_overall: 95.0\n", encoding="utf-8")
         with pytest.raises(PolicyGateError):
             _enforce_policy(str(tmp_path), _report())
+
+
+async def test_failed_gate_still_writes_the_report(tmp_path, monkeypatch) -> None:
+    """A policy violation must leave the finished report on disk."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from spectra.infrastructure import main
+
+    (tmp_path / ".spectra-policy.yml").write_text("version: 1\nseverity_gate: critical\n")
+    output = tmp_path / "report.json"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    monkeypatch.setattr(main, "AnthropicAdapter", lambda *_a, **_k: MagicMock(close=AsyncMock()))
+    monkeypatch.setattr(main, "_provision_cache", lambda **_k: None)
+    monkeypatch.setattr(main, "_build_audit_port", lambda *_a, **_k: None)
+    monkeypatch.setattr(main, "_allocate_workspace", lambda *_a, **_k: (str(tmp_path), False))
+    monkeypatch.setattr(main, "_ingest_workspace", AsyncMock(return_value=(str(tmp_path), [], {})))
+    monkeypatch.setattr(main, "_run_and_stamp", AsyncMock(return_value=_report(critical_finding=True)))
+    with pytest.raises(PolicyGateError):
+        await main._run_analysis(str(tmp_path), str(output), output_format="json", no_cache=True, no_memory=True)
+    assert output.exists()

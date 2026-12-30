@@ -19,19 +19,23 @@ if TYPE_CHECKING:
 _LOG = logging.getLogger("spectra.notifications")
 
 
-async def safe_send(port: NotifierPort | None, message: NotifierMessage) -> None:
+async def safe_send(port: NotifierPort | None, message: NotifierMessage) -> bool:
     """Send ``message`` via ``port`` without ever propagating an error.
 
     A ``None`` port is a valid configuration (notifier disabled). Any
     exception from the adapter is logged at DEBUG and swallowed — the
     analysis pipeline must keep running.
+
+    Returns:
+        True only when the channel accepted the message.
     """
     if port is None:
-        return
+        return False
     try:
-        await port.send(message)
+        return await port.send(message)
     except Exception as exc:
         _LOG.debug("Notifier send failed (title=%s): %s", message.title, exc)
+        return False
 
 
 __all__ = ["safe_send"]

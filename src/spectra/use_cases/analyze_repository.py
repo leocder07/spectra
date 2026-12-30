@@ -16,6 +16,7 @@ ADR-008 (adaptive thinking), ADR-009 (batch granularity), ADR-011
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -23,13 +24,14 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from hashlib import blake2b
-from typing import TYPE_CHECKING, cast, get_args
+from typing import TYPE_CHECKING, Literal, cast, get_args
 
 from spectra.entities.audit import AuditEvent, AuditTarget, Identity, new_event_id
 from spectra.entities.enums import AgentRole, Dimension, coerce_severity
 from spectra.entities.errors import ERRORS, AgentError, BudgetExceededError, strip_code_fence
 from spectra.entities.models import (
     DEFAULT_DIMENSION_SCORE,
+    INJECTION_RULE_ID,
     AgentOutput,
     AgentRunConfig,
     AnalysisReport,
@@ -67,6 +69,7 @@ from spectra.use_cases.injection_scanner import scan_files_for_injection
 from spectra.use_cases.interfaces import (
     AuditPort,
     CachePort,
+    CacheWarmer,
     CostTrackerPort,
     GitPort,
     MemoryPort,
@@ -93,6 +96,7 @@ from spectra.use_cases.orchestrate_agents import (
     run_specialists_batched,
     run_specialists_with_budget,
 )
+from spectra.use_cases.policy_evaluation import SEVERITY_RANK
 from spectra.use_cases.tracing import safe_span
 from spectra.use_cases.waiver_filter import (
     InlinePragma,
@@ -150,6 +154,8 @@ class PipelineContext:
     observer: ProgressObserver | None = None
     source_files: dict[str, str] | None = None
     cache_port: CachePort | None = None
+    cache_warmer: CacheWarmer | None = None
+    """Set with a remote cache tier; copies remote entries to ``cache_port``."""
     cache_key_factory: CacheKeyFactory | None = None
     force_cache_bypass: bool = False
     cache_versions: CacheVersions | None = None
@@ -235,6 +241,8 @@ class _PipelineState:
     report_key: RepoCacheKey | None = None
     """Full-report cache key, computed once before any agent runs. A local
     file edited mid-run must not relabel this report as the new content."""
+    critique_outcome: Literal["not-run", "ok", "failed"] = "not-run"
+    """Whether the CritiqueAgent ran and returned a verdict we could read."""
     cost_gate: CostGate | None = None
     """SPEC-014: enforces the cost caps; ``None`` when the run has none."""
     analyzed_roles: frozenset[AgentRole] = frozenset()
@@ -365,6 +373,7 @@ async def _run_pipeline_body(
     """Inner coordinator — kept separate so the root span scope is unambiguous."""
     try:
         state.report_key = await _resolve_cache_key(ctx)
+        await _warm_report(ctx, state.report_key)
         cached = _try_serve_from_cache(ctx, state.report_key)
         if cached is not None:
             root.set_attribute("cache.short_circuit", value=True)
@@ -396,7 +405,7 @@ async def _run_pipeline_body(
                 waived_count=suppressed.waived_count,
                 expired_count=len(ctx.expired_waivers),
             )
-            _store_in_cache(ctx, state.report_key, report)
+            _store_in_cache(ctx, state, report)
             previous_summary = await _try_fetch_latest_history(ctx)
             await _safe_persist_history(ctx, report)
             await _safe_post_scan_alerts(ctx, report, previous_summary=previous_summary)
@@ -637,7 +646,7 @@ async def _safe_drift_alert(
         return
     if not events:
         return
-    body = render_drift_message(repo_name=repo_name, events=events, report_url=report_url)
+    body = render_drift_message(repo_name=repo_name, events=events)
     overall = next((e for e in events if e.dimension == "overall"), events[0])
     title = (
         f"Spectra: {repo_name} dropped from {overall.previous_grade} to {overall.current_grade}"
@@ -760,6 +769,33 @@ def _new_critical_findings_since(
 # ── Phase 2: repo-level cache short-circuit ───────────────────
 
 
+def _cache_or[T](default: T, action: Callable[[], T]) -> T:
+    """Run a cache operation; on SPEC-010 warn and return ``default``.
+
+    Cache failures are never fatal: the analysis is worth more than the row.
+    """
+    try:
+        return action()
+    except AgentError as exc:
+        _log.warning("Cache operation skipped: %s", exc)
+        return default
+
+
+async def _warm_report(ctx: PipelineContext, key: RepoCacheKey | None) -> None:
+    """Bring a remote copy of the report into the local tier, if there is one."""
+    if key is not None and ctx.cache_warmer is not None and not ctx.force_cache_bypass:
+        await ctx.cache_warmer.warm_report(key)
+
+
+async def _warm_batches(ctx: PipelineContext, batches: dict[AgentRole, list[BatchPrompt]]) -> None:
+    """Bring remote copies of every planned batch into the local tier."""
+    warmer = ctx.cache_warmer
+    if warmer is None:
+        return
+    keys = [_build_batch_cache_key(ctx, role, b.batch_id) for role, items in batches.items() for b in items]
+    await asyncio.gather(*(warmer.warm_batch(key) for key in keys if key is not None))
+
+
 def _try_serve_from_cache(ctx: PipelineContext, key: RepoCacheKey | None) -> AnalysisReport | None:
     """Return a cached report when eligible, else ``None``.
 
@@ -770,7 +806,8 @@ def _try_serve_from_cache(ctx: PipelineContext, key: RepoCacheKey | None) -> Ana
     """
     if ctx.cache_port is None or key is None or ctx.force_cache_bypass:
         return None
-    cached = ctx.cache_port.get_full_report(key)
+    port = ctx.cache_port
+    cached = _cache_or(None, lambda: port.get_full_report(key))
     if cached is None:
         return None
     _notify(
@@ -782,18 +819,21 @@ def _try_serve_from_cache(ctx: PipelineContext, key: RepoCacheKey | None) -> Ana
     return cached
 
 
-def _store_in_cache(ctx: PipelineContext, key: RepoCacheKey | None, report: AnalysisReport) -> None:
+def _store_in_cache(ctx: PipelineContext, state: _PipelineState, report: AnalysisReport) -> None:
     """Write ``report`` to the cache when eligible.
 
     Skips writes when any agent failed or did not fit a cost cap: a cached
     partial report would be served on every rerun, so the missing dimension
     would never be retried.
+    The same goes for a report whose critique failed.
     ``--force`` still triggers a write so the next run benefits from the
     freshly-computed result.
     """
-    if report.degraded_dimensions or report.cost_stop is not None or ctx.cache_port is None or key is None:
+    port, key = ctx.cache_port, state.report_key
+    incomplete = report.degraded_dimensions or report.cost_stop is not None or state.critique_outcome == "failed"
+    if incomplete or port is None or key is None:
         return
-    ctx.cache_port.put_full_report(key, report)
+    _cache_or(None, lambda: port.put_full_report(key, report))
 
 
 async def _resolve_cache_key(ctx: PipelineContext) -> RepoCacheKey | None:
@@ -1024,22 +1064,19 @@ def _build_specialist_prompts(
     file content is never modified or stripped.
     """
     _record_injection_preflight(state)
-    full_tree = ctx.codebase.file_tree
-    full_tree_text = "\n".join(full_tree)
-    plan_ctx = _extract_plan_context(plan_output.raw_response)
     source_ctx = _build_source_context(state.source_files)
-    agent_files = _extract_agent_files(plan_output.raw_response)
+    areas = _parse_focus_areas(plan_output.raw_response)
+    return {
+        s.role: _specialist_prompt(ctx.codebase.file_tree, [a for a in areas if a.role == s.role], source_ctx)
+        for s in ctx.specialists
+    }
 
-    prompts: dict[AgentRole, str] = {}
-    for s in ctx.specialists:
-        tree_text = _filtered_tree(full_tree, full_tree_text, agent_files.get(s.role))
-        parts = [tree_text]
-        if plan_ctx:
-            parts.append(plan_ctx.get(s.role, ""))
-        if source_ctx:
-            parts.append(source_ctx)
-        prompts[s.role] = "\n\n".join(p for p in parts if p)
-    return prompts
+
+def _specialist_prompt(full_tree: tuple[str, ...], areas: list[_FocusArea], source_ctx: str) -> str:
+    """Join the file tree, the plan's focus for these areas, and the source code."""
+    files = {f for area in areas for f in area.files}
+    parts = [_filtered_tree(full_tree, "\n".join(full_tree), files), *map(_focus_text, areas), source_ctx]
+    return "\n\n".join(p for p in parts if p)
 
 
 def _record_injection_preflight(state: _PipelineState) -> None:
@@ -1082,6 +1119,7 @@ async def _run_analyze_stage_with_cache(
     """ANALYZE stage that consults + writes the per-batch cache."""
     file_hashes = await _hash_planned_files(ctx, plan_output) | _hash_sources(state.source_files)
     batches = build_batch_prompts(ctx, plan_output, state, file_hashes)
+    await _warm_batches(ctx, batches)
     cached_per_role, fresh_per_role = _split_batches_by_cache(ctx, batches)
     fresh_results = await _run_fresh_batches(ctx, fresh_per_role, state.cost_gate)
     _persist_fresh_batches(ctx, fresh_per_role, fresh_results)
@@ -1196,7 +1234,8 @@ def _write_batch_findings(
     key = _build_batch_cache_key(ctx, role, batch_id)
     if ctx.cache_port is None or key is None:
         return
-    ctx.cache_port.put_batch_findings(key, findings)
+    port = ctx.cache_port
+    _cache_or(None, lambda: port.put_batch_findings(key, findings))
 
 
 def _assemble_phase3_result(
@@ -1309,25 +1348,41 @@ def build_batch_prompts(
     Falls back to one batch per dimension when MetaPrompter returns
     no ``focus_areas`` — preserving Phase 2 behavior for sparse plans.
     """
-    focus_areas = _focus_areas_by_role(plan_output.raw_response)
-    if not focus_areas:
-        return _fallback_one_batch_per_dim(ctx, plan_output, state)
-    return _focus_area_batches(ctx, plan_output, state, focus_areas, file_hashes)
+    batches = _fallback_one_batch_per_dim(ctx, plan_output, state)
+    batches.update(_focus_area_batches(ctx, plan_output, state, file_hashes))
+    return batches
 
 
-def _focus_areas_by_role(raw_plan: str) -> dict[AgentRole, list[list[str]]]:
-    """Group focus_area file lists by agent role."""
+@dataclass(frozen=True)
+class _FocusArea:
+    """One ``focus_areas`` entry of the MetaPrompter plan."""
+
+    role: AgentRole
+    files: tuple[str, ...]
+    concerns: tuple[str, ...]
+
+
+def _raw_focus_areas(raw_plan: str) -> list[dict[str, object]]:
+    """Return the plan's ``focus_areas`` objects, or [] when it is malformed."""
     try:
         plan = json.loads(strip_code_fence(raw_plan))
     except (json.JSONDecodeError, IndexError):
-        return {}
-    by_role: dict[AgentRole, list[list[str]]] = {}
-    for area in plan.get("focus_areas", []):
-        agent = area.get("agent", "")
-        files = [str(f) for f in area.get("files", [])]
-        if agent and files:
-            by_role.setdefault(agent, []).append(files)
-    return by_role
+        return []
+    areas = _as_list(plan.get("focus_areas")) if isinstance(plan, dict) else []
+    return [area for area in areas if isinstance(area, dict)]
+
+
+def _parse_focus_areas(raw_plan: str) -> list[_FocusArea]:
+    """Read each area assigned to a known specialist; skip empty ones."""
+    areas: list[_FocusArea] = []
+    for area in _raw_focus_areas(raw_plan):
+        if area.get("agent") not in get_args(AgentRole):
+            continue
+        files = tuple(str(f) for f in _as_list(area.get("files")))
+        concerns = tuple(str(c) for c in _as_list(area.get("concerns")))
+        if files or concerns:
+            areas.append(_FocusArea(cast("AgentRole", area["agent"]), files, concerns))
+    return areas
 
 
 def _fallback_one_batch_per_dim(
@@ -1335,7 +1390,11 @@ def _fallback_one_batch_per_dim(
     plan_output: AgentOutput,
     state: _PipelineState,
 ) -> dict[AgentRole, list[BatchPrompt]]:
-    """One batch per specialist when no focus_areas are defined."""
+    """One whole-repo batch per specialist.
+
+    Used for every specialist the plan gives no files to: skipping it would
+    report its dimension as clean although nobody looked.
+    """
     string_prompts = _build_specialist_prompts(ctx, plan_output, state)
     out: dict[AgentRole, list[BatchPrompt]] = {}
     for role, prompt in string_prompts.items():
@@ -1354,30 +1413,25 @@ def _focus_area_batches(
     ctx: PipelineContext,
     plan_output: AgentOutput,
     state: _PipelineState,
-    focus_areas: dict[AgentRole, list[list[str]]],
     file_hashes: dict[str, str],
 ) -> dict[AgentRole, list[BatchPrompt]]:
-    """Build one BatchPrompt per focus_area for every specialist."""
-    string_prompts = _build_specialist_prompts(ctx, plan_output, state)
+    """Build one BatchPrompt per focus area, each with its own files and concerns."""
+    source_ctx = _build_source_context(state.source_files)
+    wired = {spec.role for spec in ctx.specialists}
     out: dict[AgentRole, list[BatchPrompt]] = {}
-    for spec in ctx.specialists:
-        role_areas = focus_areas.get(spec.role, [])
-        if not role_areas:
-            out[spec.role] = []
-            continue
-        out[spec.role] = [
-            _make_batch_prompt(files, string_prompts.get(spec.role, ""), file_hashes) for files in role_areas
-        ]
+    for area in _parse_focus_areas(plan_output.raw_response):
+        if area.role in wired and area.files:
+            prompt = _specialist_prompt(ctx.codebase.file_tree, [area], source_ctx)
+            out.setdefault(area.role, []).append(_make_batch_prompt(area.files, prompt, file_hashes))
     return out
 
 
 def _make_batch_prompt(
-    files: list[str],
+    paths: tuple[str, ...],
     base_prompt: str,
     file_hashes: dict[str, str],
 ) -> BatchPrompt:
     """Build a single BatchPrompt with deterministic batch_id."""
-    paths = tuple(files)
     hashes = tuple(file_hashes.get(p, "") for p in paths)
     return BatchPrompt(
         batch_id=batch_signature(zip(paths, hashes, strict=True)),
@@ -1401,6 +1455,16 @@ class CacheScope:
     config_version: str = ""
 
 
+def _lookup_batch(cache: CachePort, key: BatchCacheKey | None) -> tuple[Finding, ...] | None:
+    """Return the cached findings, or ``None`` on a miss or a cache error."""
+    return None if key is None else _cache_or(None, lambda: cache.get_batch_findings(key))
+
+
+def _record_hit(cache: CachePort, dimension: Dimension, batch_id: str, *, hit: bool) -> None:
+    """Record a lookup; losing the statistic never affects the run."""
+    _cache_or(None, lambda: cache.record_hit(dimension, batch_id, hit))
+
+
 def partition_by_cache(
     batch_prompts: list[BatchPrompt],
     cache: CachePort,
@@ -1411,8 +1475,8 @@ def partition_by_cache(
     fresh: list[BatchPrompt] = []
     for batch in batch_prompts:
         key = _with_config_version(cache.batch_key_for(batch.batch_id, scope.dimension), scope.config_version)
-        result = cache.get_batch_findings(key) if key is not None else None
-        cache.record_hit(scope.dimension, batch.batch_id, hit=result is not None)
+        result = _lookup_batch(cache, key)
+        _record_hit(cache, scope.dimension, batch.batch_id, hit=result is not None)
         if result is None:
             fresh.append(batch)
         else:
@@ -1499,6 +1563,8 @@ async def _execute_critique(
             span.set_attribute("agent.outcome", "failure")
     compromised = _extract_compromised_findings(out.raw_response if out is not None else "")
     final_findings = filtered + compromised
+    readable = out is not None and _parse_critique_json(out.raw_response) is not None
+    state.critique_outcome = "ok" if readable else "failed"
     if out is not None:
         _track_output(state, out)
     _notify(ctx.observer, "on_stage_complete", "CRITIQUE", "Critique complete")
@@ -1559,16 +1625,12 @@ def _resolve_validation_status(ctx: PipelineContext, state: _PipelineState) -> V
     - ``--quick`` is the more user-facing label so it wins over a missing
       critique agent (the composition root sets ``critique_agent=None``
       whenever ``--quick`` is passed).
-    - Otherwise a missing critique agent means it was skipped for another
-      reason (config flag, future ``--no-critique``, etc). So does a cost
-      cap that was reached.
-    - Default is ``validated``: full pipeline ran with critique enabled.
+    - ``validated`` only when the critique ran and its verdict was readable.
+    - Anything else (no agent, skipped, failed, cost cap reached) is ``critique-skipped``.
     """
     if ctx.request.quick:
         return "non-validated:quick-mode"
-    if ctx.critique_agent is None or (state.cost_gate and state.cost_gate.stop):
-        return "non-validated:critique-skipped"
-    return "validated"
+    return "validated" if state.critique_outcome == "ok" else "non-validated:critique-skipped"
 
 
 def _report_metadata(
@@ -1796,9 +1858,41 @@ def _merge_findings(
     all_findings: list[Finding] = []
     for output in successes:
         all_findings.extend(output.findings)
-    # O(n) deduplication: dict.fromkeys preserves insertion order
-    # while deduplicating via Finding.__hash__/__eq__
-    return tuple(dict.fromkeys(all_findings))
+    return _with_unique_ids(_keep_most_severe(all_findings))
+
+
+def _keep_most_severe(findings: list[Finding]) -> tuple[Finding, ...]:
+    """Collapse findings on one line of one dimension into the most severe.
+
+    Keeping the first would let a low finding hide a critical one from the
+    gates. Order follows each location's first appearance.
+    """
+    best: dict[tuple[str, int, Dimension], Finding] = {}
+    for finding in findings:
+        key = (finding.location.file_path, finding.location.line_start, finding.dimension)
+        kept = best.get(key)
+        if kept is None or SEVERITY_RANK[finding.severity] > SEVERITY_RANK[kept.severity]:
+            best[key] = finding
+    return tuple(best.values())
+
+
+def _with_unique_ids(findings: tuple[Finding, ...]) -> tuple[Finding, ...]:
+    """Renumber findings whose id is already taken.
+
+    Ids restart at 000 on every call, and one specialist makes a call per
+    focus area. The critique rejects and re-grades by id, so a shared id
+    would hit the wrong finding too.
+    """
+    taken = {f.id for f in findings}
+    seen: set[str] = set()
+    out: list[Finding] = []
+    for finding in findings:
+        fid, number = finding.id, len(findings)
+        while fid in seen or (fid != finding.id and fid in taken):
+            fid, number = f"{finding.id.rsplit('-', 1)[0]}-{number:03d}", number + 1
+        seen.add(fid)
+        out.append(finding if fid == finding.id else finding.model_copy(update={"id": fid}))
+    return tuple(out)
 
 
 def _validate_finding_paths(
@@ -1870,9 +1964,6 @@ async def _run_critique_stage(
     return filtered, insights, critique_output
 
 
-_INJECTION_RULE_ID = "SPEC-PROMPT-INJECTION-DETECTED"
-
-
 def _extract_compromised_findings(raw_critique: str) -> tuple[Finding, ...]:
     """Build SPEC-PROMPT-INJECTION-DETECTED Findings from critique output.
 
@@ -1909,7 +2000,7 @@ def _build_compromised_finding(entry: dict[str, object], idx: int) -> Finding:
         agent_role="critique",
         confidence=1.0,
         validated_by_critique=True,
-        rule_id=_INJECTION_RULE_ID,
+        rule_id=INJECTION_RULE_ID,
     )
 
 
@@ -1962,12 +2053,20 @@ def _handle_critique_failure(
 
 
 def _parse_critique_json(raw_critique: str) -> dict[str, object] | None:
-    """Parse critique JSON, returning None on failure."""
-    try:
-        parsed = json.loads(strip_code_fence(raw_critique))
-    except (json.JSONDecodeError, IndexError):
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    """Parse critique JSON, returning None on failure.
+
+    Like the agent's own parser, it accepts text around the JSON object, so
+    a verdict that passed validation there is not lost here.
+    """
+    text = strip_code_fence(raw_critique)
+    for candidate in (text, text[text.find("{") : text.rfind("}") + 1]):
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
 
 
 def _apply_critique(
@@ -2065,43 +2164,14 @@ def _extract_cross_cutting_insights(
 # ── Plan & source parsing ─────────────────────────────────────
 
 
-def _extract_plan_context(
-    raw_plan: str,
-) -> dict[AgentRole, str] | None:
-    """Parse MetaPrompter plan into per-agent focus context."""
-    try:
-        plan = json.loads(strip_code_fence(raw_plan))
-    except (json.JSONDecodeError, IndexError):
-        return None
-
-    focus_areas = plan.get("focus_areas", [])
-    if not focus_areas:
-        return None
-
-    context: dict[AgentRole, str] = {}
-    for area in focus_areas:
-        _add_focus_context(context, area)
-    return context or None
-
-
-def _add_focus_context(
-    context: dict[AgentRole, str],
-    area: dict[str, object],
-) -> None:
-    """Add a single focus area to the context map."""
-    agent = area.get("agent", "")
-    files = _as_list(area.get("files"))
-    concerns = _as_list(area.get("concerns"))
-    if not isinstance(agent, str) or agent not in get_args(AgentRole) or not (files or concerns):
-        return
-    parts = [f"PLAN — Focus for {agent}:"]
-    if files:
-        parts.append(f"  Files: {', '.join(str(f) for f in files)}")
-    if concerns:
-        parts.append(
-            f"  Concerns: {', '.join(str(c) for c in concerns)}",
-        )
-    context[cast("AgentRole", agent)] = "\n".join(parts)
+def _focus_text(area: _FocusArea) -> str:
+    """Describe one focus area to its specialist."""
+    parts = [f"PLAN — Focus for {area.role}:"]
+    if area.files:
+        parts.append(f"  Files: {', '.join(area.files)}")
+    if area.concerns:
+        parts.append(f"  Concerns: {', '.join(area.concerns)}")
+    return "\n".join(parts)
 
 
 def _build_source_context(
@@ -2118,35 +2188,8 @@ def _build_source_context(
 
 
 def _extract_plan_files(raw_plan: str) -> set[str]:
-    """Extract recommended file paths from MetaPrompter plan JSON."""
-    try:
-        plan = json.loads(strip_code_fence(raw_plan))
-    except (json.JSONDecodeError, IndexError):
-        return set()
-
-    files: set[str] = set()
-    for area in plan.get("focus_areas", []):
-        for f in area.get("files", []):
-            files.add(str(f))
-    return files
-
-
-def _extract_agent_files(
-    raw_plan: str,
-) -> dict[AgentRole, set[str]]:
-    """Extract per-agent file sets from MetaPrompter plan."""
-    try:
-        plan = json.loads(strip_code_fence(raw_plan))
-    except (json.JSONDecodeError, IndexError):
-        return {}
-
-    result: dict[AgentRole, set[str]] = {}
-    for area in plan.get("focus_areas", []):
-        agent = area.get("agent", "")
-        files = area.get("files", [])
-        if agent and files:
-            result[agent] = {str(f) for f in files}
-    return result
+    """Return every file path the plan recommends."""
+    return {str(f) for area in _raw_focus_areas(raw_plan) for f in _as_list(area.get("files"))}
 
 
 # ── Scoring ───────────────────────────────────────────────────

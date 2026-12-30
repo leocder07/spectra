@@ -185,6 +185,9 @@ def present_scorecard(report: object, console: Console) -> None:
     if verdict:
         console.print(f"\n[bold {VIOLET}]\u25b8[/] {verdict}\n")
 
+    if getattr(report, "is_compromised", False) is True:
+        console.print(f"[{RED}]⚠[/] Suspected prompt injection in the code: do not rely on this grade\n")
+
     repo_name = getattr(report, "repo_name", "unknown")
     header = _build_header_grid(
         repo_name,

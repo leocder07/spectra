@@ -363,6 +363,9 @@
         <!-- Overall ScoreCard -->
         <section class="scorecard {{ _grade_class(report.score_card.overall_grade) }}" id="scores">
             <h2>Overall Grade</h2>
+            {% if report.is_compromised %}
+            <p><strong>Do not rely on this grade.</strong> Suspected prompt injection in the code</p>
+            {% endif %}
             {% if report.degraded_dimensions %}
             <p><strong>Partial grade.</strong> Not checked: {{ report.degraded_dimensions | join(', ') }}</p>
             {% endif %}

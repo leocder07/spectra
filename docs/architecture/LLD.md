@@ -396,7 +396,7 @@ findings + ScoreCard → AnalysisReport
     → if cache_port: cache.put_full_report(RepoCacheKey, report)
     → HTML: ReportAdapter.render() (Jinja2 template)
     → JSON: json.dumps(report.model_dump())
-    → SARIF: _build_sarif() (SARIF v2.1.0)
+    → SARIF: build_sarif() (SARIF v2.1.0)
 ```
 
 > Full data flow diagram: [`diagrams/lld-data-flow.md`](../diagrams/lld-data-flow.md)

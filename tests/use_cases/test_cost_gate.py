@@ -248,16 +248,18 @@ class TestPerRunCap:
         """The first specialist's estimate is a guess; its later batches must not run on it."""
         plan = json.dumps({"focus_areas": [{"agent": "security", "files": [f"src/{n}.py"]} for n in "abcd"]})
         ctx = _context(3.0, cache=cache)
-        ctx = replace(ctx, meta_prompter=_agent("meta_prompter", 0.05, raw=plan))
+        # Only security: a specialist without files would get the whole repo.
+        ctx = replace(ctx, meta_prompter=_agent("meta_prompter", 0.05, raw=plan), specialists=[ctx.specialists[1]])
         with pytest.raises(BudgetExceededError):
             await analyze_repository(ctx)
-        security = ctx.specialists[1]
+        security = ctx.specialists[0]
         assert isinstance(security, AsyncMock)
         assert security.run.call_count == 1
         # What was paid for is cached: only the other three batches run next time.
-        again = replace(_context(50.0, cache=cache), meta_prompter=ctx.meta_prompter)
+        again = _context(50.0, cache=cache)
+        again = replace(again, meta_prompter=ctx.meta_prompter, specialists=[again.specialists[1]])
         await analyze_repository(again)
-        security = again.specialists[1]
+        security = again.specialists[0]
         assert isinstance(security, AsyncMock)
         assert security.run.call_count == 3
 
@@ -272,7 +274,7 @@ class TestPerRunCap:
         security = _agent("security", 2.0)
         security.run.side_effect = [_output("security", 2.0), second or _output("security", 2.0)]
         ctx = _context(cap, cache=cache)
-        others = [a for a in ctx.specialists if a.role != "security"]
+        others = [a for a in ctx.specialists if a.role == "architecture"]
         ctx = replace(ctx, meta_prompter=_agent("meta_prompter", 0.05, raw=plan), specialists=[*others, security])
         report = await analyze_repository(ctx)
         assert "security" not in report.agents_used

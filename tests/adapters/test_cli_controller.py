@@ -1929,3 +1929,9 @@ class TestFailedAgents:
         result = self._run(tmp_path, ("security",), "--fail-on", "critical")
         assert result.exit_code == 0
         assert "missing dimensions: security" in result.output
+
+
+@pytest.mark.parametrize("value", ["nan", "-1", "101"])
+def test_min_score_that_cannot_gate_is_refused(value: str) -> None:
+    result = CliRunner().invoke(app, ["analyze", "https://github.com/a/b", "--min-score", value])
+    assert result.exit_code == 2

@@ -73,13 +73,15 @@ class OtlpAuditAdapter:
         for attempt in range(self._max_retries + 1):
             try:
                 response = await self._client.post(self._endpoint, json=body)
-                if response.status_code < _RETRY_STATUS_THRESHOLD:
+                if response.is_success:
                     return
                 last_exc = httpx.HTTPStatusError(
                     f"OTLP collector returned {response.status_code}",
                     request=response.request,
                     response=response,
                 )
+                if response.status_code < _RETRY_STATUS_THRESHOLD:
+                    break  # the collector refused the event; retrying cannot help
             except (httpx.TransportError, httpx.HTTPError) as exc:
                 last_exc = exc
             await self._sleep_backoff(attempt)

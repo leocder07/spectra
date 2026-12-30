@@ -106,3 +106,10 @@ async def test_send_swallows_transport_errors() -> None:
 def test_constructor_rejects_non_teams_url() -> None:
     with pytest.raises(ValueError, match=r"webhook\.office"):
         TeamsWebhookAdapter(webhook_url="https://example.com/foo")
+
+
+@pytest.mark.parametrize(("status", "accepted"), [(200, True), (202, True), (302, False), (500, False)])
+async def test_only_a_2xx_answer_counts_as_delivered(status: int, accepted: bool) -> None:
+    transport = httpx.MockTransport(lambda _: httpx.Response(status, headers={"location": "https://example.com/"}))
+    adapter = TeamsWebhookAdapter(webhook_url="https://outlook.webhook.office.com/webhookb2/abc", transport=transport)
+    assert await adapter.send(NotifierMessage(title="t", body_markdown="b", severity="info")) is accepted

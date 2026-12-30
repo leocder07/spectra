@@ -31,11 +31,11 @@ from spectra.use_cases.analyze_repository import (
     _compute_scorecard,
     _estimate_score,
     _extract_cross_cutting_insights,
-    _extract_plan_context,
     _extract_plan_files,
     _extract_token_allocations,
     _has_insufficient_data,
     _merge_findings,
+    _parse_focus_areas,
     _role_to_dimension,
     _should_run_critique,
     _validate_finding_paths,
@@ -1194,10 +1194,10 @@ class TestBuildSourceContext:
         assert "src/b.py" in result
 
 
-# ── _extract_plan_context ─────────────────────────────────────
+# ── _parse_focus_areas ─────────────────────────────────────
 
 
-class TestExtractPlanContext:
+class TestParseFocusAreas:
     def test_valid_plan_with_focus_areas(self):
         plan = json.dumps(
             {
@@ -1206,28 +1206,34 @@ class TestExtractPlanContext:
                 ],
             }
         )
-        result = _extract_plan_context(plan)
-        assert result is not None
-        assert "security" in result
+        result = _parse_focus_areas(plan)
+        assert [(a.role, a.files, a.concerns) for a in result] == [("security", ("auth.py",), ("injection",))]
 
-    def test_invalid_json_returns_none(self):
-        assert _extract_plan_context("bad json") is None
+    def test_invalid_json_returns_nothing(self):
+        assert _parse_focus_areas("bad json") == []
 
-    def test_empty_focus_areas_returns_none(self):
+    def test_empty_focus_areas_returns_nothing(self):
         plan = json.dumps({"focus_areas": []})
-        assert _extract_plan_context(plan) is None
+        assert _parse_focus_areas(plan) == []
 
-    def test_missing_focus_areas_returns_none(self):
+    def test_missing_focus_areas_returns_nothing(self):
         plan = json.dumps({"repo_language": "python"})
-        assert _extract_plan_context(plan) is None
+        assert _parse_focus_areas(plan) == []
 
     def test_focus_area_with_no_agent_skipped(self):
         plan = json.dumps({"focus_areas": [{"files": ["a.py"], "concerns": ["test"]}]})
-        assert _extract_plan_context(plan) is None
+        assert _parse_focus_areas(plan) == []
 
     def test_focus_area_with_no_files_or_concerns_skipped(self):
         plan = json.dumps({"focus_areas": [{"agent": "security"}]})
-        assert _extract_plan_context(plan) is None
+        assert _parse_focus_areas(plan) == []
+
+    @pytest.mark.parametrize(
+        "plan",
+        [[], {"focus_areas": None}, {"focus_areas": ["x"]}, {"focus_areas": [{"agent": "security", "files": None}]}],
+    )
+    def test_malformed_plan_returns_nothing(self, plan):
+        assert _parse_focus_areas(json.dumps(plan)) == []
 
 
 # ── _estimate_score edge cases ─────────────────────────────────

@@ -133,6 +133,8 @@ async def test_drift_hook_fires_on_drop() -> None:
     assert "payments" in msg.title or "payments" in msg.body_markdown
     assert "A" in msg.body_markdown
     assert "B" in msg.body_markdown
+    assert msg.link_url == "https://spectra.example/r/x"
+    assert "spectra.example" not in msg.body_markdown  # the channel's button carries it
 
 
 @pytest.mark.asyncio

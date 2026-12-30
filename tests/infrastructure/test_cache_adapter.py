@@ -1286,3 +1286,32 @@ class TestKeyringSecretAdapter:
         stored = kr.get_password("spectra-cache-hmac", "123")
         assert stored is not None
         assert len(stored) == 64
+
+
+class TestUsableCachePath:
+    """An encrypted cache.db must not switch caching off for good."""
+
+    def test_encrypted_file_without_sqlcipher_uses_a_second_file(self, tmp_path, monkeypatch) -> None:
+        from spectra.infrastructure import cache_adapter
+        from spectra.infrastructure.main import _build_cache_adapter
+
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+        monkeypatch.delenv("SPECTRA_SHRED_ON_DOWNGRADE", raising=False)
+        monkeypatch.setattr(cache_adapter, "_sqlcipher", None)
+        encrypted = cache_adapter.default_cache_path()
+        encrypted.parent.mkdir(parents=True)
+        encrypted.write_bytes(b"\x91" * 4096)
+        cache = _build_cache_adapter()
+        assert cache is not None
+        cache.close()
+        assert encrypted.read_bytes() == b"\x91" * 4096
+        assert (encrypted.parent / "cache-plain.db").exists()
+
+    @pytest.mark.parametrize("content", [None, b"", b"SQLite format 3\x00"])
+    def test_plain_empty_or_missing_file_is_used_as_is(self, tmp_path, content) -> None:
+        from spectra.infrastructure.cache_adapter import plain_sqlite_path
+
+        path = tmp_path / "cache.db"
+        if content is not None:
+            path.write_bytes(content)
+        assert plain_sqlite_path(path) == path

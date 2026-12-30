@@ -110,7 +110,7 @@ def _parse_one(
             _LOG.debug("Skipping oversized ADR %s (%d bytes)", md_path, size)
             return None
         text = md_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         _LOG.debug("ADR read failed for %s: %s", md_path, exc)
         return None
 

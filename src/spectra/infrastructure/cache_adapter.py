@@ -547,7 +547,7 @@ class SqliteCacheAdapter:
             header = self._db_path.read_bytes()[:16]
         except OSError:
             return  # let ``_open_connection`` surface the underlying I/O error
-        if header == _SQLITE_HEADER_MAGIC:
+        if header in (b"", _SQLITE_HEADER_MAGIC):
             return  # plain on disk + plain runtime: compatible
 
         if os.environ.get(_DOWNGRADE_SHRED_ENV) == "1":
@@ -1496,6 +1496,41 @@ def _current_uid_segment() -> str:
 def default_cache_path() -> Path:
     """Return the default cache DB path: ``$XDG/spectra/$UID/cache.db`` (ADR-012)."""
     return _spectra_cache_root() / _current_uid_segment() / "cache.db"
+
+
+def plain_sqlite_path(path: Path) -> Path:
+    """Return ``path``, or a sibling when ``path`` is not a plain SQLite file.
+
+    An encrypted ``cache.db`` cannot be opened without pysqlcipher3. Using a
+    second file keeps the cache working and leaves the encrypted one intact
+    for when the ``[encryption]`` extra is installed again.
+    """
+    try:
+        with path.open("rb") as handle:
+            header = handle.read(len(_SQLITE_HEADER_MAGIC))
+    except OSError:
+        return path  # missing file, or an error the adapter should report
+    if header in (b"", _SQLITE_HEADER_MAGIC):
+        return path
+    return _plain_sibling(path)
+
+
+def _plain_sibling(path: Path) -> Path:
+    return path.with_name(f"{path.stem}-plain{path.suffix}")
+
+
+def all_cache_paths() -> tuple[Path, Path]:
+    """Every file a run may have cached findings in, whichever is in use now."""
+    path = default_cache_path()
+    return (path, _plain_sibling(path))
+
+
+def usable_cache_path() -> Path:
+    """Return the cache file this installation can open."""
+    path = default_cache_path()
+    if is_sqlcipher_available() or os.environ.get(_DOWNGRADE_SHRED_ENV) == "1":
+        return path
+    return plain_sqlite_path(path)
 
 
 def legacy_cache_path() -> Path:
