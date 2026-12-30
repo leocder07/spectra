@@ -89,6 +89,9 @@ class _FakeCursor:
         self.executed.append((sql, params))
         return self
 
+    def executemany(self, sql: str, params: Any) -> None:
+        self.executed.extend((sql, row) for row in params)
+
     def fetchone(self) -> Any:
         return self._fetchone_result
 
@@ -299,11 +302,11 @@ class TestPostgresMigrations:
         from spectra.use_cases.repo_identity import repo_identity
 
         url = "https://github.com/octocat/spoon-knife"
-        cursor = _FakeCursor(fetchall_result=[(url,), (".",)])
+        cursor = _FakeCursor(fetchall_result=[("a", url), ("b", ".")])
 
         _refile_by_identity(_FakeConn(cursor))
 
-        updates = [params for sql, params in cursor.executed if sql.startswith("UPDATE reports")]
-        assert updates == [(repo_identity(url), url)]
+        updates = [params for sql, params in cursor.executed if "UPDATE reports" in sql]
+        assert updates == [(repo_identity(url), repo_identity(url), "a")]
         assert cursor.executed[-1][1][0] == IDENTITY_MIGRATION
         assert IDENTITY_MIGRATION not in {version for version, _ in list_migrations()}

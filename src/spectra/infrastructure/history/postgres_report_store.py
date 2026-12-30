@@ -39,12 +39,29 @@ from spectra.infrastructure.history.migrations_runner import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
+    from contextlib import AbstractContextManager
 
 _LOG = logging.getLogger("spectra.history.postgres")
 
 
 # ── Pool protocol — keeps the adapter testable without psycopg ──
+
+
+class _CursorLike(Protocol):
+    """The cursor calls that the identity migration makes."""
+
+    def execute(self, sql: str, params: tuple[object, ...] = ...) -> object: ...
+
+    def executemany(self, sql: str, params: Iterable[tuple[object, ...]]) -> object: ...
+
+    def fetchall(self) -> list[tuple[str, str]]: ...
+
+
+class _ConnectionLike(Protocol):
+    """A connection that hands out a cursor as a context manager."""
+
+    def cursor(self) -> AbstractContextManager[_CursorLike]: ...
 
 
 class _PoolLike(Protocol):
@@ -132,13 +149,11 @@ def apply_postgres_migrations(*, pool: _PoolLike) -> tuple[str, ...]:
     return tuple(applied)
 
 
-def _refile_by_identity(conn: Any) -> None:  # noqa: ANN401 — backend-specific connection type
+def _refile_by_identity(conn: _ConnectionLike) -> None:
     """Run ``IDENTITY_MIGRATION``. The pool commits when the connection closes."""
     with conn.cursor() as cur:
-        cur.execute("SELECT DISTINCT repo_url FROM reports")
-        urls = [str(row[0]) for row in cur.fetchall()]
-        for identity, url in identity_updates(urls):
-            cur.execute("UPDATE reports SET repo_signature = %s WHERE repo_url = %s", (identity, url))
+        cur.execute("SELECT scan_id, repo_url FROM reports")
+        cur.executemany(_REFILE_SCAN_PG_SQL, identity_updates(cur.fetchall()))
         cur.execute(
             "INSERT INTO schema_migrations (version, applied_at) VALUES (%s, %s) ON CONFLICT DO NOTHING",
             (IDENTITY_MIGRATION, datetime.now(UTC)),
@@ -330,6 +345,13 @@ VALUES (%s, %s, %s, %s, %s)
 _INSERT_SEV_PG_SQL = """
 INSERT INTO report_severity_counts (scan_id, severity, count)
 VALUES (%s, %s, %s)
+"""
+
+_REFILE_SCAN_PG_SQL = """
+UPDATE reports
+SET repo_signature = %s,
+    summary_json = jsonb_set(summary_json::jsonb, '{repo_signature}', to_jsonb(%s::text))::text
+WHERE scan_id = %s
 """
 
 _SELECT_LATEST_PG_SQL = """

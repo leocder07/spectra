@@ -127,6 +127,10 @@ class TestSqliteReportStoreApplyMigrations:
         window = {"since": datetime(2020, 1, 1, tzinfo=UTC), "until": datetime(2100, 1, 1, tzinfo=UTC)}
         found = await store.history(repo_identity(first.repo_url), **window)
         assert {s.scan_id for s in found} == {"a", "b"}
+        assert {s.repo_signature for s in found} == {repo_identity(first.repo_url)}
+        assert found[0].model_dump(exclude={"scan_id", "repo_signature"}) == first.model_dump(
+            exclude={"scan_id", "repo_signature"}
+        )
         assert await store.latest("3" * 32) is not None
         store.close()
 

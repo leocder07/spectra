@@ -86,8 +86,8 @@ def _refile_by_identity(conn: _sqlite.Connection) -> None:
     """Run ``IDENTITY_MIGRATION`` in one transaction."""
     conn.execute("BEGIN IMMEDIATE")
     try:
-        urls = [str(r[0]) for r in conn.execute("SELECT DISTINCT repo_url FROM reports").fetchall()]
-        conn.executemany("UPDATE reports SET repo_signature = ? WHERE repo_url = ?", identity_updates(urls))
+        scans = conn.execute("SELECT scan_id, repo_url FROM reports").fetchall()
+        conn.executemany(_REFILE_SCAN_SQL, identity_updates(scans))
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
             (IDENTITY_MIGRATION, datetime.now(UTC).isoformat()),
@@ -308,6 +308,13 @@ VALUES (?, ?, ?, ?, ?)
 _INSERT_SEV_SQL = """
 INSERT INTO report_severity_counts (scan_id, severity, count)
 VALUES (?, ?, ?)
+"""
+
+_REFILE_SCAN_SQL = """
+UPDATE reports
+SET repo_signature = ?,
+    summary_json = json_set(summary_json, '$.repo_signature', ?)
+WHERE scan_id = ?
 """
 
 _SELECT_LATEST_SQL = """

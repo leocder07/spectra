@@ -43,10 +43,17 @@ def read_migration_sql(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def identity_updates(repo_urls: Iterable[str]) -> tuple[tuple[str, str], ...]:
-    """Return the ``(repo_signature, repo_url)`` updates for ``IDENTITY_MIGRATION``.
+def identity_updates(scans: Iterable[tuple[str, str]]) -> list[tuple[str, str, str]]:
+    """Turn ``(scan_id, repo_url)`` rows into ``(identity, identity, scan_id)``.
 
-    Skips a relative path such as ``.``: the row does not say which
-    directory it meant, so the scan cannot be matched to a repo any more.
+    The identity appears twice because each row holds it twice: in its own
+    column and inside ``summary_json``. Skips a relative path such as ``.``:
+    the row does not say which directory it meant, so the scan cannot be
+    matched to a repo any more.
     """
-    return tuple((repo_identity(url), url) for url in repo_urls if not is_relative_source(url))
+    updates = []
+    for scan_id, repo_url in scans:
+        if not is_relative_source(repo_url):
+            identity = repo_identity(repo_url)
+            updates.append((identity, identity, scan_id))
+    return updates

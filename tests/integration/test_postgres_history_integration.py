@@ -132,3 +132,22 @@ async def test_postgres_history_window_query(pg_store: object) -> None:
 
     assert len(result) == 1
     assert result[0].scan_id == newer.scan_id
+
+
+@pytest.mark.asyncio
+async def test_postgres_migration_refiles_old_scans(pg_store: object) -> None:
+    """The migration moves a scan to its repo's key in the column and in the stored summary."""
+    from spectra.infrastructure.history.migrations_runner import IDENTITY_MIGRATION
+    from spectra.infrastructure.history.postgres_report_store import apply_postgres_migrations
+    from spectra.use_cases.repo_identity import repo_identity
+
+    url = f"https://github.com/octocat/{uuid.uuid4().hex}"
+    old = _summary(uuid.uuid4().hex).model_copy(update={"repo_url": url})
+    await pg_store.store(old)  # type: ignore[attr-defined]
+    with pg_store.pool.connection() as conn:  # type: ignore[attr-defined]
+        conn.execute("DELETE FROM schema_migrations WHERE version = %s", (IDENTITY_MIGRATION,))
+
+    assert apply_postgres_migrations(pool=pg_store.pool) == (IDENTITY_MIGRATION,)  # type: ignore[attr-defined]
+
+    latest = await pg_store.latest(repo_identity(url))  # type: ignore[attr-defined]
+    assert latest == old.model_copy(update={"repo_signature": repo_identity(url)})
