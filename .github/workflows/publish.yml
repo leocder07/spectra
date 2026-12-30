@@ -48,6 +48,10 @@ jobs:
       - name: Install build tools
         run: pip install build
 
+      # PyPI can't resolve the README's relative links and images.
+      - name: Point README links at this tag
+        run: python scripts/pypi_readme.py README.md "$GITHUB_REF_NAME"
+
       - name: Build source distribution and wheel
         run: python -m build
 

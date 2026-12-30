@@ -178,7 +178,7 @@ def test_digest_notify_never_prints_webhook_url(url: str) -> None:
     """A webhook URL is a credential, so the success line leaves it out."""
     set_history_store_provider(lambda: _FakeStore([]))
     try:
-        with patch("spectra.infrastructure.notifiers._post_json_safe", AsyncMock()) as post:
+        with patch("spectra.infrastructure.notifiers._post_json_safe", AsyncMock(return_value=True)) as post:
             result = CliRunner().invoke(app, ["digest", "--notify", url])
     finally:
         set_history_store_provider(None)
@@ -205,3 +205,17 @@ def test_digest_rejected_webhook_url_is_not_printed() -> None:
 def test_crash_output_leaves_out_local_variables() -> None:
     """Typer must not print locals, which can hold webhook URLs and keys."""
     assert app.pretty_exceptions_show_locals is False
+
+
+@pytest.mark.usefixtures("notifier_factory")
+def test_digest_says_so_when_the_webhook_rejects_it() -> None:
+    set_history_store_provider(lambda: _FakeStore([]))
+    try:
+        with patch("spectra.infrastructure.notifiers._post_json_safe", AsyncMock(return_value=False)):
+            result = CliRunner().invoke(app, ["digest", "--notify", "https://hooks.slack.com/services/T0/B0/SECRET"])
+    finally:
+        set_history_store_provider(None)
+    assert result.exit_code == 1
+    assert "digest not posted" in result.output
+    assert "digest posted" not in result.output
+    assert "SECRET" not in result.output

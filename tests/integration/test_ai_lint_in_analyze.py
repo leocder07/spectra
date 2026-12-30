@@ -16,7 +16,9 @@ import pytest
 from rich.console import Console
 
 from spectra.adapters.analysis_presenter import present_scorecard
+from spectra.adapters.json_report import build_json_payload
 from spectra.adapters.pr_comment_renderer import render_pr_comment
+from spectra.adapters.sarif_report import build_sarif
 from spectra.entities.ai_lint import AgentScanFinding, AgentScanReport
 from spectra.entities.models import (
     AnalysisReport,
@@ -125,6 +127,25 @@ async def test_analyze_reports_finding_without_changing_the_score(repo: Path, mo
     assert report.findings == ()
 
 
+async def test_secret_in_an_ignored_workflow_stays_out_of_the_report(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ai-lint reads files the pre-flight scan skips, so its evidence is redacted."""
+    secret = "ghp_" + "a1B2" * 9
+    prompt = f"          prompt: use {secret} on ${{{{ github.event.pull_request.title }}}}\n"
+    (repo / _WORKFLOW_PATH).write_text(_WORKFLOW + prompt, encoding="utf-8")
+    (repo / ".spectraignore").write_text(".github/\n", encoding="utf-8")
+    report = await _run(repo, monkeypatch)
+    assert report.ai_lint is not None
+    assert any("use [redacted] on" in f.evidence for f in report.ai_lint.findings)
+    written = Path(ReportAdapter().render(report, str(repo / "report.html")))
+    assert "[redacted]" in written.read_text(encoding="utf-8")
+    assert secret not in written.read_text(encoding="utf-8")
+    assert secret not in report.model_dump_json()
+    assert secret not in json.dumps(build_sarif(report))
+    assert secret not in render_pr_comment(report)
+
+
 async def test_signed_waiver_removes_finding_and_is_counted(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     report = await _run(repo, monkeypatch, (_waiver(_finding()),))
     assert report.ai_lint is not None
@@ -161,7 +182,7 @@ def test_policy_gate_ignores_ai_lint_findings() -> None:
 
 
 def test_sarif_marks_results_as_unscored_and_declares_rules() -> None:
-    run = json.loads(json.dumps(main._build_sarif(_with_scan(_finding()))))["runs"][0]
+    run = json.loads(json.dumps(build_sarif(_with_scan(_finding()))))["runs"][0]
     result = run["results"][0]
     assert result["ruleId"] == _RULE
     assert result["properties"]["scored"] is False
@@ -171,8 +192,8 @@ def test_sarif_marks_results_as_unscored_and_declares_rules() -> None:
 
 def test_public_reports_leave_ai_lint_out(tmp_path: Path) -> None:
     report = _with_scan(_finding(), classification="public")
-    assert main.build_json_payload(report)["ai_lint"] is None
-    run = json.loads(json.dumps(main._build_sarif(report)))["runs"][0]
+    assert build_json_payload(report)["ai_lint"] is None
+    run = json.loads(json.dumps(build_sarif(report)))["runs"][0]
     assert run["results"] == []
     assert run["tool"]["driver"]["rules"] == []
     written = ReportAdapter().render(report, str(tmp_path / "report.html"))

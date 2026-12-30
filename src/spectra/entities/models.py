@@ -71,6 +71,10 @@ class FileLocation(BaseModel, frozen=True):
     line_end: int | None = None
 
 
+INJECTION_RULE_ID = "SPEC-PROMPT-INJECTION-DETECTED"
+"""``rule_id`` of the finding that marks a run compromised (ADR-011 §2)."""
+
+
 class Finding(BaseModel, frozen=True):
     """Core domain entity — an immutable, dedupable analysis finding.
 

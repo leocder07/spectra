@@ -21,11 +21,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "jq -r '.tool_input.file_path // .tool_input.file_path' | xargs .venv/bin/ruff check --fix 2>/dev/null || true"
+            "command": "f=$(jq -r '.tool_input.file_path'); .venv/bin/ruff check --fix -- \"$f\" 2>/dev/null || true"
           },
           {
             "type": "command",
-            "command": "jq -r '.tool_input.file_path' | xargs -I{} bash -c 'if [[ \"{}\" == src/* ]]; then .venv/bin/python -m pytest tests/ -q --tb=short 2>&1 | tail -5; fi'"
+            "command": "f=$(jq -r '.tool_input.file_path'); case \"$f\" in src/*) .venv/bin/python -m pytest tests/ -q --tb=short 2>&1 | tail -5;; esac"
           }
         ]
       }

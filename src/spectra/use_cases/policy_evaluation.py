@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 # Severity rank: 0 = info, 4 = critical. Used by the severity_gate check —
 # a finding with rank >= gate_rank fails the gate.
-_SEVERITY_RANK: dict[str, int] = {
+SEVERITY_RANK: dict[str, int] = {
     "info": 0,
     "low": 1,
     "medium": 2,
@@ -70,7 +70,7 @@ def _check_severity_gate(
         return []
     out: list[Violation] = []
     for f in findings:
-        rank = _SEVERITY_RANK.get(f.severity, 0)
+        rank = SEVERITY_RANK.get(f.severity, 0)
         if rank >= threshold:
             out.append(
                 Violation(
@@ -137,4 +137,4 @@ def _check_required_dimensions(
     ]
 
 
-__all__ = ["evaluate_policy"]
+__all__ = ["SEVERITY_RANK", "evaluate_policy"]

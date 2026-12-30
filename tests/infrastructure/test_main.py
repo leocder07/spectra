@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from spectra.adapters.sarif_report import _SARIF_SEVERITY, build_sarif
 from spectra.entities.errors import ERRORS
 from spectra.entities.models import (
     AnalysisReport,
@@ -20,9 +21,7 @@ from spectra.entities.models import (
 )
 from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
 from spectra.infrastructure.main import (
-    _SARIF_SEVERITY,
     ReportError,
-    _build_sarif,
     _run_analysis,
     cli,
 )
@@ -596,7 +595,7 @@ class TestCli:
         assert mock_notifier.call_args[0][0] is notifier_from_url
 
 
-# ── _build_sarif ─────────────────────────────────────────────
+# ── build_sarif ─────────────────────────────────────────────
 
 
 class TestBuildSarif:
@@ -624,7 +623,7 @@ class TestBuildSarif:
     def test_sarif_top_level_structure(self):
         """SARIF output has $schema, version, and runs keys."""
         report = self._make_report()
-        sarif = _build_sarif(report)
+        sarif = build_sarif(report)
         assert sarif["$schema"].endswith("sarif-schema-2.1.0.json")
         assert sarif["version"] == "2.1.0"
         assert isinstance(sarif["runs"], list)
@@ -634,7 +633,7 @@ class TestBuildSarif:
         """SARIF run contains Spectra tool driver metadata."""
         from spectra import __version__
 
-        sarif = _build_sarif(self._make_report())
+        sarif = build_sarif(self._make_report())
         driver = sarif["runs"][0]["tool"]["driver"]
         assert driver["name"] == "Spectra"
         assert driver["version"] == __version__
@@ -642,7 +641,7 @@ class TestBuildSarif:
 
     def test_sarif_zero_findings_empty_results(self):
         """Report with no findings produces an empty results array."""
-        sarif = _build_sarif(self._make_report(findings=()))
+        sarif = build_sarif(self._make_report(findings=()))
         assert sarif["runs"][0]["results"] == []
 
     def test_sarif_finding_to_result_mapping(self):
@@ -659,7 +658,7 @@ class TestBuildSarif:
             confidence=0.95,
             estimated_hours=2.0,
         )
-        sarif = _build_sarif(self._make_report(findings=(finding,)))
+        sarif = build_sarif(self._make_report(findings=(finding,)))
         results = sarif["runs"][0]["results"]
         assert len(results) == 1
 
@@ -706,7 +705,7 @@ class TestBuildSarif:
             agent_role="quality",
             confidence=0.8,
         )
-        sarif = _build_sarif(self._make_report(findings=(finding,)))
+        sarif = build_sarif(self._make_report(findings=(finding,)))
         assert sarif["runs"][0]["results"][0]["level"] == "note"
 
     def test_sarif_multiple_findings(self):
@@ -733,7 +732,7 @@ class TestBuildSarif:
             agent_role="performance",
             confidence=0.85,
         )
-        sarif = _build_sarif(self._make_report(findings=(f1, f2)))
+        sarif = build_sarif(self._make_report(findings=(f1, f2)))
         results = sarif["runs"][0]["results"]
         assert len(results) == 2
         assert results[0]["ruleId"] == "spectra/security/sec-001"
@@ -754,25 +753,25 @@ class TestBuildSarif:
             agent_role="quality",
             confidence=0.8,
         )
-        sarif = _build_sarif(self._make_report(findings=(finding,)))
+        sarif = build_sarif(self._make_report(findings=(finding,)))
         region = sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]["region"]
         assert region["startLine"] == 1
 
     # ── Q2 #20: validation_status property ───────────────────
 
     def test_sarif_validation_status_validated_default(self):
-        sarif = _build_sarif(self._make_report())
+        sarif = build_sarif(self._make_report())
         assert sarif["runs"][0]["properties"]["validation_status"] == "validated"
 
     def test_sarif_validation_status_quick_mode(self):
         report = self._make_report().model_copy(update={"validation_status": "non-validated:quick-mode"})
-        sarif = _build_sarif(report)
+        sarif = build_sarif(report)
         props = sarif["runs"][0]["properties"]
         assert props["validation_status"] == "non-validated:quick-mode"
 
     def test_sarif_validation_status_critique_skipped(self):
         report = self._make_report().model_copy(update={"validation_status": "non-validated:critique-skipped"})
-        sarif = _build_sarif(report)
+        sarif = build_sarif(report)
         props = sarif["runs"][0]["properties"]
         assert props["validation_status"] == "non-validated:critique-skipped"
 
@@ -780,7 +779,7 @@ class TestBuildSarif:
         """SARIF spec convention: tool-level metadata sits in
         ``runs[0].properties`` (a free-form dict). Keeping it there means
         Code Scanning consumers can read it without a custom rule."""
-        sarif = _build_sarif(self._make_report())
+        sarif = build_sarif(self._make_report())
         run = sarif["runs"][0]
         assert "properties" in run
         assert "validation_status" in run["properties"]
@@ -791,7 +790,7 @@ class TestBuildSarif:
         through the standard SARIF mechanism."""
         from spectra.entities.disclaimer import DISCLAIMER_TEXT, DISCLAIMER_URL
 
-        sarif = _build_sarif(self._make_report())
+        sarif = build_sarif(self._make_report())
         run = sarif["runs"][0]
         assert "invocations" in run
         assert len(run["invocations"]) >= 1
@@ -808,7 +807,7 @@ class TestBuildSarif:
     def test_sarif_invocation_marks_execution_successful(self):
         """The synthetic invocation must report executionSuccessful=True
         (per SARIF 2.1.0 §3.20.7) so consumers do not flag it as a failure."""
-        sarif = _build_sarif(self._make_report())
+        sarif = build_sarif(self._make_report())
         invocation = sarif["runs"][0]["invocations"][0]
         assert invocation.get("executionSuccessful") is True
 
@@ -1045,7 +1044,7 @@ class TestBuildSarif:
             confidence=0.88,
             estimated_hours=4.0,
         )
-        sarif = _build_sarif(self._make_report(findings=(finding,)))
+        sarif = build_sarif(self._make_report(findings=(finding,)))
         serialized = json.dumps(sarif, indent=2)
         roundtripped = json.loads(serialized)
         assert roundtripped["version"] == "2.1.0"
@@ -1074,20 +1073,20 @@ class TestBuildSarif:
         return base.model_copy(update={"classification": classification})
 
     def test_sarif_confidential_emits_findings(self):
-        sarif = _build_sarif(self._classified_report("confidential"))
+        sarif = build_sarif(self._classified_report("confidential"))
         results = sarif["runs"][0]["results"]
         assert len(results) == 1
         assert "AKIAIOSFODNN7EXAMPLE" in results[0]["message"]["text"]
 
     def test_sarif_public_emits_zero_results(self):
         # Capability #56 §7 — public SARIF has no per-finding results.
-        sarif = _build_sarif(self._classified_report("public"))
+        sarif = build_sarif(self._classified_report("public"))
         assert sarif["runs"][0]["results"] == []
 
     def test_sarif_public_carries_score_card_property(self):
         # Capability #56 §7 — score summary surfaces under
         # runs[0].properties.scoreCard.
-        sarif = _build_sarif(self._classified_report("public"))
+        sarif = build_sarif(self._classified_report("public"))
         run = sarif["runs"][0]
         score_card = run["properties"]["scoreCard"]
         assert score_card["overall_grade"]
@@ -1101,23 +1100,29 @@ class TestBuildSarif:
         assert "BEGIN RSA" not in as_text
 
     def test_sarif_public_carries_classification_property(self):
-        sarif = _build_sarif(self._classified_report("public"))
+        sarif = build_sarif(self._classified_report("public"))
         assert sarif["runs"][0]["properties"]["classification"] == "public"
 
     def test_sarif_confidential_keeps_classification_property(self):
-        sarif = _build_sarif(self._classified_report("confidential"))
+        sarif = build_sarif(self._classified_report("confidential"))
         assert sarif["runs"][0]["properties"]["classification"] == "confidential"
+
+    def test_sarif_says_when_the_scan_was_compromised(self):
+        report = self._make_report()
+        for compromised in (True, False):
+            sarif = build_sarif(report.model_copy(update={"is_compromised": compromised}))
+            assert sarif["runs"][0]["properties"]["isCompromised"] is compromised
 
     def test_sarif_public_keeps_disclaimer_notification(self):
         # Disclaimer rides along in both modes (capability #56 §6).
         from spectra.entities.disclaimer import DISCLAIMER_TEXT
 
-        sarif = _build_sarif(self._classified_report("public"))
+        sarif = build_sarif(self._classified_report("public"))
         notes = sarif["runs"][0]["invocations"][0]["notifications"]
         assert any(n["message"]["text"] == DISCLAIMER_TEXT for n in notes)
 
     def test_sarif_public_no_sensitive_substring_leakage(self):
-        sarif = _build_sarif(self._classified_report("public"))
+        sarif = build_sarif(self._classified_report("public"))
         blob = json.dumps(sarif)
         forbidden = ("AKIAIOSFODNN7EXAMPLE", "BEGIN RSA", "PRIVATE KEY", "src/secrets.py")
         leaks = [s for s in forbidden if s in blob]

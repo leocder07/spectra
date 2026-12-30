@@ -622,6 +622,13 @@ class TestBuildSpectrumSegments:
         expected = ["Architecture", "Security", "Quality", "Documentation", "Maintainability", "Performance"]
         assert labels == expected
 
+    def test_segment_score_is_rounded_like_the_rest_of_the_report(self):
+        report = _minimal_report()
+        dims = tuple(d.model_copy(update={"score": 72.6}) for d in report.score_card.dimensions)
+        card = report.score_card.model_copy(update={"dimensions": dims})
+        segments = _build_spectrum_segments(report.model_copy(update={"score_card": card}))
+        assert {s["score"] for s in segments} == {73}
+
     def test_segment_scores_are_integers(self):
         report = _minimal_report()
         segments = _build_spectrum_segments(report)
@@ -2801,6 +2808,19 @@ class TestConfidentialModeRender:
         assert "onclick=" not in watermark_block
         banner_block = html[html.find("classification-banner") : html.find("classification-banner") + 1500]
         assert "onclick=" not in banner_block
+
+
+@pytest.mark.parametrize("classification", ["confidential", "public"])
+def test_csp_allows_the_inline_styles_the_template_uses(classification):
+    """A nonce in ``style-src`` makes browsers ignore its ``unsafe-inline``.
+
+    ``style="..."`` attributes can't carry a nonce, so without their own
+    directive the score band and severity bar render empty.
+    """
+    html = _render(_classified_report(classification))
+    assert 'style="' in html
+    csp = html.split('http-equiv="Content-Security-Policy" content="', 1)[1].split('"', 1)[0]
+    assert "style-src-attr 'unsafe-inline'" in [d.strip() for d in csp.split(";")]
 
 
 class TestPublicModeRender:

@@ -16,6 +16,7 @@ from rich.console import Console
 
 from spectra.adapters.ai_lint_presenter import render_json, render_sarif, render_text
 from spectra.adapters.brand import RED
+from spectra.adapters.safe_write import write_output
 from spectra.entities.ai_lint import AgentScanReport
 
 if TYPE_CHECKING:
@@ -77,7 +78,7 @@ def _emit(report: AgentScanReport, output_format: str, output: Path | None) -> N
         console.out(body, highlight=False)
         return
     try:
-        output.write_text(body + "\n", encoding="utf-8")
+        write_output(output, body + "\n")
     except OSError as exc:
         _usage_error(f"cannot write {output}: {exc.strerror}")
 

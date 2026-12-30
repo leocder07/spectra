@@ -38,7 +38,7 @@ Walk-through against [`use_cases/analyze_repository.py`](../../src/spectra/use_c
 5. **ANALYZE** ([`_run_analyze_stage`](../../src/spectra/use_cases/analyze_repository.py)). `_phase3_eligible(ctx)` is true when both `cache_port` and `git_port` are wired and `--force` is not set; the use case then partitions per-agent batches into cached + fresh ([`partition_by_cache`](../../src/spectra/use_cases/analyze_repository.py:624)) and runs only the fresh batches via `run_specialists_batched`. Pre-flight regex scan ([`injection_scanner.scan_files_for_injection`](../../src/spectra/use_cases/injection_scanner.py)) records flagged paths on the pipeline state for the CritiqueAgent.
 6. **MERGE** ([`_run_merge_stage`](../../src/spectra/use_cases/analyze_repository.py)). O(n) deduplicate via `dict.fromkeys(...)` over `Finding.__hash__`; O(n) hallucinated-path filter against `set(file_tree)`.
 7. **CRITIQUE** ([`_run_critique_pipeline`](../../src/spectra/use_cases/analyze_repository.py)). Skipped when `--quick`, when degraded, when no critique agent wired, or when token budget is exhausted. The CritiqueAgent receives `{"findings": [...], "flagged_files": [...]}`; emits `validated_findings`, `rejected_findings`, `severity_adjustments`, `cross_cutting_insights`, and (rare) `compromised_findings`. The `_extract_compromised_findings` step materialises any `compromised_findings` entry into a `Finding(rule_id="SPEC-PROMPT-INJECTION-DETECTED", confidence=1.0)`.
-8. **REPORT** ([`_build_report` + `main.py`](../../src/spectra/infrastructure/main.py)). The report is written back to `full_report_cache` (skipping degraded runs — a partial report would poison the cache), then rendered via `ReportAdapter` (HTML), `build_json_payload` (JSON with disclaimer at top), or `_build_sarif` (SARIF v2.1.0 with disclaimer notification).
+8. **REPORT** ([`_build_report` + `main.py`](../../src/spectra/infrastructure/main.py)). The report is written back to `full_report_cache` (skipping degraded runs — a partial report would poison the cache), then rendered via `ReportAdapter` (HTML), `build_json_payload` (JSON with disclaimer at top), or `build_sarif` (SARIF v2.1.0 with disclaimer notification).
 
 ## Cache-hit short-circuit
 
@@ -133,7 +133,7 @@ The MetaPrompter's `token_allocation` JSON output redistributes the specialists 
 |------------|---------|------------|
 | `html` (default) | `ReportAdapter` (Jinja2 template at `templates/report.html.j2`) | Sticky amber banner, ARIA-labelled, dismissible (sessionStorage) |
 | `json` | `build_json_payload` | Top-level `disclaimer: { text, url }` field |
-| `sarif` | `_build_sarif` | `runs[0].invocations[0].notifications[]` carries the disclaimer |
+| `sarif` | `build_sarif` | `runs[0].invocations[0].notifications[]` carries the disclaimer |
 | `pr-comment` (subcommand) | `pr_comment_renderer.render_pr_comment` | Field allowlist: only safe fields rendered |
 
 The disclaimer text is sourced from [`entities/disclaimer.py`](../../src/spectra/entities/disclaimer.py) — single source of truth across all four formats.

@@ -20,6 +20,7 @@ import yaml
 from rich.console import Console
 
 from spectra.adapters.brand import AMBER, GREEN, RED, VIOLET
+from spectra.adapters.safe_write import write_output
 from spectra.entities.models import (
     Approver,
     Waiver,
@@ -161,10 +162,7 @@ def _append_approver(path: Path, approver: Approver) -> None:
     # Replace existing entry with same name so re-registration is idempotent
     entries: list[dict[str, str]] = [e for e in existing if isinstance(e, dict) and e.get("name") != approver.name]
     entries.append({"name": approver.name, "email": approver.email, "public_key": approver.public_key})
-    path.write_text(
-        yaml.safe_dump({"version": 1, "approvers": entries}, sort_keys=False),
-        encoding="utf-8",
-    )
+    write_output(path, yaml.safe_dump({"version": 1, "approvers": entries}, sort_keys=False))
 
 
 def _read_yaml_or_default(path: Path, *, default: dict[str, object]) -> dict[str, object]:
@@ -256,10 +254,7 @@ def _append_waiver(path: Path, waiver: Waiver) -> None:
             "signature": waiver.signature,
         }
     )
-    path.write_text(
-        yaml.safe_dump({"version": 1, "waivers": entries}, sort_keys=False),
-        encoding="utf-8",
-    )
+    write_output(path, yaml.safe_dump({"version": 1, "waivers": entries}, sort_keys=False))
 
 
 __all__ = [

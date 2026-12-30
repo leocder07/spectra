@@ -8,8 +8,8 @@ We patch only the latest minor release. Older minors receive security fixes only
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 0.4.x   | Yes                |
-| < 0.4   | No — please upgrade |
+| 0.9.x   | Yes                |
+| < 0.9   | No — please upgrade |
 
 The `pip install spectra-ai` install path always resolves to a supported version.
 

@@ -417,3 +417,11 @@ class TestPresentScorecard:
         output = buf.getvalue()
         # Panel has border characters
         assert "\u2500" in output or "\u2502" in output or "\u256d" in output
+
+
+def test_compromised_scan_warns_on_the_terminal() -> None:
+    console, buf = _console_and_buf()
+    report = _make_report()
+    report.is_compromised = True
+    present_scorecard(report, console)
+    assert "do not rely on this grade" in buf.getvalue()

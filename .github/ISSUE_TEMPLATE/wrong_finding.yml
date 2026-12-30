@@ -1,0 +1,47 @@
+name: Wrong finding or grade
+description: Spectra reported something that isn't true, missed something, or gave a grade that makes no sense
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What was wrong?
+      options:
+        - It reported a problem that isn't there
+        - It missed a real problem
+        - The severity is too high or too low
+        - The grade doesn't match the findings
+    validations:
+      required: true
+  - type: dropdown
+    id: command
+    attributes:
+      label: Which command?
+      options:
+        - spectra analyze
+        - spectra ai-lint
+    validations:
+      required: true
+  - type: textarea
+    id: finding
+    attributes:
+      label: The finding
+      description: >-
+        Paste its title, severity and description. Remove code or paths you can't
+        share. If it describes an unfixed vulnerability in a project, report it to
+        that project privately and leave the details out here.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it wrong?
+      description: A short code snippet, or a link to the line in a public repo, is ideal.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Spectra version, and the model if you changed it
+      placeholder: 0.9.6, default model
+    validations:
+      required: true

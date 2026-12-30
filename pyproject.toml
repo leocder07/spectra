@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "spectra-ai"
 version = "0.9.6"
-description = "8 AI agents analyze your entire repository in under 5 minutes"
+description = "8 AI agents grade your repository on six dimensions and gate your pull requests"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.12"
@@ -191,7 +191,7 @@ disallow_untyped_defs = false
 disallow_any_generics = false
 
 [[tool.mypy.overrides]]
-module = ["git.*", "tiktoken.*", "yaml.*", "yaml"]
+module = ["git.*", "tiktoken.*", "yaml.*", "yaml", "pysqlcipher3.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

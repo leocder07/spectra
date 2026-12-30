@@ -13,12 +13,17 @@ at-a-glance ADR index.
 
 from __future__ import annotations
 
+import logging
+import math
 import secrets
 
 from spectra.entities.enums import AgentRole, Dimension, coerce_severity
+from spectra.entities.errors import ERRORS, AgentError
 from spectra.entities.models import MIN_CONFIDENCE, FileLocation, Finding
 from spectra.infrastructure.agents.base_agent import BaseAgent
 from spectra.use_cases.interfaces import LLMGateway
+
+_LOG = logging.getLogger("spectra.agents")
 
 
 class SpecialistAgent(BaseAgent):
@@ -98,29 +103,48 @@ class SpecialistAgent(BaseAgent):
         )
 
     def validate_output(self, parsed: dict[str, list[dict[str, str | int | float]]]) -> tuple[Finding, ...]:
-        raw_findings = parsed.get("findings", [])
+        entries = parsed.get("findings")
+        if not isinstance(entries, list):
+            # No findings list is a broken answer, not a clean review.
+            raise AgentError(ERRORS["SPEC-005"])
         validated: list[Finding] = []
-
-        for i, f in enumerate(raw_findings):
-            confidence = float(f.get("confidence", 0.0))
-            if confidence < MIN_CONFIDENCE:
+        malformed = 0
+        for i, raw in enumerate(entries):
+            try:
+                finding = self._build_finding(i, raw)
+            except (AttributeError, OverflowError, TypeError, ValueError) as exc:
+                # One malformed entry must not discard the agent's other findings.
+                _LOG.warning("%s: dropped malformed finding %d: %s", self._role, i, type(exc).__name__)
+                malformed += 1
                 continue
-            validated.append(
-                Finding(
-                    id=f"{self._id_prefix}-{i:03d}",
-                    dimension=self._dimension,
-                    severity=coerce_severity(str(f.get("severity", "info"))),
-                    title=str(f.get("title", "")),
-                    description=str(f.get("description", "")),
-                    location=FileLocation(
-                        file_path=str(f.get("file_path", "")),
-                        line_start=int(f.get("line_start", 0)),
-                        line_end=int(f.get("line_end", 0)) or None,
-                    ),
-                    recommendation=str(f.get("recommendation", "")),
-                    agent_role=self._role,
-                    confidence=confidence,
-                    estimated_hours=float(f.get("estimated_hours", 0.0)),
-                )
-            )
+            if finding.confidence >= MIN_CONFIDENCE:
+                validated.append(finding)
+        if entries and malformed == len(entries):
+            raise AgentError(ERRORS["SPEC-005"])
         return tuple(validated)
+
+    def _build_finding(self, index: int, raw: dict[str, str | int | float]) -> Finding:
+        """Build one finding; a JSON null counts as a missing field."""
+        f = {key: value for key, value in raw.items() if value is not None}
+        return Finding(
+            id=f"{self._id_prefix}-{index:03d}",
+            dimension=self._dimension,
+            severity=coerce_severity(str(f.get("severity", "info"))),
+            title=str(f.get("title", "")),
+            description=str(f.get("description", "")),
+            location=FileLocation(
+                file_path=str(f.get("file_path", "")),
+                line_start=int(f.get("line_start", 0)),
+                line_end=int(f.get("line_end", 0)) or None,
+            ),
+            recommendation=str(f.get("recommendation", "")),
+            agent_role=self._role,
+            confidence=float(f.get("confidence", 0.0)),
+            estimated_hours=_hours(f.get("estimated_hours", 0.0)),
+        )
+
+
+def _hours(value: str | int | float) -> float:
+    """Return the estimate, or 0 for NaN, infinite and negative values."""
+    hours = float(value)
+    return hours if math.isfinite(hours) and hours >= 0 else 0.0
