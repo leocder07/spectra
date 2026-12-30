@@ -469,8 +469,9 @@ class TestCloneEnvHardening:
             assert env.get("GIT_TERMINAL_PROMPT") == "0"
             assert env.get("GIT_ASKPASS") == "/bin/true"
             assert env.get("GCM_INTERACTIVE") == "Never"
-            # Must NOT silently disable TLS verification.
-            assert env.get("GIT_SSL_NO_VERIFY") == "false"
+            # Git turns TLS checks off when this key exists, whatever its value.
+            assert "GIT_SSL_NO_VERIFY" not in env
+            assert "--config http.sslVerify=true" in kwargs["multi_options"]
 
     @pytest.mark.asyncio
     async def test_clone_env_isolates_home_and_xdg_config(self, adapter: GitAdapter, tmp_path):
@@ -570,3 +571,83 @@ class TestIntermediateSymlinkBypass:
 
         # Should not raise — the linkdir must be skipped, not descended.
         await adapter.validate_repo_size(str(repo))
+
+
+class TestCloneChecksTls:
+    """A real git process must refuse a server whose certificate is not trusted."""
+
+    @pytest.fixture
+    def untrusted_https_url(self, tmp_path):
+        import datetime
+        import http.server
+        import ssl
+        import threading
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.x509.oid import NameOID
+
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+        now = datetime.datetime.now(datetime.UTC)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(days=1))
+            .not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName("localhost")]), critical=False)
+            .sign(key, hashes.SHA256())
+        )
+        pem = tmp_path / "server.pem"
+        pem.write_bytes(
+            key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+            + cert.public_bytes(serialization.Encoding.PEM)
+        )
+        requests: list[str] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                requests.append(self.path)
+                self.send_error(404)
+
+            def log_message(self, *_args: object) -> None:
+                return
+
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(pem)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"https://localhost:{server.server_port}/repo.git", requests
+        server.shutdown()
+        server.server_close()
+
+    @pytest.mark.asyncio
+    async def test_clone_refuses_untrusted_certificate(
+        self, adapter: GitAdapter, tmp_path, untrusted_https_url, monkeypatch
+    ):
+        url, requests = untrusted_https_url
+        monkeypatch.setattr("spectra.infrastructure.git_adapter._is_private_ip", lambda _host: False)
+        monkeypatch.setenv("NO_PROXY", "localhost")
+        monkeypatch.setenv("no_proxy", "localhost")
+        monkeypatch.delenv("GIT_SSL_NO_VERIFY", raising=False)
+        with pytest.raises(GitError):
+            await adapter.clone(url, str(tmp_path / "out"))
+        assert requests == [], "git spoke HTTP to a server it could not authenticate"
+
+    @pytest.mark.asyncio
+    async def test_user_opt_out_is_logged(self, adapter: GitAdapter, tmp_path, monkeypatch, caplog):
+        from unittest.mock import patch
+
+        monkeypatch.setenv("GIT_SSL_NO_VERIFY", "1")
+        with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from"):
+            await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
+        assert "GIT_SSL_NO_VERIFY" in caplog.text

@@ -43,6 +43,7 @@ from spectra.entities.errors import (
     SpectraRetryError,
 )
 from spectra.entities.models import AnalysisReport, CacheStats, RepoRegistryEntry, ReportSummary, Violation
+from spectra.entities.receipt import compute_report_hash
 from spectra.use_cases.interfaces import CachePort, NotifierPort, RepoRegistryPort, ReportStorePort, is_local_path
 from spectra.use_cases.manage_portfolio import (
     PortfolioScanPlan,
@@ -1076,8 +1077,9 @@ def verify(
 ) -> None:
     """Verify the Ed25519 receipt embedded in a JSON report.
 
-    Exits 0 when the signature matches and the score-card hash is intact;
-    exits 1 with a brand-voice failure line on any mismatch.
+    Exits 0 when the signature matches and the report is unchanged; exits 1
+    with a brand-voice failure line on any mismatch. Receipts from v0.9.6 and
+    earlier cover only the score card, and the output says so.
     """
     if _verifier is None:
         console.print(f"[{RED}]✗[/] Not initialized: run via spectra entry point")
@@ -1087,11 +1089,16 @@ def verify(
     receipt = _extract_receipt(report)
     pub_pem = _load_pub_pem(key)
     valid, hash_match = _verify_receipt(report, receipt, pub_pem)
-    if valid and hash_match:
+    body_match = _report_body_matches(raw, receipt)
+    if valid and hash_match and body_match:
         console.print(f"  [{GREEN}]✓[/] receipt verified for scan {receipt.scan_id[:8]}")
+        if not receipt.report_hash:
+            console.print(f"  [{AMBER}]![/] older receipt: covers the score card, not the findings")
         return
     if not hash_match:
         console.print(f"[{RED}]✗[/] score card hash mismatch: report mutated since signing")
+    elif not body_match:
+        console.print(f"[{RED}]✗[/] report hash mismatch: report mutated since signing")
     else:
         console.print(f"[{RED}]✗[/] receipt signature invalid")
     raise typer.Exit(code=1)
@@ -1147,6 +1154,13 @@ def _verify_receipt(
     expected_hash = _compute_score_card_hash(report.score_card)
     hash_ok = expected_hash == getattr(receipt, "score_card_hash", "")
     return (sig_ok, hash_ok)
+
+
+def _report_body_matches(raw: str, receipt: _ReceiptShape) -> bool:
+    """Compare the file's own JSON with the signed hash; True for older receipts."""
+    if not receipt.report_hash:
+        return True
+    return compute_report_hash(_json.loads(raw)) == receipt.report_hash
 
 
 def _compute_score_card_hash(score_card: object) -> str:

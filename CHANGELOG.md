@@ -18,6 +18,25 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   the host.
 - Error messages for a wrong webhook URL show its host, not the full URL, and a
   crash no longer prints local variables with older Typer versions.
+- **HTTPS clones check the server's certificate again.** Spectra set
+  `GIT_SSL_NO_VERIFY=false`, and git turns the check off whenever that variable
+  exists. If your git server uses a private certificate authority, set
+  `GIT_SSL_CAINFO` to its certificate file.
+- **GitHub Action:** files in the scanned repo can no longer run code in the
+  grade step or replace the report, inputs are no longer pasted into scripts,
+  and the PR comment step only updates comments written by a bot.
+- **Pre-flight secret scan:** also finds PKCS#8, encrypted and PGP private keys,
+  the other GitHub token types, temporary AWS keys and OpenAI keys. A scan that
+  passed before can now stop with SPEC-011.
+- **Nested `.gitignore` files** now work as they do in git. A pattern without a
+  slash was only applied to the folder holding the file, so ignored files
+  further down could be sent to the model.
+- **`spectra verify` covers the whole report.** The receipt only signed the
+  score card, so findings could be edited unnoticed. Older reports still
+  verify, with a note that their findings are not covered.
+- `SPECTRA_APPROVERS_FILE` names a trusted list of waiver approvers outside the
+  scanned repo. Without it, a pull request can add its own approver, so set it
+  if you use waivers to gate pull requests.
 
 ### Fixed
 - **All agents failed:** the scan now stops with SPEC-007 and exit code 1. It

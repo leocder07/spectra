@@ -106,7 +106,7 @@ from spectra.entities.models import (
     score_to_grade,
     supports_effort,
 )
-from spectra.entities.receipt import ScanReceipt
+from spectra.entities.receipt import ScanReceipt, compute_report_hash
 
 __all__ = [
     "DEFAULT_DIMENSION_SCORE",
@@ -179,6 +179,7 @@ __all__ = [
     "ViolationKind",
     "Waiver",
     "compute_finding_signature",
+    "compute_report_hash",
     "disclaimer_payload",
     "estimate_cache_savings",
     "estimate_cost",

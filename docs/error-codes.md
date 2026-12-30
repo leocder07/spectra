@@ -159,8 +159,8 @@ proceeds without the cache.
 
 **Name:** Secret detected in workspace
 **When it fires:** The pre-flight scan found one or more potential
-secrets (AWS access key, GitHub PAT, Anthropic key, bearer token, Slack
-webhook, RSA / OpenSSH private key, or anything matching the `.env*`
+secrets (AWS access key, GitHub token, Anthropic or OpenAI key, bearer
+token, Slack webhook, private key, or anything matching the `.env*`
 heuristic).
 **What to do:** Either remove the secrets and rerun, add the offending
 file to `.gitignore` / `.spectraignore`, or rerun with `--allow-secrets`

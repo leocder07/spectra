@@ -107,9 +107,11 @@ runs:
 
     - name: Install spectra-ai
       shell: bash
+      env:
+        SPECTRA_VERSION: ${{ inputs.spectra-version }}
       run: |
-        if [ -n "${{ inputs.spectra-version }}" ]; then
-          pip install --upgrade "spectra-ai==${{ inputs.spectra-version }}"
+        if [ -n "${SPECTRA_VERSION}" ]; then
+          pip install --upgrade "spectra-ai==${SPECTRA_VERSION}"
         else
           pip install --upgrade "spectra-ai"
         fi
@@ -153,11 +155,20 @@ runs:
       shell: bash
       env:
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        TARGET: ${{ inputs.path }}
+        EXT: ${{ inputs.format }}
+        QUICK_MODE: ${{ inputs.quick-mode }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MIN_SCORE: ${{ inputs.min-score }}
       run: |
+        case "${EXT}" in
+          json|html|sarif) ;;
+          *)
+            echo "::error::Spectra supports format json, html or sarif"
+            exit 2
+            ;;
+        esac
         set +e
-        TARGET="${{ inputs.path }}"
-
-        EXT="${{ inputs.format }}"
         # `spectra analyze` suffixes --output with the report classification
         # (capability #56): `--output spectra-report.json` is written to
         # `spectra-report-confidential.json`. Read back the suffixed path, or
@@ -165,8 +176,11 @@ runs:
         OUTPUT_ARG="spectra-report.${EXT}"
         REPORT_PATH="spectra-report-confidential.${EXT}"
 
+        # A report committed to the repo must never pass for this run's result.
+        rm -rf -- "${REPORT_PATH}"
+
         QUICK_FLAG=""
-        if [ "${{ inputs.quick-mode }}" = "true" ]; then
+        if [ "${QUICK_MODE}" = "true" ]; then
           QUICK_FLAG="--quick"
         fi
 
@@ -174,8 +188,8 @@ runs:
           ${QUICK_FLAG} \
           --format "${EXT}" \
           --output "${OUTPUT_ARG}" \
-          --fail-on "${{ inputs.fail-on }}" \
-          --min-score "${{ inputs.min-score }}"
+          --fail-on "${FAIL_ON}" \
+          --min-score "${MIN_SCORE}"
         EXIT_CODE=$?
         set -e
 
@@ -190,11 +204,17 @@ runs:
       id: parse
       if: ${{ inputs.mode == 'analyze' }}
       shell: bash
+      env:
+        REPORT: ${{ steps.run.outputs.report_path }}
+        FORMAT: ${{ inputs.format }}
+      # `python3 -I` keeps the scanned repo off the import path: without it, a
+      # `json.py` in the repo would run here.
       run: |
-        REPORT="${{ steps.run.outputs.report_path }}"
-        if [ "${{ inputs.format }}" = "json" ] && [ -f "${REPORT}" ]; then
-          GRADE=$(python3 -c "import json; r=json.load(open('${REPORT}')); print(r.get('score_card',{}).get('overall_grade','N/A'))")
-          SCORE=$(python3 -c "import json; r=json.load(open('${REPORT}')); print(r.get('score_card',{}).get('overall_score','0'))")
+        if [ "${FORMAT}" = "json" ] && [ -f "${REPORT}" ]; then
+          GRADE=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('score_card',{}).get('overall_grade','N/A'))" "${REPORT}")
+          SCORE=$(python3 -I -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('score_card',{}).get('overall_score','0'))" "${REPORT}")
+          [[ "${GRADE}" =~ ^[A-F][+-]?$ ]] || GRADE="N/A"
+          [[ "${SCORE}" =~ ^[0-9]+(\.[0-9]+)?$ ]] || SCORE="0"
         else
           GRADE="N/A"
           SCORE="0"
@@ -235,12 +255,17 @@ runs:
           const MARKER = '<!-- SPECTRA -->';
           const body = fs.readFileSync(process.env.BODY_FILE, 'utf8');
 
-          const { data: comments } = await github.rest.issues.listComments({
+          const comments = await github.paginate(github.rest.issues.listComments, {
             owner: context.repo.owner,
             repo: context.repo.repo,
             issue_number: context.issue.number,
+            per_page: 100,
           });
-          const existing = comments.find(c => c.body && c.body.includes(MARKER));
+          // Only reuse a bot's comment. Anyone can post the marker, and the
+          // author of a comment can edit it after Spectra writes to it.
+          const existing = comments.find(
+            c => c.user?.type === 'Bot' && c.body && c.body.includes(MARKER)
+          );
 
           if (existing) {
             await github.rest.issues.updateComment({
@@ -275,13 +300,16 @@ runs:
     - name: Enforce gate
       if: ${{ inputs.mode == 'analyze' }}
       shell: bash
+      env:
+        CODE: ${{ steps.run.outputs.exit_code }}
+        GRADE: ${{ steps.parse.outputs.grade }}
+        SCORE: ${{ steps.parse.outputs.score }}
       run: |
-        CODE="${{ steps.run.outputs.exit_code }}"
         if [ "${CODE}" != "0" ]; then
-          echo "✗ Spectra gate failed (grade ${{ steps.parse.outputs.grade }}, score ${{ steps.parse.outputs.score }}). See the report above."
+          echo "✗ Spectra gate failed (grade ${GRADE}, score ${SCORE}). See the report above."
           exit "${CODE}"
         fi
-        echo "✓ Spectra gate passed (grade ${{ steps.parse.outputs.grade }}, score ${{ steps.parse.outputs.score }})."
+        echo "✓ Spectra gate passed (grade ${GRADE}, score ${SCORE})."
 
     - name: Enforce ai-lint gate
       if: ${{ inputs.mode == 'ai-lint' }}

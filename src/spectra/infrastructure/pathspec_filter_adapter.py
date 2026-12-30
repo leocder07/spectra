@@ -25,9 +25,12 @@ imports the third-party ``pathspec`` library and from ``__future__``.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pathspec
+
+_GLOB_CHARS = re.compile(r"([\\*?\[\]!#])")
 
 
 def _read_patterns(path: Path) -> list[str]:
@@ -69,16 +72,21 @@ def _prefixed(patterns: list[str], dir_prefix: str) -> list[str]:
     """
     if not dir_prefix:
         return patterns
-    prefix = dir_prefix.rstrip("/") + "/"
+    prefix = _GLOB_CHARS.sub(r"\\\1", dir_prefix.rstrip("/")) + "/"
     return [_prefix_one(pat, prefix) for pat in patterns]
 
 
 def _prefix_one(pattern: str, prefix: str) -> str:
-    """Add ``prefix`` to a single pattern, preserving negation and anchoring."""
+    """Add ``prefix`` to a single pattern, preserving negation and anchoring.
+
+    Git matches a pattern without a leading or middle slash at any depth
+    below its ``.gitignore``, so those need ``**/`` after the prefix.
+    """
     negated = pattern.startswith("!")
     body = pattern[1:] if negated else pattern
+    any_depth = "/" not in body.rstrip("/")
     body = body.removeprefix("/")
-    out = f"{prefix}{body}"
+    out = f"{prefix}**/{body}" if any_depth else f"{prefix}{body}"
     return f"!{out}" if negated else out
 
 

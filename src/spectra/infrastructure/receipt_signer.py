@@ -27,9 +27,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 )
 
 from spectra.entities.audit import new_event_id
-from spectra.entities.receipt import ScanReceipt
+from spectra.entities.receipt import ScanReceipt, compute_report_hash
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from spectra.entities.models import AnalysisReport, ScoreCard
 
 _LOG = logging.getLogger("spectra.receipt")
@@ -121,6 +123,7 @@ class ReceiptSigner:
         *,
         scan_id: str | None = None,
         timestamp: datetime | None = None,
+        body: Mapping[str, object] | None = None,
     ) -> ScanReceipt:
         """Produce a signed receipt for ``report``.
 
@@ -129,6 +132,8 @@ class ReceiptSigner:
             scan_id: Optional pre-existing scan id to bind. When omitted
                 the signer mints a new UUIDv7-shaped id.
             timestamp: Optional issue timestamp. Defaults to ``datetime.now(UTC)``.
+            body: The JSON body that will be written, when it differs from
+                ``report`` (public reports are redacted). Its hash is signed.
         """
         private_key = self._ensure_keypair()
         public_key = private_key.public_key()
@@ -142,6 +147,8 @@ class ReceiptSigner:
             report,
             public_key,
         )
+        report_hash = compute_report_hash(body if body is not None else report.model_dump(mode="json"))
+        receipt = receipt.model_copy(update={"report_hash": report_hash})
         signature = private_key.sign(receipt.signed_payload_bytes())
         return receipt.model_copy(update={"signature": signature.hex()})
 
