@@ -63,7 +63,7 @@ spectra analyze https://github.com/your/repo        # or a local path: spectra a
 
 When it finishes, open `spectra-report-confidential.html`. That file name carries the report classification; use `--classification public` for a redacted, shareable summary.
 
-**Time and cost.** A full run takes about 5 to 10 minutes and costs a few dollars in Anthropic API usage, which goes to your own Anthropic account. On the recorded [leaderboard runs](docs/launch/leaderboard.md) it was $2.61 to $9.02 and 388 to 604 seconds per repo. `--quick` skips the critic pass. `--max-cost-usd 5` stops the run once spend reaches $5. It checks between agent calls, so the final total can go slightly over.
+**Time and cost.** A full run takes about 5 to 10 minutes and costs a few dollars in Anthropic API usage, which goes to your own Anthropic account. On the recorded [leaderboard runs](docs/launch/leaderboard.md) it was $2.61 to $9.02 and 388 to 604 seconds per repo. `--quick` skips the critic pass. `--max-cost-usd 5` skips any agent that would take the run past an estimated $5, and you get a partial report. The estimate can be slightly off, so for a hard limit, use an API key from an Anthropic workspace with a spend limit. In 0.9.6 and older, a normal run ignores this limit.
 
 Useful variations:
 
@@ -89,6 +89,8 @@ on:
     branches: [main]
 jobs:
   spectra:
+    # Fork PRs can't read your secrets, so skip them instead of failing.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -102,11 +104,11 @@ jobs:
           min-score: 70        # optional: fail below 70/100
 ```
 
-Then add `ANTHROPIC_API_KEY` under **Settings → Secrets and variables → Actions**. GitHub doesn't pass secrets to workflows from fork PRs, so outside contributors can't spend your key.
+Then add `ANTHROPIC_API_KEY` under **Settings → Secrets and variables → Actions**. GitHub doesn't pass secrets to workflows from fork PRs, so outside contributors can't spend your key, and the `if` line skips the job for them.
 
 The comment updates in place on every push instead of piling up. Set `format: sarif` and grant `security-events: write` to send findings to the Security tab instead. All inputs, outputs and recipes: [docs/github-action.md](docs/github-action.md).
 
-**No API key?** Set `mode: ai-lint` to check your workflows and agent files for untrusted text reaching AI agents. It makes no model call, needs no secret and runs on fork PRs. There is a pre-commit hook too: [docs/ai-lint.md](docs/ai-lint.md).
+**No API key?** Set `mode: ai-lint` to check your workflows and agent files for untrusted text reaching AI agents. It makes no model call and needs no secret, so it can run on fork PRs too: leave out the `if` line above, or copy the [ready-made workflow](docs/ai-lint.md#run-it-in-ci-without-an-api-key). There is a pre-commit hook too: [docs/ai-lint.md](docs/ai-lint.md).
 
 This repo runs the `ai-lint` mode on its own pull requests. The graded mode is [set up here too](docs/dogfooding.md), but is waiting for an API key.
 
@@ -114,23 +116,23 @@ This repo runs the `ai-lint` mode on its own pull requests. The graded mode is [
 
 ## How it works
 
-A planner agent reads the file tree (never the code) and splits the work. Six specialist agents (architecture, security, quality, documentation, dependencies, performance) analyze the code in parallel. A critic agent re-checks every finding and drops the ones it can't support. You get a weighted A+ to F score, a self-contained HTML report, and JSON or SARIF for CI. All agents run on Claude Opus 4.7.
+A planner agent reads the file tree (never the code) and splits the work. Six specialist agents (architecture, security, quality, documentation, dependencies, performance) analyze the code in parallel. A critic agent then reviews the list of findings, and can reject one or change its severity. It works from the findings, not from the source code, so check a finding yourself before you act on it. You get a weighted A+ to F score, an HTML report, and JSON or SARIF for CI. All agents run on Claude Opus 4.7.
 
 **What the agents read.** Every run covers the full file tree, but not every file's contents. Spectra picks up to 20 files, 100,000 tokens in total: entry points first, then manifests such as `pyproject.toml`, then the rest of the source. It reads Python, JavaScript, TypeScript, Go, Rust, Java and Ruby. On a large repo, treat the grade as a reading of its core files, not of every line.
 
 **What you get from a run:**
 
 - **A weighted scorecard.** Six dimension scores and an overall grade.
-- **Reports for people and for CI.** A single HTML file with charts, plus JSON and SARIF.
+- **Reports for people and for CI.** One HTML file with charts, plus JSON and SARIF.
 - **CI gates.** `--fail-on <severity>` and `--min-score <n>` set the exit code, so a pipeline can block a merge.
-- **Cost controls.** Every report shows tokens and dollars spent. `--max-cost-usd` and `--max-cost-per-hour` stop a run between agent calls once a budget is reached (best effort, not an exact limit).
+- **Cost controls.** Every report shows the tokens used and the estimated cost in dollars. `--max-cost-usd` and `--max-cost-per-hour` skip agents that would not fit the budget. You then get a partial report and exit code 1.
 
 <details>
 <summary><b>More: caching, signed reports, secret scan, memory</b></summary>
 <br>
 
 - **Incremental cache.** Spectra reuses results for the parts of a repo that haven't changed. Manage it with `spectra cache stats | clear | prune`.
-- **Signed reports.** JSON reports carry an Ed25519 receipt; check one with `spectra verify`.
+- **Signed reports.** JSON reports carry an Ed25519 receipt when the machine has a working system keyring. Many CI runners don't, and the report is then unsigned. Check one with `spectra verify`.
 - **Pre-flight secret scan.** Spectra stops before any API call if it finds credential-shaped strings (SPEC-011). Exclude fixture files with a `.spectraignore`.
 - **Memory across scans.** Each scan records what it found, and the next scan reads that context. See [docs/memory.md](docs/memory.md).
 
@@ -183,7 +185,7 @@ All five were scored by v0.7.0. [Scoring changed in v0.9.4](CHANGELOG.md), so a 
 
 ### Privacy
 
-Spectra runs on your machine or your CI runner. The only outbound data flow is to Anthropic's API, under your own Anthropic agreement. For procurement and legal review there is a template [Data Processing Addendum](docs/legal/DPA.md), a [sub-processor list](docs/legal/SUBPROCESSORS.md) and a [data flow diagram](docs/legal/DATA_FLOW.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+Spectra runs on your machine or your CI runner. By default, the code it reads is sent only to Anthropic's API, under your own Anthropic agreement. Optional features such as a remote cache, tracing or webhooks send data where you point them. Opening an HTML report loads fonts from Google, and a diagram library from jsDelivr if a finding contains a diagram. For procurement and legal review there is a template [Data Processing Addendum](docs/legal/DPA.md), a [sub-processor list](docs/legal/SUBPROCESSORS.md) and a [data flow diagram](docs/legal/DATA_FLOW.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ---
 

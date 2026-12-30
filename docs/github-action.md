@@ -9,7 +9,8 @@ with the grade and top findings.
 > [dogfooding.md](dogfooding.md) for the workflow, the secret it needs, and
 > how fork PRs are handled. In short: on the `pull_request` event GitHub
 > does not pass repository secrets to workflows from forks, so outside
-> contributors cannot spend your key; their PRs simply skip the job.
+> contributors cannot spend your key. The `if` line in the example skips the
+> job for them; without it, the job fails for lack of a key.
 
 ## Quickstart
 
@@ -21,6 +22,8 @@ on: pull_request
 permissions: { contents: read, pull-requests: write }
 jobs:
   spectra:
+    # Fork PRs can't read your secrets, so skip them instead of failing.
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +74,10 @@ If you set `comment-on-pr: "false"` you can drop `pull-requests: write`.
 | `spectra-version`   | no       | (latest) | Pin a specific `spectra-ai` version (e.g. `0.1.0`).                                                              |
 | `fail-on`           | no       | `critical` | Severity gate. Exit 1 when any finding sits at or above this level. One of `critical`, `high`, `medium`, `low`, `none`. |
 | `min-score`         | no       | `0`      | Quality gate. Exit 1 when the overall weighted score (0-100) is below this floor. `0` disables it.              |
+
+If two or more agents fail, the job fails whatever `fail-on` and `min-score`
+say. If all of them fail, there is no report, grade or new PR comment. See
+[SPEC-007](error-codes.md#spec-007).
 
 ## Outputs
 
@@ -178,10 +185,8 @@ on a medium repo (the v0.6.0 self-scan came in at $5.99 / 244s wall on
 458K tokens). Use `quick-mode: "true"` to skip the CritiqueAgent stage
 and save ~25-40s per run, or set `fail-on: high` (or stricter) to gate
 the build on severity rather than absolute score. For a hard dollar cap,
-invoke `spectra analyze --max-cost-usd <FLOAT>` directly in a custom
-step instead of using this composite Action — the action surface is
-intentionally minimal and does not yet expose `--max-cost-usd` as an
-input (open an issue if you need it).
+use an API key from an Anthropic workspace with a spend limit. The Action has
+no input for the CLI's `--max-cost-usd` flag.
 
 ## Troubleshooting
 

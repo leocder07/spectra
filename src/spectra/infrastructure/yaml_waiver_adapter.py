@@ -31,22 +31,19 @@ Failure mode:
 
 from __future__ import annotations
 
-import json
 import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import yaml
 from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
-)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import ValidationError
 
 from spectra.entities.errors import ERRORS, AgentError
 from spectra.entities.models import Approver, Waiver
+from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
+from spectra.use_cases.waiver_signing import canonical_waiver_payload, sign_waiver
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -55,50 +52,9 @@ if TYPE_CHECKING:
 _LOG = logging.getLogger("spectra.waiver")
 
 
-def canonical_waiver_payload(waiver: Waiver) -> bytes:
-    """Return the deterministic byte payload that gets signed.
-
-    Excludes the ``signature`` field (it cannot reference itself) and
-    serialises the remaining fields as sorted-key JSON. Datetimes are
-    rendered as ISO-8601 with explicit UTC offset so cross-platform
-    re-encoding round-trips bit-for-bit.
-
-    Args:
-        waiver: The waiver to canonicalize.
-
-    Returns:
-        UTF-8 encoded bytes ready for Ed25519 signing or verification.
-    """
-    payload = {
-        "repo_signature": waiver.repo_signature,
-        "finding_signature": waiver.finding_signature,
-        "reason": waiver.reason,
-        "waived_by": waiver.waived_by,
-        "waived_at": waiver.waived_at.isoformat(),
-        "expires_at": waiver.expires_at.isoformat(),
-    }
-    return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-
-
 def generate_keypair() -> tuple[str, str]:
-    """Mint a fresh Ed25519 keypair.
-
-    Returns:
-        ``(private_hex, public_hex)`` — both 64-char hex strings (the
-        public key is always 32 bytes / 64 hex; the private key seed
-        is also 32 bytes / 64 hex).
-    """
-    priv = Ed25519PrivateKey.generate()
-    priv_bytes = priv.private_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PrivateFormat.Raw,
-        encryption_algorithm=serialization.NoEncryption(),
-    )
-    pub_bytes = priv.public_key().public_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PublicFormat.Raw,
-    )
-    return priv_bytes.hex(), pub_bytes.hex()
+    """Mint a fresh Ed25519 keypair as ``(private_hex, public_hex)``."""
+    return Ed25519SignerAdapter().generate_keypair()
 
 
 class YamlWaiverAdapter:
@@ -201,17 +157,7 @@ class YamlWaiverAdapter:
         Returns:
             128-char hex Ed25519 signature.
         """
-        try:
-            priv_bytes = bytes.fromhex(private_hex)
-        except ValueError as exc:
-            msg = "private_hex must be 64-char hex"
-            raise ValueError(msg) from exc
-        if len(priv_bytes) != 32:
-            msg = "private key must be 32 bytes (64 hex chars)"
-            raise ValueError(msg)
-        priv = Ed25519PrivateKey.from_private_bytes(priv_bytes)
-        sig = priv.sign(canonical_waiver_payload(waiver))
-        return sig.hex()
+        return sign_waiver(waiver, private_hex, Ed25519SignerAdapter()).signature
 
     # ── private ──────────────────────────────────────────────
 

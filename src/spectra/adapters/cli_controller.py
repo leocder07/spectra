@@ -32,7 +32,7 @@ from spectra.adapters.analysis_presenter import present_scorecard
 from spectra.adapters.brand import AMBER, GREEN, RED, VIOLET
 from spectra.adapters.pr_comment_renderer import render_pr_comment
 from spectra.adapters.waiver_cli import approver_app, waive_command
-from spectra.entities.enums import Severity
+from spectra.entities.enums import CostWindow, Severity
 from spectra.entities.errors import (
     ERRORS,
     AgentError,
@@ -42,7 +42,14 @@ from spectra.entities.errors import (
     SecretDetectedError,
     SpectraRetryError,
 )
-from spectra.entities.models import AnalysisReport, CacheStats, RepoRegistryEntry, ReportSummary, Violation
+from spectra.entities.models import (
+    AnalysisReport,
+    CacheStats,
+    CostLimitStop,
+    RepoRegistryEntry,
+    ReportSummary,
+    Violation,
+)
 from spectra.use_cases.interfaces import CachePort, NotifierPort, RepoRegistryPort, ReportStorePort, is_local_path
 from spectra.use_cases.manage_portfolio import (
     PortfolioScanPlan,
@@ -64,6 +71,8 @@ app = typer.Typer(
     help="8 AI agents analyze your entire repository in under 5 minutes",
     add_completion=False,
     no_args_is_help=True,
+    # Older Typer versions print local variables, secrets included, on a crash.
+    pretty_exceptions_show_locals=False,
 )
 
 console = Console()
@@ -265,6 +274,7 @@ _default_public_key_path: Path | None = None
 _history_store_provider: Callable[[], ReportStorePort] | None = None
 _history_migrator: Callable[[], tuple[str, ...]] | None = None
 _portfolio_registry_provider: Callable[[], RepoRegistryPort] | None = None
+_notifier_factory: Callable[[str], NotifierPort] | None = None
 _portfolio_analyzer: Callable[[str], Awaitable[object]] | None = None
 
 
@@ -363,6 +373,16 @@ def set_portfolio_analyzer(
     """
     global _portfolio_analyzer  # noqa: PLW0603
     _portfolio_analyzer = analyzer
+
+
+def set_notifier_factory(factory: Callable[[str], NotifierPort] | None) -> None:
+    """Inject the webhook-URL to notifier factory used by ``spectra digest --notify``.
+
+    The factory raises ``ValueError`` for a host it does not support. Pass
+    ``None`` to clear it (used by the test fixture).
+    """
+    global _notifier_factory  # noqa: PLW0603
+    _notifier_factory = factory
 
 
 def set_shred_executor(executor: Callable[[], Path]) -> None:
@@ -722,12 +742,12 @@ def analyze(
     max_cost_usd: float | None = typer.Option(
         None,
         "--max-cost-usd",
-        help="Per-run cost cap (USD). Pipeline aborts (SPEC-014) when exceeded.",
+        help="Per-run cost cap (USD). Skips agents that do not fit; exits 1 with a partial report (SPEC-014).",
     ),
     max_cost_per_hour: float | None = typer.Option(
         None,
         "--max-cost-per-hour",
-        help="Rolling 1-hour cost cap (USD). Persists across runs via cache.db.",
+        help="Cost cap (USD) over all runs in the last hour that set this flag (SPEC-014).",
     ),
     cache_remote: str | None = typer.Option(
         None,
@@ -879,6 +899,8 @@ def analyze(
         raise typer.Exit(code=1)
 
     _print_summary(report, suffixed_output, fmt)
+    _exit_if_cost_stopped(report)
+    _exit_if_degraded(report)
 
     # Quality gate: exit 1 if score is below --min-score threshold
     if min_score > 0:
@@ -899,6 +921,38 @@ def analyze(
             f"\n[{RED}]✗[/] --fail-on={fail_on}: {offending} finding(s) at or above the {fail_on} severity threshold"
         )
         raise typer.Exit(code=1)
+
+
+_COST_FLAGS: dict[CostWindow, str] = {"run": "--max-cost-usd", "hour": "--max-cost-per-hour"}
+
+
+def _exit_if_cost_stopped(report: object) -> None:
+    """Exit 1 (SPEC-014) when a cost cap left agents out, whatever the gates say.
+
+    The partial report is already on disk. The gates must not pass on
+    dimensions nobody looked at.
+    """
+    stop = getattr(report, "cost_stop", None)
+    if not isinstance(stop, CostLimitStop):
+        return
+    console.print(f"[{RED}]✗[/] SPEC-014: next agent did not fit {_COST_FLAGS[stop.window]} {stop.limit_usd:.2f}")
+    console.print(f"  Spent ${stop.spent_usd:.2f}. Not run: {', '.join(stop.skipped_agents)}")
+    console.print("  The report is partial: raise the limit or narrow the scope")
+    raise typer.Exit(code=1)
+
+
+def _exit_if_degraded(report: object) -> None:
+    """Exit 1 (SPEC-007) when 2+ agents failed, whatever the gates say.
+
+    The partial report is already on disk. Without this the gates would pass
+    on dimensions nobody looked at.
+    """
+    if not getattr(report, "is_degraded", False):
+        return
+    failed = len(getattr(report, "degraded_dimensions", ()))
+    console.print(f"[{RED}]✗[/] SPEC-007: {failed} agents failed: the grade is partial, rerun the scan")
+    console.print(f"  [dim]docs: {_docs_link('SPEC-007')}[/]")
+    raise typer.Exit(code=1)
 
 
 def _print_policy_violations(violations: tuple[Violation, ...]) -> None:
@@ -985,7 +1039,7 @@ def _print_budget_exceeded(exc: BudgetExceededError) -> None:
     console.print(
         f"[{RED}]✗[/] {exc.error.code}: budget exceeded "
         f"(${exc.spent_usd:.2f} spent, ${exc.budget_usd:.2f} limit): "
-        f"rerun with --max-cost-usd <higher> or split scope"
+        f"rerun with {_COST_FLAGS[exc.window]} <higher> or split scope"
     )
     if exc.per_agent:
         for agent, cost in sorted(exc.per_agent.items(), key=lambda kv: -kv[1]):
@@ -1592,15 +1646,17 @@ def digest_command(
         severity=severity,
     )
     asyncio.run(safe_send(notifier, msg))
-    console.print(f"  [{GREEN}]✓[/] digest posted to {notify_webhook}")
+    # Never print the URL: anyone who has it can post to the channel.
+    console.print(f"  [{GREEN}]✓[/] digest posted to webhook")
 
 
 def _build_digest_notifier(webhook_url: str) -> tuple[NotifierPort | None, Severity]:
     """Auto-detect Slack/Teams from the URL and return (notifier, severity)."""
-    from spectra.infrastructure.notifiers import notifier_from_url
-
+    if _notifier_factory is None:
+        console.print(f"[{RED}]✗[/] notifier not initialized: run via the spectra entry point")
+        raise typer.Exit(code=1)
     try:
-        notifier = notifier_from_url(webhook_url)
+        notifier = _notifier_factory(webhook_url)
     except ValueError as exc:
         console.print(f"[{RED}]✗[/] {exc}")
         raise typer.Exit(code=1) from exc
@@ -1881,10 +1937,15 @@ async def _run_portfolio_scan(
     failed = 0
     for entry in plan.to_scan:
         try:
-            await analyzer(entry.repo_url)
+            report = await analyzer(entry.repo_url)
         except Exception as exc:
             failed += 1
             console.print(f"  [{RED}]✗[/] {entry.repo_url}: {type(exc).__name__}: {exc}")
+            continue
+        if getattr(report, "is_degraded", False):
+            # Not marked scanned, so the next scan retries it.
+            failed += 1
+            console.print(f"  [{RED}]✗[/] {entry.repo_url}: SPEC-007: 2+ agents failed")
             continue
         succeeded += 1
         registry.mark_scanned(entry.repo_url, scanned_at=datetime.now(UTC))

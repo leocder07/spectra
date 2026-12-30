@@ -313,7 +313,17 @@ def _render_header(report: AnalysisReport) -> list[str]:
         f"({report.score_card.overall_score:.1f}/100) · "
         f"**Findings:** {report.score_card.total_findings}",
         "",
+        *_render_missing_dimensions(report),
     ]
+
+
+def _render_missing_dimensions(report: AnalysisReport) -> list[str]:
+    """Say which dimensions the grade leaves out because their agent failed."""
+    if not report.degraded_dimensions:
+        return []
+    names = ", ".join(dim_label(d) for d in report.degraded_dimensions)
+    reason = "the agent failed" if report.cost_stop is None else "the agent failed or did not fit the cost limit"
+    return [f"⚠ **Partial grade.** Not checked, because {reason}: {names}", ""]
 
 
 def _render_dimension_table(dimensions: tuple[DimensionScore, ...]) -> list[str]:

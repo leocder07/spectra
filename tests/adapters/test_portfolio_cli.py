@@ -9,6 +9,7 @@ key. Tests stub the registry and analyzer.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -428,6 +429,21 @@ class TestPortfolioScan:
 
         assert result.exit_code == 0, result.stdout
         assert reg.entries["https://github.com/a/b"].last_scan_at is not None
+
+    def test_degraded_scan_counts_as_failed_and_is_retried(self) -> None:
+        reg = _StubRegistry()
+        reg.add("https://github.com/a/b")
+        set_portfolio_registry_provider(lambda: reg)
+
+        async def _analyzer(repo_url: str) -> object:
+            return SimpleNamespace(is_degraded=True)
+
+        set_portfolio_analyzer(_analyzer)
+
+        result = runner.invoke(app, ["portfolio", "scan"])
+
+        assert "0 succeeded, 1 failed" in result.stdout
+        assert reg.entries["https://github.com/a/b"].last_scan_at is None
 
     def test_scan_empty_plan_prints_friendly_message(self) -> None:
         reg = _StubRegistry()

@@ -10,8 +10,8 @@ a doc fix or a clear bug.
    and [`help wanted`](https://github.com/leocder07/spectra/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22),
    and comment on the issue so two people don't do the same work. For a new
    feature or a change to scoring, open an issue first.
-2. **Fork the repo and create a branch** from `main`.
-3. **Set up** as shown below. No API key is needed for the tests.
+2. **Fork the repo** on GitHub.
+3. **Clone your fork, create a branch and install**, as shown below. No API key is needed for the tests.
 4. **Make the change**, with a test if it changes behaviour.
 5. **Run the checks:**
 
@@ -35,9 +35,11 @@ problems privately, as described in [SECURITY.md](SECURITY.md).
 ## Development Setup
 
 ```bash
-# Clone the repository
-git clone https://github.com/leocder07/spectra.git
+# Clone your fork, and keep a link to the original
+git clone https://github.com/<your-username>/spectra.git
 cd spectra
+git remote add upstream https://github.com/leocder07/spectra.git
+git switch -c my-change
 
 # Create a virtual environment
 python3 -m venv .venv

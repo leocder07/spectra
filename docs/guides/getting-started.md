@@ -72,12 +72,12 @@ You'll see a ScoreCard in your terminal:
   │  Performance    B   81  ████    │
   └─────────────────────────────────┘
 
-  ✓ Report saved to spectra-report.html
+  ✓ Report saved to spectra-report-confidential.html
 ```
 
 ### HTML Report
 
-Open `spectra-report.html` in your browser. It includes:
+Open `spectra-report-confidential.html` in your browser. It includes:
 
 - **ScoreCard** — Overall grade + per-dimension scores
 - **Findings** — Grouped by dimension, sorted by severity, with code snippets

@@ -541,7 +541,8 @@ class TestCLIDegradedReport:
         factory = AsyncMock(return_value=report)
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
-        assert result.exit_code == 0
+        assert "SPECTRA SCORECARD" in result.output
+        assert result.exit_code == 1
 
 
 # ── Local-path acceptance ────────────────────────────────────
@@ -1629,12 +1630,11 @@ class TestCLICostBudgetFlags:
 
     def test_budget_exceeded_error_renders_brand_voice(self):
         from spectra.entities.errors import BudgetExceededError
+        from spectra.entities.models import CostLimitStop
 
         factory = AsyncMock(
             side_effect=BudgetExceededError(
-                spent_usd=0.50,
-                budget_usd=0.40,
-                per_agent={"architecture": 0.50},
+                CostLimitStop(window="run", spent_usd=0.50, limit_usd=0.40, skipped_agents=()), {"architecture": 0.50}
             )
         )
         set_analyzer_factory(factory)
@@ -1646,6 +1646,20 @@ class TestCLICostBudgetFlags:
         assert "SPEC-014" in result.output
         assert "budget exceeded" in result.output.lower()
         assert "--max-cost-usd" in result.output
+
+    @pytest.mark.parametrize(("window", "flag"), [("run", "--max-cost-usd"), ("hour", "--max-cost-per-hour")])
+    def test_partial_report_exits_1_and_names_the_limit(self, window, flag):
+        from spectra.entities.models import CostLimitStop
+
+        stop = CostLimitStop(window=window, spent_usd=4.61, limit_usd=5.0, skipped_agents=("performance", "critique"))
+        report = _fake_report()
+        report.cost_stop = stop
+        set_analyzer_factory(AsyncMock(return_value=report))
+        result = runner.invoke(app, ["analyze", "https://github.com/test/repo", flag, "5"])
+        assert result.exit_code == 1
+        assert "SPEC-014" in result.output
+        assert flag in result.output
+        assert "performance, critique" in result.output
 
 
 class TestPipelineInfoBanner:
@@ -1839,11 +1853,11 @@ class TestPipelineExceptionHandler:
         from unittest.mock import AsyncMock
 
         from spectra.entities.errors import BudgetExceededError
+        from spectra.entities.models import CostLimitStop
 
         err = BudgetExceededError(
-            spent_usd=0.42,
-            budget_usd=0.10,
-            per_agent={"security": 0.20, "architecture": 0.22},
+            CostLimitStop(window="run", spent_usd=0.42, limit_usd=0.10, skipped_agents=()),
+            {"security": 0.20, "architecture": 0.22},
         )
         factory = AsyncMock(side_effect=err)
         set_analyzer_factory(factory)
@@ -1889,3 +1903,28 @@ class TestPipelineExceptionHandler:
         assert result.exit_code == 1
         assert "Unexpected error" in result.output
         assert "boom" in result.output
+
+
+class TestFailedAgents:
+    """A scan where 2+ agents failed must not exit 0 (SPEC-007)."""
+
+    @staticmethod
+    def _run(tmp_path: Path, dims: tuple[str, ...], *args: str):
+        report = _fake_report(overall=100.0)
+        report.is_degraded = len(dims) >= 2
+        report.degraded_dimensions = dims
+        set_analyzer_factory(AsyncMock(return_value=report))
+        out = str(tmp_path / "r.html")
+        return runner.invoke(app, ["analyze", "https://github.com/test/repo", "-o", out, *args])
+
+    @pytest.mark.parametrize("args", [(), ("--fail-on", "critical", "--min-score", "50")])
+    def test_two_failed_agents_exit_one(self, tmp_path: Path, args: tuple[str, ...]):
+        result = self._run(tmp_path, ("architecture", "security"), *args)
+        assert result.exit_code == 1
+        assert "SPEC-007" in result.output
+        assert "Quality gate passed" not in result.output
+
+    def test_one_failed_agent_warns_and_exits_zero(self, tmp_path: Path):
+        result = self._run(tmp_path, ("security",), "--fail-on", "critical")
+        assert result.exit_code == 0
+        assert "missing dimensions: security" in result.output
