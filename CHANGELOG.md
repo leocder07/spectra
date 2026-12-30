@@ -7,11 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-**A scan can now fail where it used to pass.** Until now, `spectra analyze`
-exited 0 when agents failed, so CI gates passed on code nobody had checked.
+## [0.9.7] - 2026-12-30
 
-**The cost limits did not limit much.** If you rely on `--max-cost-usd` or
-`--max-cost-per-hour`, expect scans to stop earlier than before.
+**Scans that used to pass can now fail, or stop early.** Two protections were
+not working, and this release fixes them. **Upgrade with
+`pip install --upgrade spectra-ai`.** The GitHub Action installs the latest
+version by itself, unless you set `spectra-version`.
+
+- **Failed agents:** a scan with two or more failed agents exited 0, so CI gates
+  passed on code nobody had checked. It now exits 1.
+- **Cost limits:** `--max-cost-usd` was ignored on normal runs, and
+  `--max-cost-per-hour` was never applied. Both now work. If a scan stops too
+  early, raise the limit.
+
+**Replace your webhook URL if other people could read Spectra's output**, for
+example in public CI logs, and you ran `spectra digest --notify`, or
+`spectra analyze --verbose` with `--notify-webhook`. Versions 0.8.0 to 0.9.6
+printed the full Slack or Teams URL there, and anyone who has it can post to
+your channel. Create a new webhook and delete the old one. GitHub Actions
+normally masks URLs stored as secrets.
 
 ### Security
 - **Webhook URLs are no longer printed.** `spectra digest --notify` printed the
