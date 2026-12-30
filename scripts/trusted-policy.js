@@ -9,25 +9,40 @@ const path = require('node:path');
 
 const FILES = { policy: '.spectra-policy.yml', approvers: '.spectra-approvers.yml' };
 
-function git(target, ...args) {
+function originOf(root) {
   try {
-    const all = ['-c', 'safe.directory=*', '-C', target, ...args];
-    return execFileSync('git', all, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const all = ['-c', 'safe.directory=*', '-c', 'safe.bareRepository=explicit', '-C', root];
+    const args = [...all, 'config', '--get', 'remote.origin.url'];
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
-    return null;
+    return '';
   }
 }
 
-function isOtherRepository(target, names) {
-  const url = git(target, 'config', '--get', 'remote.origin.url');
-  const match = /[:/]([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(url || '');
-  return match !== null && !names.includes(match[1].toLowerCase());
+// The nearest folder that holds a `.git` folder. Git refuses to commit that
+// name, so a pull request cannot plant one. It can plant a bare repository, or
+// a submodule, whose `.git` is a file, so neither counts.
+function repositoryRoot(target, workspace) {
+  for (let folder = target; ; folder = path.dirname(folder)) {
+    if (fs.lstatSync(path.join(folder, '.git'), { throwIfNoEntry: false })?.isDirectory()) return folder;
+    if (folder === workspace || folder === path.dirname(folder)) return workspace;
+  }
 }
 
-function pathInRepository(target, workspace) {
-  const prefix = git(target, 'rev-parse', '--show-prefix');
-  const relative = path.relative(fs.realpathSync(workspace), fs.realpathSync(target));
-  return (prefix === null ? relative : prefix).split(path.sep).filter(Boolean).join('/');
+// A pull request can replace a folder with a link to one that has other rules.
+function refuseLinks(target, workspace) {
+  const inside = path.relative(workspace, target);
+  if (inside.startsWith('..') || path.isAbsolute(inside)) return;
+  let folder = workspace;
+  for (const part of inside.split(path.sep).filter(Boolean)) {
+    folder = path.join(folder, part);
+    if (fs.lstatSync(folder).isSymbolicLink()) throw new Error(`the path to scan goes through a link: ${folder}`);
+  }
+}
+
+function isOtherRepository(root, names) {
+  const match = /[:/]([^/:]+\/[^/]+?)(?:\.git)?\/?$/.exec(originOf(root));
+  return match !== null && !names.includes(match[1].toLowerCase());
 }
 
 async function readAt(github, request) {
@@ -55,16 +70,19 @@ function warnWhenChanged(core, target, name, trusted) {
 }
 
 module.exports = async ({ github, context, core, env = process.env }) => {
-  const target = env.TARGET;
-  if (!fs.existsSync(target)) return; // a URL: another repository
+  if (!fs.existsSync(env.TARGET)) return; // a URL: another repository
+  const target = path.resolve(env.TARGET);
+  const workspace = path.resolve(env.GITHUB_WORKSPACE);
+  refuseLinks(target, workspace);
+  const root = repositoryRoot(target, workspace);
   const { base, head } = context.payload.pull_request;
   const names = [`${context.repo.owner}/${context.repo.repo}`, head.repo?.full_name];
-  if (isOtherRepository(target, names.filter(Boolean).map((name) => name.toLowerCase()))) {
+  if (isOtherRepository(root, names.filter(Boolean).map((name) => name.toLowerCase()))) {
     core.info('The scanned checkout is another repository, so its own Spectra policy applies');
     return;
   }
   const branch = await github.rest.repos.getBranch({ ...context.repo, branch: base.ref });
-  const directory = pathInRepository(target, env.GITHUB_WORKSPACE);
+  const directory = path.relative(root, target).split(path.sep).join('/');
   const output = fs.mkdtempSync(path.join(env.RUNNER_TEMP, 'spectra-policy-'));
   for (const [key, name] of Object.entries(FILES)) {
     const file = path.posix.join(directory, name);

@@ -7,6 +7,7 @@ would load.
 
 from __future__ import annotations
 
+import time
 from textwrap import dedent
 
 import pytest
@@ -516,6 +517,9 @@ def test_whole_event_objects_count_as_untrusted_text(expression: str, flagged: b
         ("github.actor == format('{0}', github.event.sender.login)", False),
         ("!(github.actor == 'octocat')", False),
         ("!((contains(fromJSON(vars.BLOCKED), github.actor)))", False),
+        ("((contains(fromJSON(vars.TRUSTED), github.actor)))", True),
+        ("(((((github.actor == 'octocat')))))", False),
+        ("!(((((github.actor == 'octocat')))))", False),
         ("!contains(fromJSON(vars.BLOCKED), github.actor)", False),
         ("github.event.comment.author_association != 'NONE'", False),
         ('contains(fromJSON(\'["OWNER","NONE"]\'), github.event.comment.author_association)', False),
@@ -539,6 +543,14 @@ def test_a_model_key_in_the_job_env_makes_an_ai_job() -> None:
           - run: python triage.py
     """
     assert _rules(_wf(text)) == ["ai-workflow-privileged-trigger"]
+
+
+def test_deep_parentheses_do_not_stall_the_scan() -> None:
+    condition = "(" * 200_000 + "github.actor == 'octocat'" + ")" * 200_000
+    text = f"on: issue_comment\njobs:\n  a:\n    if: {condition}\n    steps:\n      - run: codex exec hi\n"
+    started = time.perf_counter()
+    assert _rules(_wf(text)) == ["ai-workflow-ungated-comment-trigger"]
+    assert time.perf_counter() - started < 5
 
 
 @pytest.mark.parametrize("level", ["workflow", "job"])

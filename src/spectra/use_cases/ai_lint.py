@@ -99,7 +99,8 @@ _ACTOR_EXCLUSION = re.compile(
     r"(?:github\.(?:triggering_)?actor|sender\.login)\s*!=\s*'[^']*'"
     r"|!\s*(?:contains|startsWith|endsWith)\(\s*github\.(?:triggering_)?actor\s*,\s*'[^']*'\s*\)"
 )
-# Text with balanced parentheses, up to three levels deep.
+# Text with balanced parentheses. The patterns below read this many levels.
+_MAX_NESTING = 4
 _LEVEL_1 = r"(?:[^()]|\([^()]*\))*"
 _LEVEL_2 = rf"(?:[^()]|\({_LEVEL_1}\))*"
 _BALANCED = rf"(?:[^()]|\({_LEVEL_2}\))*"
@@ -333,10 +334,22 @@ def _is_actor_gated(job: ScanNode, ai_steps: list[ScanNode]) -> bool:
 
 
 def _has_actor_check(node: ScanNode) -> bool:
-    condition = _NEGATED_GROUP.sub("", text_of(node, "if"))
+    condition = text_of(node, "if")
+    if _nesting(condition) > _MAX_NESTING:
+        return False  # too deep to read, so it does not count as a check
+    condition = _NEGATED_GROUP.sub("", condition)
     while condition != (plain := _PLAIN_GROUP.sub(r"\1", condition)):
         condition = plain
     return _ACTOR_GATE.search(_ACTOR_EXCLUSION.sub("", condition)) is not None
+
+
+def _nesting(text: str) -> int:
+    """Return how many parentheses are open at the deepest point."""
+    depth = deepest = 0
+    for char in text:
+        depth += (char == "(") - (char == ")")
+        deepest = max(deepest, depth)
+    return deepest
 
 
 def _expressions(text: str) -> list[str]:

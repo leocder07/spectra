@@ -131,6 +131,10 @@ after it is merged. This needs `contents: read`.
 Someone who can edit the workflow file can still change what runs. Protect
 `.github/workflows/` with code owners.
 
+The Action fails when `path` goes through a symlink, because a pull request
+could point it at a folder with other rules. In a submodule, the policy also
+comes from the base branch of your repository, not from the submodule.
+
 To use another copy, set `SPECTRA_POLICY_FILE` and `SPECTRA_APPROVERS_FILE` in
 the job's `env`.
 

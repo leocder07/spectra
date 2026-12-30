@@ -97,3 +97,37 @@ def test_another_repository_keeps_its_own_policy(tmp_path: Path, target: str) ->
 @pytest.mark.parametrize("api", [{"branchError": 404}, {"branchError": 403}, {"contentStatus": 500}])
 def test_an_api_error_fails_the_step(tmp_path: Path, api: dict[str, int]) -> None:
     assert _run(_checkout(tmp_path), **api).returncode != 0
+
+
+def test_a_planted_bare_repository_does_not_pass_for_another_one(tmp_path: Path) -> None:
+    repo = _checkout(tmp_path)
+    subprocess.run(["git", "init", "-q", "--bare", str(repo / "pkg")], check=True)  # noqa: S603, S607
+    planted = ["git", "-C", str(repo / "pkg"), "remote", "add", "origin", "https://github.com/other/tool"]
+    subprocess.run(planted, check=True)  # noqa: S603
+    result = _result(_run(repo, "pkg", files={"pkg/.spectra-policy.yml": "a: 1\n"}))
+    assert Path(result["outputs"]["policy"]).read_text(encoding="utf-8") == "a: 1\n"
+
+
+def test_a_submodule_does_not_bring_its_own_policy(tmp_path: Path) -> None:
+    repo = _checkout(tmp_path)
+    (repo / "pkg").mkdir()
+    (tmp_path / "inner").mkdir()
+    other = _checkout(tmp_path / "inner", "https://github.com/other/tool")
+    (repo / "pkg" / ".git").write_text(f"gitdir: {other / '.git'}\n", encoding="utf-8")
+    result = _result(_run(repo, "pkg", files={"pkg/.spectra-policy.yml": "a: 1\n"}))
+    assert Path(result["outputs"]["policy"]).read_text(encoding="utf-8") == "a: 1\n"
+
+
+@pytest.mark.parametrize("target", ["pkg", "pkg/sub"])
+def test_a_linked_folder_fails_the_step(tmp_path: Path, target: str) -> None:
+    repo = _checkout(tmp_path)
+    (repo / "elsewhere" / "sub").mkdir(parents=True)
+    (repo / "pkg").symlink_to("elsewhere")
+    assert _run(repo, target).returncode != 0
+
+
+def test_another_checkout_beside_the_repository_keeps_its_own_policy(tmp_path: Path) -> None:
+    repo = _checkout(tmp_path)
+    (tmp_path / "inner").mkdir()
+    shutil.move(_checkout(tmp_path / "inner", "https://github.com/other/tool"), repo / "tool")
+    assert _result(_run(repo, "tool"))["outputs"] == {}
