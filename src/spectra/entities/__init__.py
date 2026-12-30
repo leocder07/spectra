@@ -43,6 +43,7 @@ from spectra.entities.disclaimer import (
 )
 from spectra.entities.enums import (
     AgentRole,
+    CostWindow,
     Dimension,
     Grade,
     PipelineState,
@@ -82,6 +83,7 @@ from spectra.entities.models import (
     CacheUsage,
     Classification,
     Codebase,
+    CostLimitStop,
     DimensionScore,
     EffortLevel,
     EmptyPolicy,
@@ -145,6 +147,8 @@ __all__ = [
     "CacheUsage",
     "Classification",
     "Codebase",
+    "CostLimitStop",
+    "CostWindow",
     "Dimension",
     "DimensionScore",
     "EffortLevel",

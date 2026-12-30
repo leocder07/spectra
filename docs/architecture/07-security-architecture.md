@@ -130,7 +130,7 @@ Every state transition emits a structured `AuditEvent`. Privacy boundary enforce
 
 ### 8. `--max-cost-usd` budget enforcement (ADR-013, roadmap #5)
 
-Per-run hard cap (`--max-cost-usd`) + per-hour rolling cap (`--max-cost-per-hour`). Backed by `CostTrackerPort` (Layer 2) with `InMemoryCostTracker` (default) and `SqliteCostTracker` (rolling 1-hour cap persisted to `cost_log` table in cache.db). Pipeline gate aborts mid-run with **SPEC-014 `BudgetExceededError`** when the next agent call would cross the threshold. Brand-voice ✗ message names the budget, the spend, and lists per-agent breakdown. Pre-flight emits a WARN (not abort) when the budget is below the ~$0.04 8-agent input floor.
+Per-run cap (`--max-cost-usd`) + per-hour rolling cap (`--max-cost-per-hour`). Backed by `CostTrackerPort` (Layer 2) with `InMemoryCostTracker` (default) and `SqliteCostTracker` (rolling 1-hour cap persisted to `cost_log` table in cache.db). `CostGate` (Layer 2) projects every agent call and skips the ones that would cross a cap: the run ends with a partial report and exit code 1 (**SPEC-014**), or with `BudgetExceededError` when no specialist finished. Pre-flight emits a WARN (not abort) when the budget is below the ~$0.04 8-agent input floor.
 
 ### 9. Encrypted cache at rest (roadmap #13)
 
