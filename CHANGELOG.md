@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **A scan can now fail where it used to pass.** Until now, `spectra analyze`
 exited 0 when agents failed, so CI gates passed on code nobody had checked.
 
+### Security
+- **Webhook URLs are no longer printed.** `spectra digest --notify` printed the
+  full Slack or Teams webhook URL after posting, and `spectra analyze --verbose`
+  logged it with each notification. Anyone who has such a URL can post to the
+  channel. The digest now says only that it was posted, and the log keeps only
+  the host.
+- Error messages for a wrong webhook URL show its host, not the full URL, and a
+  crash no longer prints local variables with older Typer versions.
+
 ### Fixed
 - **All agents failed:** the scan now stops with SPEC-007 and exit code 1. It
   used to write a report graded F (0/100) with no findings and exit 0.
