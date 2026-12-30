@@ -1,6 +1,6 @@
 # Getting Started
 
-Get a full repository analysis in under 5 minutes.
+Get a full repository analysis in about 5 to 10 minutes.
 
 ---
 
@@ -49,7 +49,7 @@ Your analysis runs through 6 stages:
 | **CRITIQUE** | CritiqueAgent (Opus 5.5) validates all findings | ~25s |
 | **REPORT** | Computes ScoreCard, renders HTML report | ~2s |
 
-Total: under 5 minutes for a full analysis.
+Recorded full runs took 388 to 604 seconds ([leaderboard](../launch/leaderboard.md)).
 
 ---
 
@@ -72,12 +72,12 @@ You'll see a ScoreCard in your terminal:
   │  Performance    B   81  ████    │
   └─────────────────────────────────┘
 
-  ✓ Report saved to spectra-report.html
+  ✓ Report saved to spectra-report-confidential.html
 ```
 
 ### HTML Report
 
-Open `spectra-report.html` in your browser. It includes:
+Open `spectra-report-confidential.html` in your browser. It includes:
 
 - **ScoreCard** — Overall grade + per-dimension scores
 - **Findings** — Grouped by dimension, sorted by severity, with code snippets
@@ -91,7 +91,7 @@ Open `spectra-report.html` in your browser. It includes:
 
 | Flag | What It Does |
 |------|-------------|
-| `--quick` | Skip CritiqueAgent (saves ~25s, no finding validation) |
+| `--quick` | Skip CritiqueAgent (faster, but findings are not double-checked) |
 | `--format json` | Output raw JSON instead of HTML |
 | `--format sarif` | Output SARIF v2.1.0 for IDE integration |
 | `--min-score 80` | Exit with code 1 if score is below threshold (CI quality gate) |
@@ -101,7 +101,7 @@ Open `spectra-report.html` in your browser. It includes:
 ### Examples
 
 ```bash
-# Quick scan (skip critique, ~60s)
+# Quick scan (skip critique)
 spectra analyze https://github.com/user/repo --quick
 
 # CI pipeline quality gate
