@@ -1,43 +1,59 @@
 <div align="center">
 
-# SPECTRA
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/header-dark.svg">
+    <img src="docs/assets/header-light.svg" width="880" alt="Spectra: the full spectrum of your codebase. Your code goes in, and six graded dimensions come out: architecture 25%, security 25%, quality 20%, documentation 10%, maintainability 10%, performance 10%.">
+  </picture>
+</h1>
 
-### The full spectrum of your codebase
-
-**8 AI agents grade your whole repository on architecture, security, quality, docs, maintainability and performance, then gate your pull requests on the result.**
+**8 AI agents grade your repository from A+ to F on six dimensions, and can block a pull request that drops below your bar.**
 
 [![CI](https://github.com/leocder07/spectra/actions/workflows/ci.yml/badge.svg)](https://github.com/leocder07/spectra/actions/workflows/ci.yml)
 [![PyPI](https://img.shields.io/pypi/v/spectra-ai?color=7C3AED)](https://pypi.org/project/spectra-ai/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-7C3AED)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/license-MIT-F59E0B)](LICENSE)
 
-[Use case](#what-spectra-is-for) · [Quickstart](#quickstart) · [GitHub Action](#gate-pull-requests-with-the-github-action) · [Results](#results-on-real-repos) · [Docs](#documentation)
+[Quickstart](#quickstart) · [GitHub Action](#gate-pull-requests-with-the-github-action) · [Results](#results-on-real-repos) · [Docs](#documentation) · [Contribute](#contributing)
 
 </div>
 
----
+Linters and diff reviewers look at the lines that changed. They don't tell you whether the repository as a whole is getting better or worse. Spectra grades the repo itself: it maps the full file tree, reads the key source files, and gives you one scorecard, with the location and a suggested fix for each finding.
 
-## What Spectra is for
+- **Gate pull requests.** Run it in CI. It comments the grade and the top findings on the PR, and fails the check on a critical finding or a score below your floor.
+- **Audit a repo before you depend on it.** Get a six-dimension report before a release or before you adopt a library.
+- **Check your AI agents for free.** `spectra ai-lint` finds places in your GitHub workflows where untrusted text can reach an AI agent. It needs no API key and makes no network calls.
 
-Linters and diff reviewers look at the lines that changed. They don't tell you whether the repository as a whole is getting better or worse. Spectra does that one job: it reads the entire repo and gives it a graded scorecard you can act on.
+<div align="center">
+  <img src="docs/assets/report.png" width="820" alt="Top of a Spectra HTML report: grade A, 92 out of 100, a score for each of the six dimensions, 55 findings split by severity, and the first thing to fix with its file and line.">
 
-Use it to:
+<sub>Spectra's report on its own code (v0.7.0 scan) · [All recorded runs](docs/launch/leaderboard.md)</sub>
 
-- **Gate pull requests.** Run Spectra in CI. It posts one PR comment with the grade and the top findings, and fails the check when a critical finding shows up or the score drops below your floor.
-- **Audit a repo before you depend on it.** Before a release, before adopting a library, or before a due-diligence review, get a six-dimension report with file-and-line findings in one run.
+</div>
 
-How it works in one paragraph: a planner agent reads the file tree (never the code) and splits the work. Six specialist agents (architecture, security, quality, documentation, dependencies, performance) analyze the code in parallel. A critic agent re-checks every finding and drops the ones it can't support. You get a weighted A+ to F score, a self-contained HTML report, and JSON or SARIF for CI. All agents run on Claude Opus 4.7.
-
-> **Findings are heuristic.** Spectra uses LLM agents. Treat its output as a fast, directional signal and verify findings before you rely on them, especially for compliance or audit work. Pair it with deterministic SAST tools and a human reviewer. The same notice ships in every report ([source](src/spectra/entities/disclaimer.py)).
+<!-- DEMO GIF: record a real run as described in docs/demo/README.md, then uncomment
+     the line below. Don't embed a recording that wasn't made from a real run. -->
+<!-- ![Spectra analyzing a repository (sped up)](docs/demo/spectra-demo.gif) -->
 
 ---
 
 ## Quickstart
 
-You need Python 3.12+ and an [Anthropic API key](https://console.anthropic.com/settings/keys).
+You need Python 3.12 or newer.
 
 ```bash
 pip install spectra-ai
+```
+
+**Try it without an API key.** This checks the workflows and agent files in the current repo, offline:
+
+```bash
+spectra ai-lint .
+```
+
+**Grade a repository.** This needs an [Anthropic API key](https://console.anthropic.com/settings/keys):
+
+```bash
 export ANTHROPIC_API_KEY=sk-ant-...
 spectra analyze https://github.com/your/repo        # or a local path: spectra analyze .
 ```
@@ -89,36 +105,45 @@ The comment updates in place on every push instead of piling up. Set `format: sa
 
 **No API key?** Set `mode: ai-lint` to check your workflows and agent files for untrusted text reaching AI agents. It makes no model call, needs no secret and runs on fork PRs. There is a pre-commit hook too: [docs/ai-lint.md](docs/ai-lint.md).
 
-**Spectra runs this Action on its own PRs.** The workflow, the secret it needs, and what it has caught so far are in [docs/dogfooding.md](docs/dogfooding.md).
+This repo runs the `ai-lint` mode on its own pull requests. The graded mode is [set up here too](docs/dogfooding.md), but is waiting for an API key.
 
 ---
 
-## Demo
+## How it works
 
-<!-- DEMO GIF: record a real run as described in docs/demo/README.md, then uncomment
-     the line below. Don't embed a recording that wasn't made from a real run. -->
-<!-- ![Spectra analyzing a repository (sped up)](docs/demo/spectra-demo.gif) -->
+A planner agent reads the file tree (never the code) and splits the work. Six specialist agents (architecture, security, quality, documentation, dependencies, performance) analyze the code in parallel. A critic agent re-checks every finding and drops the ones it can't support. You get a weighted A+ to F score, a self-contained HTML report, and JSON or SARIF for CI. All agents run on Claude Opus 4.7.
 
-A terminal recording is on the way ([recording plan](docs/demo/README.md)). Until then, browse real reports. Each one is a single HTML file that works offline:
+**What the agents read.** Every run covers the full file tree, but not every file's contents. Spectra picks up to 20 files, 100,000 tokens in total: entry points first, then manifests such as `pyproject.toml`, then the rest of the source. It reads Python, JavaScript, TypeScript, Go, Rust, Java and Ruby. On a large repo, treat the grade as a reading of its core files, not of every line.
 
-- [Spectra on itself](examples/spectra-self-report.html)
-- [FastAPI](examples/fastapi-report.html) · [Flask](examples/flask-report.html) · [Django](examples/django-report.html) · [Express](examples/express-full-report.html)
+**What you get from a run:**
 
-GitHub shows HTML files as source. Download one, or clone the repo, and open it in a browser.
-
----
-
-## What you get
-
-- **A weighted scorecard.** Six dimension scores and an overall grade. Weights: architecture 25%, security 25%, quality 20%, documentation 10%, maintainability 10%, performance 10%.
-- **Findings you can act on.** Each finding has a severity, a file and line, an explanation and a suggested fix. The critic pass removes findings it can't back up.
-- **Reports for people and for CI.** A self-contained HTML report with charts and file hotspots, plus JSON and SARIF.
+- **A weighted scorecard.** Six dimension scores and an overall grade.
+- **Reports for people and for CI.** A single HTML file with charts, plus JSON and SARIF.
 - **CI gates.** `--fail-on <severity>` and `--min-score <n>` set the exit code, so a pipeline can block a merge.
 - **Cost controls.** Every report shows tokens and dollars spent. `--max-cost-usd` and `--max-cost-per-hour` stop a run between agent calls once a budget is reached (best effort, not an exact limit).
-- **An incremental cache.** Re-running on an unchanged repo is fast, because only changed files are re-analyzed. Manage it with `spectra cache stats | clear | prune`.
+
+<details>
+<summary><b>More: caching, signed reports, secret scan, memory</b></summary>
+<br>
+
+- **Incremental cache.** Spectra reuses results for the parts of a repo that haven't changed. Manage it with `spectra cache stats | clear | prune`.
 - **Signed reports.** JSON reports carry an Ed25519 receipt; check one with `spectra verify`.
 - **Pre-flight secret scan.** Spectra stops before any API call if it finds credential-shaped strings (SPEC-011). Exclude fixture files with a `.spectraignore`.
-- **Memory across scans** (v0.9.1+). Each scan records what it found, and the next scan reads that context. See [docs/memory.md](docs/memory.md).
+- **Memory across scans.** Each scan records what it found, and the next scan reads that context. See [docs/memory.md](docs/memory.md).
+
+</details>
+
+### Disclaimer
+
+> **Findings are heuristic.** Spectra uses LLM agents. Treat its output as a fast, directional signal and verify findings before you rely on them, especially for compliance or audit work. Pair it with deterministic SAST tools and a human reviewer. The same notice ships in every report ([source](src/spectra/entities/disclaimer.py)).
+
+Spectra is alpha software (0.9.x). Scoring and flags can still change between releases, and the [changelog](CHANGELOG.md) says when they do.
+
+### When to use something else
+
+- **You want comments on the lines a PR changed.** Use a diff reviewer. Spectra grades the repository, so the two work well together.
+- **You need the same result on every run.** Use a rule-based tool such as SonarQube, Semgrep or CodeQL. LLM grades vary a little between runs.
+- **You can't send source code to a model provider.** Only `spectra ai-lint` runs fully offline.
 
 ---
 
@@ -134,24 +159,7 @@ One full-mode run per repo, real API spend, recorded in the [leaderboard](docs/l
 | [`Aider-AI/aider`](https://github.com/Aider-AI/aider) | **B- (79)** | 49 | 0 | 5 | $6.16 |
 | [`simonw/llm`](https://github.com/simonw/llm) | **B- (77)** | 57 | 0 | 8 | $9.02 |
 
-LLM grades vary a little between runs, so read a few points of difference as a tie.
-
----
-
-## How Spectra compares
-
-Spectra grades the repository; diff reviewers comment on the change. They work well together.
-
-| | **Spectra** | Diff reviewers (CodeRabbit, Greptile, Copilot review) | SonarQube |
-|---|:---:|:---:|:---:|
-| One graded report across six dimensions | ✓ | — | ✓ (rule-based) |
-| Several specialist LLM agents plus a critic pass | ✓ | — | — |
-| Inline comments on diff lines | — | ✓ | ✓ |
-| IDE plugin | — | ✓ | ✓ |
-| SARIF for the GitHub Security tab | ✓ | varies | ✓ |
-| Signed report receipt | ✓ | — | — |
-| Pricing | Your own API usage, per run | Per-seat SaaS | Free tier, paid, self-host |
-| Open source | ✓ (MIT) | — | Community edition |
+All five were scored by v0.7.0. [Scoring changed in v0.9.4](CHANGELOG.md), so a new run can give a different grade. LLM grades also vary between runs: read a gap of 5 points or less as a tie.
 
 ---
 
@@ -178,22 +186,25 @@ Spectra runs on your machine or your CI runner. The only outbound data flow is t
 
 ## Contributing
 
+Bug reports, wrong findings, docs fixes and code are all welcome. You don't need an API key to work on Spectra: the tests and the grading evals run without one.
+
+- **A finding was wrong?** [Report it](https://github.com/leocder07/spectra/issues/new?template=wrong_finding.yml). These reports are how the grading gets better.
+- **Something broke, or you have an idea?** [Open an issue](https://github.com/leocder07/spectra/issues/new/choose).
+- **Want to write code?** Look for [`good first issue`](https://github.com/leocder07/spectra/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) and [`help wanted`](https://github.com/leocder07/spectra/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22), then follow [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ```bash
 git clone https://github.com/leocder07/spectra.git
 cd spectra
 pip install -e ".[dev]"
 pytest tests/
-ruff check src/ tests/ && mypy src/
 ```
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) first. The codebase follows Clean Architecture, and the dependency rule is enforced in review.
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ---
 
 <div align="center">
 
-Built with Claude Opus 4.7 and Claude Code. Originally prototyped at the Anthropic Build with Claude Hackathon (2025).
-
-**MIT License** · [Repository](https://github.com/leocder07/spectra)
+[MIT License](LICENSE) · Built with Claude and Claude Code · First prototyped at the Anthropic Build with Claude Hackathon
 
 </div>

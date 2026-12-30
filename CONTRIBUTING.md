@@ -1,6 +1,36 @@
 # Contributing to Spectra
 
-Thanks for your interest in contributing to Spectra.
+Thanks for your interest in contributing to Spectra. Small fixes are as welcome
+as big ones, and you don't need to ask before opening a pull request for a typo,
+a doc fix or a clear bug.
+
+## Your first contribution
+
+1. **Pick something.** Browse [`good first issue`](https://github.com/leocder07/spectra/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
+   and [`help wanted`](https://github.com/leocder07/spectra/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22),
+   and comment on the issue so two people don't do the same work. For a new
+   feature or a change to scoring, open an issue first.
+2. **Fork the repo and create a branch** from `main`.
+3. **Set up** as shown below. No API key is needed for the tests.
+4. **Make the change**, with a test if it changes behaviour.
+5. **Run the checks:**
+
+   ```bash
+   pytest tests/
+   ruff check src/ tests/ evals/
+   ruff format --check src/ tests/ evals/
+   mypy src/
+   ```
+
+6. **Open a pull request.** Say what you tested and what you didn't.
+
+Your PR gets the tests and the keyless `ai-lint` check. The graded Spectra scan
+is skipped on forks, because GitHub doesn't share secrets with them.
+
+A wrong finding is a useful contribution too:
+[report it here](https://github.com/leocder07/spectra/issues/new?template=wrong_finding.yml).
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md), and report security
+problems privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Development Setup
 
@@ -21,11 +51,11 @@ spectra --version
 pytest tests/ -v
 ```
 
-### Required Environment Variables
+### Environment Variables
 
 | Variable | Description |
 |----------|-------------|
-| `ANTHROPIC_API_KEY` | Anthropic API key (required for `spectra analyze`) |
+| `ANTHROPIC_API_KEY` | Anthropic API key. Only needed to run `spectra analyze`, not for tests or `spectra ai-lint` |
 
 ## Running Tests
 
@@ -289,7 +319,7 @@ async def test_run_specialists_timeout():
 
 ### Coverage Requirements
 
-- Target: 90%+ overall coverage
+- CI fails below 70% coverage; aim for 90% or more in code you add
 - All new code must include tests
 - Run coverage report: `pytest tests/ --cov=spectra --cov-report=html`
 
@@ -335,7 +365,7 @@ async def test_run_specialists_timeout():
 
 ## Architecture Decision Records
 
-Design decisions are documented in `docs/architecture/adr/` (10 records as of v0.6.0); strategy ADRs 011-020 live in `docs/strategy/`. Highlights:
+Design decisions are documented in [`docs/architecture/adr/`](docs/architecture/adr/INDEX.md). Highlights:
 
 | ADR | Decision | Status |
 |-----|----------|--------|

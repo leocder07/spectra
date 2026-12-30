@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **HTML reports show their colours and bars again.** The report's content
+  security policy blocked inline styles, so the score band across the top and the
+  severity bar were empty, and some colours were missing. Reports you already have
+  stay as they are: run the scan again to get the fix.
+
 ## [0.9.6] - 2026-12-30
 
 This release moves Spectra off `cryptography` versions with known security
