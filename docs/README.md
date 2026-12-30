@@ -1,6 +1,6 @@
 # Spectra Documentation
 
-> **Spectra** deploys 8 AI agents to analyze your entire repository across 6 dimensions in under 5 minutes.
+> **Spectra** deploys 8 AI agents to grade your repository across 6 dimensions.
 > Clean Architecture. Python 3.12+. Opus 4.6 where it counts.
 
 ---
@@ -8,7 +8,8 @@
 ## Try It
 
 ```bash
-pip install -e ".[dev]"
+pip install spectra-ai
+export ANTHROPIC_API_KEY=sk-ant-...
 spectra analyze https://github.com/expressjs/express
 ```
 
@@ -22,11 +23,9 @@ That's it. You'll get an HTML report with a ScoreCard, dimension-by-dimension fi
 |--------|-------|
 | AI Agents | 8 (MetaPrompter + 6 specialists + CritiqueAgent) |
 | Analysis Dimensions | 6 (Architecture, Security, Quality, Documentation, Maintainability, Performance) |
-| Analysis Time | Under 5 minutes |
-| Tests | 1,130+ |
-| Coverage | 98% |
+| Analysis Time | About 5 to 10 minutes for a full run |
 | Design Patterns | 11 documented |
-| Error Codes | SPEC-001 to SPEC-009 |
+| Error Codes | SPEC-001 to SPEC-014 |
 
 ---
 

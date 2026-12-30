@@ -2803,6 +2803,19 @@ class TestConfidentialModeRender:
         assert "onclick=" not in banner_block
 
 
+@pytest.mark.parametrize("classification", ["confidential", "public"])
+def test_csp_allows_the_inline_styles_the_template_uses(classification):
+    """A nonce in ``style-src`` makes browsers ignore its ``unsafe-inline``.
+
+    ``style="..."`` attributes can't carry a nonce, so without their own
+    directive the score band and severity bar render empty.
+    """
+    html = _render(_classified_report(classification))
+    assert 'style="' in html
+    csp = html.split('http-equiv="Content-Security-Policy" content="', 1)[1].split('"', 1)[0]
+    assert "style-src-attr 'unsafe-inline'" in [d.strip() for d in csp.split(";")]
+
+
 class TestPublicModeRender:
     """Public mode strictly redacts every individual finding."""
 
