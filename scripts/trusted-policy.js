@@ -59,14 +59,11 @@ async function readAt(github, request) {
   }
 }
 
-function warnWhenChanged(core, target, name, trusted) {
-  const local = path.join(target, name);
+function differs(local, trusted) {
   // A symlink could point anywhere, so it only counts as a change.
   const isFile = fs.lstatSync(local, { throwIfNoEntry: false })?.isFile();
   const own = isFile ? fs.readFileSync(local, 'utf8') : '';
-  if (own !== trusted) {
-    core.warning(`This pull request changes ${name}. Spectra uses the base branch copy until it is merged.`);
-  }
+  return own !== trusted;
 }
 
 module.exports = async ({ github, context, core, env = process.env }) => {
@@ -90,6 +87,8 @@ module.exports = async ({ github, context, core, env = process.env }) => {
     const saved = path.join(output, name);
     fs.writeFileSync(saved, text);
     core.setOutput(key, saved);
-    warnWhenChanged(core, target, name, text);
+    if (differs(path.join(target, name), text)) {
+      core.warning(`This pull request changes ${name}. Spectra uses the base branch copy until it is merged.`);
+    }
   }
 };
