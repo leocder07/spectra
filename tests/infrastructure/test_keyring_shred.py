@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from unittest.mock import Mock
+
 import pytest
 
 from spectra.entities.errors import AgentError
+from spectra.infrastructure import main
+from spectra.infrastructure.cache_adapter import default_cache_path
 from spectra.infrastructure.keyring_adapter import KeyringSecretAdapter
 
 
@@ -76,3 +81,17 @@ class TestKeyringShred:
         with pytest.raises(AgentError) as exc:
             adapter.shred()
         assert exc.value.error.code == "SPEC-010"
+
+
+def test_shred_removes_the_plain_cache_even_when_encryption_is_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    monkeypatch.setattr(main, "KeyringSecretAdapter", lambda uid: Mock())
+    path = default_cache_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    plain = path.with_name("cache-plain.db")
+    for file in (path, plain, plain.with_name("cache-plain.db-wal")):
+        file.write_text("findings")
+    main._shred_cache_and_keys()
+    assert [p.name for p in path.parent.iterdir()] == []

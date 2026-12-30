@@ -53,6 +53,19 @@ def test_report_replaces_a_planted_symlink(tmp_path: Path) -> None:
     assert (report.read_text(), report.is_symlink()) == ("report", False)
 
 
+def test_report_does_not_follow_a_linked_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    outside, checkout = tmp_path / "outside", tmp_path / "checkout"
+    outside.mkdir()
+    (checkout / "real").mkdir(parents=True)
+    (checkout / "artifacts").symlink_to(outside)
+    monkeypatch.chdir(checkout)
+    for path in ("artifacts/report.json", checkout / "artifacts" / "report.json"):
+        with pytest.raises(OSError, match="symlink"):
+            write_output(path, "report")
+    write_output("real/report.json", "report")
+    assert (list(outside.iterdir()), (checkout / "real/report.json").read_text()) == ([], "report")
+
+
 # ── ADR ingestion ────────────────────────────────────────────
 
 

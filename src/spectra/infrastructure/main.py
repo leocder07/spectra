@@ -97,6 +97,7 @@ from spectra.infrastructure.audit_wiring import (
 from spectra.infrastructure.cache_adapter import (
     SCHEMA_VERSION,
     SqliteCacheAdapter,
+    all_cache_paths,
     default_cache_path,
     migrate_legacy_cache,
     plain_sqlite_path,
@@ -980,10 +981,8 @@ def _shred_cache_and_keys() -> Path:
     primitives (file shred + keyring entry deletion) so the CLI keeps
     a single ``shred_executor`` setter and never touches infrastructure.
     """
-    db_path = default_cache_path()
-    fallback = usable_cache_path()
-    if fallback != db_path:
-        shred_cache_file(fallback, passes=3)
+    db_path, plain_path = all_cache_paths()
+    shred_cache_file(plain_path, passes=3)
     shred_cache_file(db_path, passes=3)
     geteuid = getattr(os, "geteuid", None)
     if geteuid is not None:

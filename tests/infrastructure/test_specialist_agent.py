@@ -557,6 +557,13 @@ def test_null_or_malformed_finding_does_not_discard_the_others() -> None:
     agent = MagicMock(_id_prefix="sec", _dimension="security", _role="security")
     agent._build_finding = lambda i, raw: SpecialistAgent._build_finding(agent, i, raw)
     good = {"title": "ok", "severity": "high", "file_path": "a.py", "line_start": 3, "confidence": 0.9}
-    parsed = {"findings": [{**good, "line_end": None, "estimated_hours": None}, {**good, "line_start": "x"}, "text"]}
+    parsed = {
+        "findings": [
+            {**good, "line_end": None, "estimated_hours": None},
+            {**good, "line_start": "x"},
+            {**good, "line_start": 1e309},
+            "text",
+        ]
+    }
     findings = SpecialistAgent.validate_output(agent, parsed)
     assert [(f.id, f.location.line_start, f.location.line_end) for f in findings] == [("sec-000", 3, None)]

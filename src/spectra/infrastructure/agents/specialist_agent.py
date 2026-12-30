@@ -112,7 +112,7 @@ class SpecialistAgent(BaseAgent):
         for i, raw in enumerate(entries):
             try:
                 finding = self._build_finding(i, raw)
-            except (AttributeError, TypeError, ValueError) as exc:
+            except (AttributeError, OverflowError, TypeError, ValueError) as exc:
                 # One malformed entry must not discard the agent's other findings.
                 _LOG.warning("%s: dropped malformed finding %d: %s", self._role, i, type(exc).__name__)
                 malformed += 1

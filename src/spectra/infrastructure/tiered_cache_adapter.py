@@ -34,7 +34,7 @@ import logging
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Coroutine
+    from collections.abc import Callable, Coroutine
     from datetime import datetime
 
     from spectra.entities.enums import Dimension
@@ -73,7 +73,7 @@ class TieredCacheAdapter:
 
     async def warm_batch(self, key: BatchCacheKey) -> None:
         """Copy the batch from L2 to L1 when L1 does not have it."""
-        if self._local.get_batch_findings(key) is not None:
+        if self._safe_local_has(lambda: self._local.get_batch_findings(key)):
             return
         remote_hit = await self._safe_remote_get_batch(key)
         if remote_hit is not None:
@@ -81,11 +81,19 @@ class TieredCacheAdapter:
 
     async def warm_report(self, key: RepoCacheKey) -> None:
         """Copy the full report from L2 to L1 when L1 does not have it."""
-        if self._local.get_full_report(key) is not None:
+        if self._safe_local_has(lambda: self._local.get_full_report(key)):
             return
         remote_hit = await self._safe_remote_get_report(key)
         if remote_hit is not None:
             self._safe_local_put_report(key, remote_hit)
+
+    def _safe_local_has(self, read: Callable[[], object]) -> bool:
+        """True when L1 has the entry; a failed read counts as a miss."""
+        try:
+            return read() is not None
+        except Exception as exc:
+            _LOG.warning("SPEC-010: local cache read failed: %s", type(exc).__name__)
+            return False
 
     async def health(self) -> bool:
         """Return True only when both tiers report healthy."""

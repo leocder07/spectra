@@ -303,7 +303,7 @@ async def _post_json_safe(
     try:
         async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
             response = await client.post(url, json=payload)
-        if response.status_code >= 400:
+        if not response.is_success:  # a redirect is not a delivery
             _LOG.debug(
                 "Notifier %s POST returned %d: %s",
                 channel_label,

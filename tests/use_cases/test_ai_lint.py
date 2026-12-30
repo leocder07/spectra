@@ -461,6 +461,10 @@ _WORKFLOW_RUN = "on: workflow_run\njobs:\n  notes:\n    if: {condition}\n    run
         ("github.event.workflow_run.event == 'push' || true", ["ai-workflow-privileged-trigger"]),
         ("(!(github.event.workflow_run.event == 'push'))", ["ai-workflow-privileged-trigger"]),
         ("github.event.workflow_run.event != 'push'", ["ai-workflow-privileged-trigger"]),
+        ("(github.event.workflow_run.event == 'push') == false", ["ai-workflow-privileged-trigger"]),
+        ("(false && github.event.workflow_run.event == 'push' && true) == false", ["ai-workflow-privileged-trigger"]),
+        ("${{ github.event.workflow_run.event == 'push' }} && true", ["ai-workflow-privileged-trigger"]),
+        ("(github.event.workflow_run.event == 'push') && success()", []),
         ("github.event.workflow_run.conclusion == 'success'", ["ai-workflow-privileged-trigger"]),
     ],
 )

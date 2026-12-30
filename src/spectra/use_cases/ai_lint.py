@@ -79,8 +79,8 @@ _HEAD_REF = re.compile(
     r"pull_request\.head\.|github\.head_ref|refs/pull/|\bpull/[^/\n]+/(?:head|merge)\b"
     r"|workflow_run\.head_|\bgh\s+pr\s+checkout\b"
 )
-_UPSTREAM_PUSH = re.compile(r"\bgithub\.event\.workflow_run\.event\s*==\s*'push'")
-_NEGATION = re.compile(r"!(?!=)")
+_UPSTREAM_PUSH = re.compile(r"\(*\s*github\.event\.workflow_run\.event\s*==\s*'push'\s*\)*")
+_WHOLE_EXPRESSION = re.compile(r"\$\{\{((?:(?!\}\}).)*)\}\}", re.DOTALL)
 _ACTOR_GATE = re.compile(r"author_association|github\.actor|sender\.login|github\.triggering_actor")
 # Excluding one actor (usually a bot) still lets every other user through.
 _ACTOR_EXCLUSION = re.compile(
@@ -274,10 +274,15 @@ def _requires_upstream_push(job: ScanNode) -> bool:
     """True when the job's ``if`` only lets push-triggered runs through.
 
     A fork cannot push to this repository, so such a job is out of its reach.
-    ``||`` or a negated group could widen the condition; both keep the finding.
+    Only a plain ``a && b`` chain with the push test as one whole part counts.
+    Anything else could be true for other events, so it keeps the finding.
     """
-    condition = text_of(job, "if")
-    return bool(_UPSTREAM_PUSH.search(condition)) and "||" not in condition and not _NEGATION.search(condition)
+    condition = text_of(job, "if").strip()
+    whole = _WHOLE_EXPRESSION.fullmatch(condition)
+    parts = [part.strip() for part in (whole[1] if whole else condition).split("&&")]
+    if "||" in condition or any(part.count("(") != part.count(")") for part in parts):
+        return False
+    return any(_UPSTREAM_PUSH.fullmatch(part) for part in parts)
 
 
 def _head_checkout_line(steps: tuple[ScanNode, ...]) -> int:

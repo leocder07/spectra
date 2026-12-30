@@ -1511,7 +1511,17 @@ def plain_sqlite_path(path: Path) -> Path:
         return path  # missing file, or an error the adapter should report
     if header in (b"", _SQLITE_HEADER_MAGIC):
         return path
+    return _plain_sibling(path)
+
+
+def _plain_sibling(path: Path) -> Path:
     return path.with_name(f"{path.stem}-plain{path.suffix}")
+
+
+def all_cache_paths() -> tuple[Path, Path]:
+    """Every file a run may have cached findings in, whichever is in use now."""
+    path = default_cache_path()
+    return (path, _plain_sibling(path))
 
 
 def usable_cache_path() -> Path:

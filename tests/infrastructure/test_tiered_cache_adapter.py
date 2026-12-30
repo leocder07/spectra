@@ -17,6 +17,7 @@ protocols. Tests verify:
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import Mock
 
 import pytest
 
@@ -344,3 +345,12 @@ async def test_end_to_end_with_real_redis_adapter(local: _FakeLocalCache) -> Non
     assert key in local.batches
 
     await fake.aclose()
+
+
+async def test_local_read_failure_does_not_stop_the_scan(
+    tiered: TieredCacheAdapter, local: _FakeLocalCache, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(local, "get_batch_findings", Mock(side_effect=OSError("disk")))
+    monkeypatch.setattr(local, "get_full_report", Mock(side_effect=OSError("disk")))
+    await tiered.warm_batch(_batch_key())
+    await tiered.warm_report(_repo_key())
