@@ -1099,8 +1099,8 @@ async def _run_fresh_batches(
     if gate is None:
         return await run_specialists_batched(ctx.specialists, fresh_per_role, rate_coordinator=ctx.rate_coordinator)
 
-    async def _run_one(agent: AnalysisAgent) -> AgentOutput | Exception:
-        return await _run_batches_within_cap(ctx, agent, fresh_per_role.get(agent.role, []), gate=gate)
+    async def _run_one(agent: MeteredAgent) -> AgentOutput | Exception:
+        return await _run_batches_within_cap(ctx, agent, fresh_per_role.get(agent.role, []))
 
     prompts = {role: [b.prompt_text for b in batches] for role, batches in fresh_per_role.items()}
     return await run_specialists_with_budget(ctx.specialists, prompts, _run_one, gate=gate)
@@ -1108,28 +1108,27 @@ async def _run_fresh_batches(
 
 async def _run_batches_within_cap(
     ctx: PipelineContext,
-    agent: AnalysisAgent,
+    agent: MeteredAgent,
     batches: list[BatchPrompt],
-    *,
-    gate: CostGate,
 ) -> AgentOutput | Exception:
     """Run one specialist's batches in turn, checking the cap before each.
 
     A specialist stopped halfway counts as not run, because half a dimension
-    must not be graded as a whole one. Its finished batches go to the cache.
+    must not be graded as a whole one. Its finished batches go to the cache
+    and their usage stays in the report's totals.
     """
-    outputs: list[AgentOutput | BaseException] = []
+    outputs: list[AgentOutput] = []
     for i, batch in enumerate(batches):
         # The caller admitted all batches together, so the first one may start.
-        if i and not gate.admit(agent.role, [b.prompt_text for b in batches[i:]]):
-            _persist_fresh_batches(ctx, {agent.role: batches[:i]}, {agent.role: merge_batches(agent.role, outputs)})
-            return gate.error()
-        fresh = {agent.role: [batch]}
-        done = await run_specialists_batched([agent], fresh, rate_coordinator=ctx.rate_coordinator)
-        outputs.append(done[agent.role])
-        if isinstance(done[agent.role], Exception):
-            break
-    return merge_batches(agent.role, outputs)
+        if i and not agent.gate.admit(agent.role, [b.prompt_text for b in batches[i:]]):
+            _persist_fresh_batches(ctx, {agent.role: batches[:i]}, {agent.role: merge_batches(agent.role, [*outputs])})
+            return agent.gate.set_aside(outputs, agent.gate.error())
+        done = await run_specialists_batched([agent], {agent.role: [batch]}, rate_coordinator=ctx.rate_coordinator)
+        result = done[agent.role]
+        if isinstance(result, Exception):
+            return agent.gate.set_aside(outputs, result)
+        outputs.append(result)
+    return merge_batches(agent.role, [*outputs])
 
 
 async def _hash_planned_files(
@@ -1577,10 +1576,11 @@ def _report_metadata(
 ) -> _ReportMeta:
     """Compute all derived metadata for the report."""
     analysis = _require_analysis(state)
-    outputs = tuple(state.agent_outputs)
+    unused = state.cost_gate.paid_but_unused if state.cost_gate else ()
+    outputs = (*state.agent_outputs, *unused)
     return _ReportMeta(
         duration=round(time.monotonic() - state.start_time, 2),
-        tokens=state.tokens_used,
+        tokens=state.tokens_used + sum(o.tokens_used for o in unused),
         cost=estimate_cost(outputs),
         cost_saved=estimate_cache_savings(outputs),
         agents=_active_agents(ctx.specialists, analysis),

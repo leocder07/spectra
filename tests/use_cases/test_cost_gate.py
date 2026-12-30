@@ -256,6 +256,25 @@ class TestPerRunCap:
         assert security.run.call_count == 3
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(("cap", "second"), [(3.6, None), (50.0, ValueError("bad"))], ids=["cap", "failure"])
+    async def test_totals_include_a_half_finished_specialist(
+        self, cache: SqliteCacheAdapter, cap: float, second: Exception | None
+    ) -> None:
+        """Its finished batch is left out of the grade, but it was paid for."""
+        files = [("architecture", "a"), ("security", "a"), ("security", "b")]
+        plan = json.dumps({"focus_areas": [{"agent": r, "files": [f"src/{n}.py"]} for r, n in files]})
+        security = _agent("security", 2.0)
+        security.run.side_effect = [_output("security", 2.0), second or _output("security", 2.0)]
+        ctx = _context(cap, cache=cache)
+        others = [a for a in ctx.specialists if a.role != "security"]
+        ctx = replace(ctx, meta_prompter=_agent("meta_prompter", 0.05, raw=plan), specialists=[*others, security])
+        report = await analyze_repository(ctx)
+        assert "security" not in report.agents_used
+        extra = 0.30 if second else 0.0  # the critique runs only when no cap was reached
+        assert report.total_cost_usd == pytest.approx(0.05 + 1.14 + 2.0 + extra, abs=0.01)
+        assert report.total_tokens_used > 3.0 * _TOKENS_PER_USD
+
+    @pytest.mark.asyncio
     async def test_clean_cached_analyses_still_make_a_report(self, cache: SqliteCacheAdapter) -> None:
         await analyze_repository(_context(5.0, cache=cache))  # four clean analyses cached
         ctx = _context(0.15, cache=cache)

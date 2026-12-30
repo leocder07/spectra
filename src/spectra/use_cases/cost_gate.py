@@ -58,6 +58,7 @@ class CostGate:
     _specialist_allowance: int | None = None
     _hit: CostWindow | None = None
     _skipped: list[AgentRole] = field(default_factory=list)
+    _unused: list[AgentOutput] = field(default_factory=list)
 
     @property
     def stop(self) -> CostLimitStop | None:
@@ -70,6 +71,16 @@ class CostGate:
             limit_usd=self._limit(self._hit) or 0.0,
             skipped_agents=tuple(self._skipped),
         )
+
+    @property
+    def paid_but_unused(self) -> tuple[AgentOutput, ...]:
+        """Finished calls whose specialist did not finish: billed, not graded."""
+        return tuple(self._unused)
+
+    def set_aside(self, outputs: Sequence[AgentOutput], reason: Exception) -> Exception:
+        """Keep ``outputs`` for the usage totals only and return ``reason``."""
+        self._unused.extend(outputs)
+        return reason
 
     def admit(self, role: AgentRole, prompts: Sequence[str]) -> bool:
         """Return True when a call per prompt fits; otherwise note the skip."""

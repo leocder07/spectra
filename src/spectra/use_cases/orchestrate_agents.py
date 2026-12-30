@@ -276,7 +276,7 @@ def merge_batches(
 async def run_specialists_with_budget(
     agents: list[AnalysisAgent],
     prompts: dict[AgentRole, list[str]],
-    run_one: Callable[[AnalysisAgent], Awaitable[AgentOutput | Exception]],
+    run_one: Callable[[MeteredAgent], Awaitable[AgentOutput | Exception]],
     *,
     gate: CostGate,
 ) -> dict[AgentRole, AgentOutput | Exception]:
