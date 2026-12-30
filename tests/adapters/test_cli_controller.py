@@ -541,7 +541,8 @@ class TestCLIDegradedReport:
         factory = AsyncMock(return_value=report)
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
-        assert result.exit_code == 0
+        assert "SPECTRA SCORECARD" in result.output
+        assert result.exit_code == 1
 
 
 # ── Local-path acceptance ────────────────────────────────────
@@ -1889,3 +1890,28 @@ class TestPipelineExceptionHandler:
         assert result.exit_code == 1
         assert "Unexpected error" in result.output
         assert "boom" in result.output
+
+
+class TestFailedAgents:
+    """A scan where 2+ agents failed must not exit 0 (SPEC-007)."""
+
+    @staticmethod
+    def _run(tmp_path: Path, dims: tuple[str, ...], *args: str):
+        report = _fake_report(overall=100.0)
+        report.is_degraded = len(dims) >= 2
+        report.degraded_dimensions = dims
+        set_analyzer_factory(AsyncMock(return_value=report))
+        out = str(tmp_path / "r.html")
+        return runner.invoke(app, ["analyze", "https://github.com/test/repo", "-o", out, *args])
+
+    @pytest.mark.parametrize("args", [(), ("--fail-on", "critical", "--min-score", "50")])
+    def test_two_failed_agents_exit_one(self, tmp_path: Path, args: tuple[str, ...]):
+        result = self._run(tmp_path, ("architecture", "security"), *args)
+        assert result.exit_code == 1
+        assert "SPEC-007" in result.output
+        assert "Quality gate passed" not in result.output
+
+    def test_one_failed_agent_warns_and_exits_zero(self, tmp_path: Path):
+        result = self._run(tmp_path, ("security",), "--fail-on", "critical")
+        assert result.exit_code == 0
+        assert "missing dimensions: security" in result.output

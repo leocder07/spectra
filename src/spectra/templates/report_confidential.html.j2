@@ -2615,7 +2615,7 @@
             {% if complexity %}<a href="#complexity">Complexity</a>{% endif %}
         </nav>
 
-        {% if report.is_degraded %}
+        {% if report.degraded_dimensions %}
         <div class="degraded-banner">
             ⚠ Degraded analysis — missing dimensions: {{ report.degraded_dimensions | join(', ') }}
         </div>
@@ -2832,7 +2832,7 @@
                 </div>
             </div>
 
-            {% if coverage.is_degraded %}
+            {% if coverage.degraded_dimensions %}
             <div class="coverage-warning">
                 <span class="coverage-warning-icon">&#9888;</span>
                 Degraded analysis &mdash; missing dimensions: {{ coverage.degraded_dimensions | join(', ') }}
