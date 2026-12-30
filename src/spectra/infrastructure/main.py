@@ -1504,8 +1504,8 @@ def _attach_receipt(report: AnalysisReport, run_id: str) -> AnalysisReport:
     """
     try:
         keystore = KeyringReceiptKeyStore(public_key_path=default_receipt_public_key_path())
-        signer = ReceiptSigner(keystore=keystore)
-        receipt = signer.sign(report, scan_id=run_id, body=build_json_payload(report))
+        signer = ReceiptSigner(keystore=keystore, to_body=build_json_payload)
+        receipt = signer.sign(report, scan_id=run_id)
     except _RECEIPT_DEGRADE_EXCEPTIONS as exc:
         logging.getLogger("spectra.receipt").debug(
             "Receipt signing skipped for run_id=%s: %s: %s",

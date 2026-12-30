@@ -30,7 +30,7 @@ from spectra.entities.audit import new_event_id
 from spectra.entities.receipt import ScanReceipt, compute_report_hash
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from spectra.entities.models import AnalysisReport, ScoreCard
 
@@ -113,9 +113,19 @@ class InMemoryKeyStore:
 class ReceiptSigner:
     """Generate + sign :class:`ScanReceipt` instances over an Ed25519 keypair."""
 
-    def __init__(self, keystore: KeyStore) -> None:
-        """Bind to a keystore; the keypair is minted lazily on first sign."""
+    def __init__(
+        self, keystore: KeyStore, to_body: Callable[[AnalysisReport], Mapping[str, object]] | None = None
+    ) -> None:
+        """Bind to a keystore; the keypair is minted lazily on first sign.
+
+        Args:
+            keystore: Home of the signing key.
+            to_body: Builds the JSON body that will be written, so its hash
+                can be signed. Defaults to a plain dump of the report; public
+                reports are redacted and need their own builder.
+        """
         self._keystore = keystore
+        self._to_body = to_body or _dump_report
 
     def sign(
         self,
@@ -123,7 +133,6 @@ class ReceiptSigner:
         *,
         scan_id: str | None = None,
         timestamp: datetime | None = None,
-        body: Mapping[str, object] | None = None,
     ) -> ScanReceipt:
         """Produce a signed receipt for ``report``.
 
@@ -132,8 +141,6 @@ class ReceiptSigner:
             scan_id: Optional pre-existing scan id to bind. When omitted
                 the signer mints a new UUIDv7-shaped id.
             timestamp: Optional issue timestamp. Defaults to ``datetime.now(UTC)``.
-            body: The JSON body that will be written, when it differs from
-                ``report`` (public reports are redacted). Its hash is signed.
         """
         private_key = self._ensure_keypair()
         public_key = private_key.public_key()
@@ -147,7 +154,7 @@ class ReceiptSigner:
             report,
             public_key,
         )
-        report_hash = compute_report_hash(body if body is not None else report.model_dump(mode="json"))
+        report_hash = compute_report_hash(self._to_body(report))
         receipt = receipt.model_copy(update={"report_hash": report_hash})
         signature = private_key.sign(receipt.signed_payload_bytes())
         return receipt.model_copy(update={"signature": signature.hex()})
@@ -161,6 +168,11 @@ class ReceiptSigner:
         self._keystore.save_private_key(fresh)
         self._keystore.write_public_key(fresh.public_key())
         return fresh
+
+
+def _dump_report(report: AnalysisReport) -> Mapping[str, object]:
+    """Return the report's own JSON body."""
+    return report.model_dump(mode="json")
 
 
 def _build_unsigned(

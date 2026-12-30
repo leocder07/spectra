@@ -202,7 +202,7 @@ class TestVerifyCoversWholeReport:
                 update={"receipt": None, "classification": classification, "cross_cutting_insights": ("x",)}
             )
             keystore = InMemoryKeyStore(public_key_path=tmp_path / "k.pub")
-            receipt = ReceiptSigner(keystore=keystore).sign(report, body=build_json_payload(report))
+            receipt = ReceiptSigner(keystore=keystore, to_body=build_json_payload).sign(report)
             body = build_json_payload(report.model_copy(update={"receipt": receipt}))
             code, out = self._verify(tmp_path, body, keystore.public_key_pem() or b"")
             assert code == 0, out

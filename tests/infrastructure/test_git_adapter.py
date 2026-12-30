@@ -639,8 +639,9 @@ class TestCloneChecksTls:
         monkeypatch.setenv("NO_PROXY", "localhost")
         monkeypatch.setenv("no_proxy", "localhost")
         monkeypatch.delenv("GIT_SSL_NO_VERIFY", raising=False)
-        with pytest.raises(GitError):
+        with pytest.raises(GitError) as failure:
             await adapter.clone(url, str(tmp_path / "out"))
+        assert "certificate" in str(failure.value.__cause__).lower()
         assert requests == [], "git spoke HTTP to a server it could not authenticate"
 
     @pytest.mark.asyncio

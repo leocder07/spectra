@@ -168,7 +168,6 @@ runs:
             exit 2
             ;;
         esac
-        set +e
         # `spectra analyze` suffixes --output with the report classification
         # (capability #56): `--output spectra-report.json` is written to
         # `spectra-report-confidential.json`. Read back the suffixed path, or
@@ -176,8 +175,10 @@ runs:
         OUTPUT_ARG="spectra-report.${EXT}"
         REPORT_PATH="spectra-report-confidential.${EXT}"
 
-        # A report committed to the repo must never pass for this run's result.
+        # A report committed to the repo must never pass for this run's result,
+        # so the step fails if it cannot be removed.
         rm -rf -- "${REPORT_PATH}"
+        set +e
 
         QUICK_FLAG=""
         if [ "${QUICK_MODE}" = "true" ]; then
