@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**A scan can now fail where it used to pass.** Until now, `spectra analyze`
+exited 0 when agents failed, so CI gates passed on code nobody had checked.
+
 ### Sub-processor notice — Google LLC (OSV.dev)
 
 This notice adds **Google LLC** to [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md) under DPA §5, for the opt-in `--check-deps` flag.
@@ -33,6 +36,20 @@ This notice adds **Google LLC** to [`docs/legal/SUBPROCESSORS.md`](docs/legal/SU
   the host.
 - Error messages for a wrong webhook URL show its host, not the full URL, and a
   crash no longer prints local variables with older Typer versions.
+
+### Fixed
+- **All agents failed:** the scan now stops with SPEC-007 and exit code 1. It
+  used to write a report graded F (0/100) with no findings and exit 0.
+- **Two to five agents failed:** the partial report is still written, but the
+  exit code is now 1, whatever `--fail-on` and `--min-score` say.
+- **One agent failed:** the exit code does not change, but the terminal and HTML
+  report now name the dimension that was not checked. The report is no longer
+  cached, so a rerun tries the failed agent again.
+- PR comments say when a grade is partial and which dimensions are missing.
+- The terminal shows why each agent failed. With the cache on, which is the
+  default, it showed nothing.
+- `spectra portfolio scan` counts a repo as failed when 2+ agents fail, and
+  tries it again next time.
 
 ## [0.9.6] - 2026-12-30
 

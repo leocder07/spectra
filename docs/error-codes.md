@@ -102,11 +102,20 @@ call is already inflight; another retry would compound the latency).
 
 **Name:** 2+ agents failed
 **When it fires:** Two or more of the six parallel specialists returned
-errors during Stage 3 (ANALYZE). The pipeline aborts because a partial
-score card with multiple missing dimensions is misleading.
-**What to do:** Rerun with `--verbose` to surface each agent's underlying
-error code. Single-agent failures degrade gracefully and are tagged in
-the report; two or more is treated as a pipeline-level abort.
+errors during Stage 3 (ANALYZE). `spectra analyze` exits 1 whatever
+`--fail-on` and `--min-score` say, because a grade with several missing
+dimensions is misleading:
+
+- **All six failed:** no grade and no report.
+- **Two to five failed:** the partial report is still written, and it lists
+  the missing dimensions.
+
+One failed agent is not SPEC-007. The run exits as usual, and the terminal,
+HTML report and PR comment name the dimension that was not checked. To fail
+CI in that case too, list the dimension under `required_dimensions` in
+`.spectra-policy.yml`.
+**What to do:** Read the reason printed next to each failed agent, then
+rerun. With the cache on, agents that succeeded are usually not paid for twice.
 **Retryable:** No — the run already failed; rerun the entire pipeline.
 
 ## SPEC-008
