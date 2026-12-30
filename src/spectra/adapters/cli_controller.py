@@ -276,6 +276,7 @@ _default_public_key_path: Path | None = None
 _history_store_provider: Callable[[], ReportStorePort] | None = None
 _history_migrator: Callable[[], tuple[str, ...]] | None = None
 _portfolio_registry_provider: Callable[[], RepoRegistryPort] | None = None
+_notifier_factory: Callable[[str], NotifierPort] | None = None
 _portfolio_analyzer: Callable[[str], Awaitable[object]] | None = None
 
 
@@ -374,6 +375,16 @@ def set_portfolio_analyzer(
     """
     global _portfolio_analyzer  # noqa: PLW0603
     _portfolio_analyzer = analyzer
+
+
+def set_notifier_factory(factory: Callable[[str], NotifierPort] | None) -> None:
+    """Inject the webhook-URL to notifier factory used by ``spectra digest --notify``.
+
+    The factory raises ``ValueError`` for a host it does not support. Pass
+    ``None`` to clear it (used by the test fixture).
+    """
+    global _notifier_factory  # noqa: PLW0603
+    _notifier_factory = factory
 
 
 def set_shred_executor(executor: Callable[[], Path]) -> None:
@@ -1643,10 +1654,11 @@ def digest_command(
 
 def _build_digest_notifier(webhook_url: str) -> tuple[NotifierPort | None, Severity]:
     """Auto-detect Slack/Teams from the URL and return (notifier, severity)."""
-    from spectra.infrastructure.notifiers import notifier_from_url
-
+    if _notifier_factory is None:
+        console.print(f"[{RED}]✗[/] notifier not initialized: run via the spectra entry point")
+        raise typer.Exit(code=1)
     try:
-        notifier = notifier_from_url(webhook_url)
+        notifier = _notifier_factory(webhook_url)
     except ValueError as exc:
         console.print(f"[{RED}]✗[/] {exc}")
         raise typer.Exit(code=1) from exc

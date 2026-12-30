@@ -7,6 +7,7 @@ the waiver file via ``YamlWaiverAdapter`` → signature verifies.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
@@ -18,9 +19,19 @@ from spectra.adapters.cli_controller import app
 from spectra.adapters.waiver_cli import (
     InMemoryKeyring,
     set_keyring_backend,
+    set_signer,
 )
+from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def signer() -> Iterator[None]:
+    """Wire the real signer, as the composition root does."""
+    previous = set_signer(Ed25519SignerAdapter())
+    yield
+    set_signer(previous)
 
 
 @pytest.fixture

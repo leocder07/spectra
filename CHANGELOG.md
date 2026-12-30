@@ -65,6 +65,13 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   possible.
 - The planner and the critique now count towards both limits.
 
+### Internal
+- The command-line layer no longer imports infrastructure code, and a test now
+  fails if any layer imports from one outside it, including imports inside
+  functions.
+- Optional services (history, memory, notifications, rate limits, portfolio)
+  are type-checked where they are connected, instead of being passed as `object`.
+
 ## [0.9.6] - 2026-12-30
 
 This release moves Spectra off `cryptography` versions with known security

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -11,6 +12,7 @@ from typer.testing import CliRunner
 from spectra.adapters.cli_controller import (
     app,
     set_history_store_provider,
+    set_notifier_factory,
 )
 from spectra.entities.models import (
     DimensionScore,
@@ -18,6 +20,7 @@ from spectra.entities.models import (
     ScoreCard,
     score_to_grade,
 )
+from spectra.infrastructure.notifiers import notifier_from_url
 
 
 def _summary(
@@ -155,6 +158,15 @@ def test_digest_command_since_flag_shrinks_window() -> None:
     assert "Spectra weekly digest" in result.output
 
 
+@pytest.fixture
+def notifier_factory() -> Iterator[None]:
+    """Wire the real webhook factory, as the composition root does."""
+    set_notifier_factory(notifier_from_url)
+    yield
+    set_notifier_factory(None)
+
+
+@pytest.mark.usefixtures("notifier_factory")
 @pytest.mark.parametrize(
     "url",
     [
@@ -177,6 +189,7 @@ def test_digest_notify_never_prints_webhook_url(url: str) -> None:
     assert "SECRET" not in result.output
 
 
+@pytest.mark.usefixtures("notifier_factory")
 def test_digest_rejected_webhook_url_is_not_printed() -> None:
     """The error for an unsupported host names the host, not the full URL."""
     set_history_store_provider(lambda: _FakeStore([]))
