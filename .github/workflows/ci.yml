@@ -17,10 +17,10 @@ permissions:
 
 jobs:
   # ──────────────────────────────────────────────
-  # Job 1: Test & Lint (runs on every push and PR)
+  # Job 1: Test matrix (runs on every push and PR)
   # ──────────────────────────────────────────────
   test:
-    name: Test & Lint
+    name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -59,4 +59,20 @@ jobs:
             --cov=spectra \
             --cov-report=term-missing \
             --cov-fail-under=70
+
+  # ──────────────────────────────────────────────
+  # Job 2: Test & Lint — the required status check.
+  # Branch protection requires this exact name, so it
+  # passes only when every matrix leg succeeded.
+  # ──────────────────────────────────────────────
+  test-gate:
+    name: Test & Lint
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless the test matrix succeeded
+        env:
+          MATRIX_RESULT: ${{ needs.test.result }}
+        run: test "$MATRIX_RESULT" = "success"
 

@@ -11,6 +11,8 @@ The tests never spin up real Redis — they assert the wiring shape only.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import pytest
 
 from spectra.entities.models import CacheSecret
@@ -21,10 +23,21 @@ from spectra.infrastructure.main import (
 )
 from spectra.infrastructure.tiered_cache_adapter import TieredCacheAdapter
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 
 @pytest.fixture
 def secret() -> CacheSecret:
     return CacheSecret(value=b"\x07" * 32)
+
+
+@pytest.fixture
+def local(tmp_path: object, secret: CacheSecret) -> Iterator[SqliteCacheAdapter]:
+    """Real on-disk L1 adapter, closed on teardown."""
+    adapter = _make_local(tmp_path, secret)
+    yield adapter
+    adapter.close()
 
 
 # ── URL resolution ──────────────────────────────────────────
@@ -52,20 +65,18 @@ def test_resolve_returns_none_when_neither(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 def test_build_local_only_when_remote_absent(
-    tmp_path: object,
-    secret: CacheSecret,
+    local: SqliteCacheAdapter,
 ) -> None:
     """When no remote URL is supplied, the wired cache is a bare SqliteCacheAdapter."""
-    cache = _build_cache_with_remote(remote_url=None, local=_make_local(tmp_path, secret))
+    cache = _build_cache_with_remote(remote_url=None, local=local)
     assert isinstance(cache, SqliteCacheAdapter)
 
 
 def test_build_tiered_when_remote_set(
-    tmp_path: object,
+    local: SqliteCacheAdapter,
     secret: CacheSecret,
 ) -> None:
     """A remote URL produces a TieredCacheAdapter wrapping the L1."""
-    local = _make_local(tmp_path, secret)
     cache = _build_cache_with_remote(
         remote_url="redis://localhost:6379/0",
         local=local,
@@ -75,11 +86,9 @@ def test_build_tiered_when_remote_set(
 
 
 def test_build_tiered_degrades_when_no_secret(
-    tmp_path: object,
-    secret: CacheSecret,
+    local: SqliteCacheAdapter,
 ) -> None:
     """No HMAC secret → cannot enable L2; falls back to L1-only."""
-    local = _make_local(tmp_path, secret)
     cache = _build_cache_with_remote(
         remote_url="redis://localhost:6379/0",
         local=local,
