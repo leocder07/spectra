@@ -293,6 +293,7 @@ def _assemble_context(
         expired_waivers=expired_waivers,
         cost_tracker=cost_tracker,
         max_cost_usd=max_cost_usd,
+        max_cost_per_hour=max_cost_per_hour,
         report_store=report_store,  # type: ignore[arg-type]
         tracer=tracer,
         team=team,
@@ -667,7 +668,10 @@ async def _run_analysis(
         dependency_audit = await _check_dependencies(ctx, check_deps_exclude) if check_deps else None
         report = await _run_and_stamp(ctx, classification, run_id)
         report = report.model_copy(update={"dependency_audit": dependency_audit})
-        _enforce_policy(workspace_dir, report)
+        if report.cost_stop is None:
+            # A cost cap already fails the run in the CLI. Policy would stop the
+            # partial report from being written, and that report was paid for.
+            _enforce_policy(workspace_dir, report)
         _render_report(report, output_path, output_format, report_renderer, deps.observer)
         return report
     finally:

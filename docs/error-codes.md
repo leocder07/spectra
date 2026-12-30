@@ -197,15 +197,25 @@ are resolved.
 ## SPEC-014
 
 **Name:** Cost budget exceeded
-**When it fires:** The cumulative spend for the run (per-agent USD
-ledger maintained by `cost_tracker`) crossed the cap configured by
-`--max-cost-usd` or `--max-cost-per-hour`. The gate fires before the
-next agent call, so the cap is honored even if the next call would have
-been the most expensive.
-**What to do:** Rerun with `--max-cost-usd <higher>`, or split the
-analysis into smaller scopes (use `.spectraignore` to exclude
-vendored / generated directories). The CLI prints the per-agent
-breakdown so you can see which dimension dominated the spend.
+**When it fires:** An agent did not fit what was left of `--max-cost-usd`
+(this run) or `--max-cost-per-hour` (every run in the last hour that set
+the flag). All eight agents count, and `spectra analyze` exits 1 whatever
+`--fail-on` and `--min-score` say:
+
+- **Some specialists finished:** the partial report is written. It lists the
+  missing dimensions, and `cost_stop` in the JSON names the agents that did
+  not run. `.spectra-policy.yml` is not evaluated.
+- **None finished:** no report.
+
+Before each call Spectra estimates the cost from the prompt size and from
+what earlier specialists cost in the same run, and skips the call if it
+does not fit. It is an estimate, so an unusually long answer can end
+slightly over the limit. Costs are Spectra's own estimates, not your bill.
+
+With a limit set, specialists run one at a time, so the scan takes longer.
+**What to do:** Raise the limit, or narrow the scope (use `.spectraignore`
+to exclude vendored / generated directories). With the cache on, a rerun
+reuses finished analyses when the planner picks the same files again.
 **Retryable:** No — operator policy; the cap stays in force until the
 flag is changed.
 

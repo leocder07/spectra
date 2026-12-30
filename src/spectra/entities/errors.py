@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from spectra.entities.models import SecretFinding, Violation
+    from spectra.entities.models import CostLimitStop, SecretFinding, Violation
 
 
 @dataclass(frozen=True)
@@ -122,17 +122,18 @@ class BudgetExceededError(Exception):
         spent_usd: Total USD recorded so far when the gate fired.
         budget_usd: The cap that was exceeded.
         per_agent: ``{agent_name: cost_usd}`` map for the run.
+        window: Which cap was hit: ``"run"`` or ``"hour"``.
     """
 
     def __init__(
         self,
-        spent_usd: float,
-        budget_usd: float,
+        stop: CostLimitStop,
         per_agent: dict[str, float],
     ) -> None:
         self.error = ERRORS["SPEC-014"]
-        self.spent_usd = spent_usd
-        self.budget_usd = budget_usd
+        self.window = stop.window
+        self.spent_usd = stop.spent_usd
+        self.budget_usd = stop.limit_usd
         self.per_agent = per_agent
         super().__init__(f"{self.error.code}: {self.error.message}")
 

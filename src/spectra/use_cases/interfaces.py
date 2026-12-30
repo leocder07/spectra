@@ -527,9 +527,8 @@ class CostTrackerPort(Protocol):
 
     Implemented by ``InMemoryCostTracker`` (default for solo runs) and
     ``SqliteCostTracker`` (shared ``cache.db`` for ``--max-cost-per-hour``
-    enforcement that persists across processes). The orchestrator gates
-    each agent call against ``would_exceed`` and records the actual cost
-    after a successful return.
+    enforcement that persists across processes). ``CostGate`` checks each
+    agent call against the caps and records what it cost afterwards.
     """
 
     def record(self, agent: str, cost_usd: float) -> None:

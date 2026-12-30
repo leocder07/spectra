@@ -23,8 +23,8 @@ The argument can be an HTTPS Git URL, a local path, or `.` for the current worki
 | `--no-cache` | off | Disable cache reads and writes for this run |
 | `--no-gitignore` | off | Do not honor `.gitignore` (`.spectraignore` is still applied) |
 | `--allow-secrets` | off | Continue past pre-flight secret detection (logs WARN) |
-| `--max-cost-usd` | none | Per-run cost cap; abort with SPEC-014 when next call would cross (v0.6.0) |
-| `--max-cost-per-hour` | none | Rolling 1-hour cost cap, persisted to `cost_log` (v0.6.0) |
+| `--max-cost-usd` | none | Per-run cost cap. Agents that do not fit are skipped: partial report, exit 1 ([SPEC-014](error-codes.md#spec-014)) |
+| `--max-cost-per-hour` | none | Same, over all runs in the last hour that set this flag |
 | `--audit-sink` | `stdout` | Where audit events go: `stdout`, `file:<path>`, or `otlp:<url>` (v0.6.0) |
 | `--classification` | `confidential` | Report mode: `confidential` (watermarked, full) or `public` (redacted summary) (v0.6.0) |
 | `--check-deps` | off | Match locked dependency versions against OSV.dev advisories (not scored). Sends package names and versions to `api.osv.dev`. See [dependency-check.md](dependency-check.md) |

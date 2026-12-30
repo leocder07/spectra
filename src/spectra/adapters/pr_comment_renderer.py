@@ -323,7 +323,8 @@ def _render_missing_dimensions(report: AnalysisReport) -> list[str]:
     if not report.degraded_dimensions:
         return []
     names = ", ".join(dim_label(d) for d in report.degraded_dimensions)
-    return [f"⚠ **Partial grade.** Not checked, because the agent failed: {names}", ""]
+    reason = "the agent failed" if report.cost_stop is None else "the agent failed or did not fit the cost limit"
+    return [f"⚠ **Partial grade.** Not checked, because {reason}: {names}", ""]
 
 
 def _render_dimension_table(dimensions: tuple[DimensionScore, ...]) -> list[str]:

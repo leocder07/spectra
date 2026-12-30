@@ -7,11 +7,13 @@ import pytest
 from spectra.entities.errors import (
     ERRORS,
     AgentError,
+    BudgetExceededError,
     GitError,
     SpectraError,
     SpectraRetryError,
     strip_code_fence,
 )
+from spectra.entities.models import CostLimitStop
 
 # ── SpectraError ────────────────────────────────────────────────
 
@@ -105,32 +107,29 @@ class TestErrorsDict:
 # ── BudgetExceededError (SPEC-014) ──────────────────────────────
 
 
+def _budget_error(spent: float, limit: float, per_agent: dict[str, float]) -> BudgetExceededError:
+    stop = CostLimitStop(window="run", spent_usd=spent, limit_usd=limit, skipped_agents=())
+    return BudgetExceededError(stop, per_agent)
+
+
 class TestBudgetExceededError:
     def test_carries_spent_and_budget(self):
-        from spectra.entities.errors import BudgetExceededError
-
-        err = BudgetExceededError(spent_usd=0.50, budget_usd=0.40, per_agent={"architecture": 0.50})
+        err = _budget_error(0.50, 0.40, {"architecture": 0.50})
         assert err.spent_usd == 0.50
         assert err.budget_usd == 0.40
         assert err.per_agent == {"architecture": 0.50}
 
     def test_uses_spec_014(self):
-        from spectra.entities.errors import BudgetExceededError
-
-        err = BudgetExceededError(spent_usd=1.0, budget_usd=0.5, per_agent={})
+        err = _budget_error(1.0, 0.5, {})
         assert err.error.code == "SPEC-014"
         assert err.error.retryable is False
 
     def test_message_contains_code(self):
-        from spectra.entities.errors import BudgetExceededError
-
-        err = BudgetExceededError(spent_usd=1.0, budget_usd=0.5, per_agent={})
+        err = _budget_error(1.0, 0.5, {})
         assert "SPEC-014" in str(err)
 
     def test_is_exception(self):
-        from spectra.entities.errors import BudgetExceededError
-
-        err = BudgetExceededError(spent_usd=0.0, budget_usd=0.0, per_agent={})
+        err = _budget_error(0.0, 0.0, {})
         assert isinstance(err, Exception)
 
     def test_all_have_messages(self):

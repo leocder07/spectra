@@ -24,6 +24,7 @@ from spectra.entities.ai_lint import AgentScanReport
 from spectra.entities.dependency_audit import DependencyAuditReport
 from spectra.entities.enums import (
     AgentRole,
+    CostWindow,
     Dimension,
     Grade,
     SchemaVersion,
@@ -411,6 +412,23 @@ The HTML banner, JSON top-level field, and SARIF
 SAST consumers know whether the adversarial input check ran."""
 
 
+class CostLimitStop(BaseModel, frozen=True):
+    """A cost cap stopped the run before every agent had its turn.
+
+    Attributes:
+        window: Which cap: ``"run"`` (``--max-cost-usd``) or ``"hour"``
+            (``--max-cost-per-hour``).
+        spent_usd: Estimated spend in that window when the report was built.
+        limit_usd: The cap.
+        skipped_agents: Agents that did not run because of it.
+    """
+
+    window: CostWindow
+    spent_usd: float
+    limit_usd: float
+    skipped_agents: tuple[AgentRole, ...]
+
+
 class AnalysisReport(BaseModel, frozen=True):
     """Final report combining all agent results.
 
@@ -423,7 +441,8 @@ class AnalysisReport(BaseModel, frozen=True):
         total_tokens_used: Sum of tokens across all agents.
         total_cost_usd: Estimated API cost in USD.
         agents_used: Roles of agents that contributed.
-        is_degraded: True if 2+ agents failed.
+        is_degraded: True if 2+ agents failed, or a cost cap left a
+            specialist out.
         degraded_dimensions: Dimensions missing due to agent failure.
         cross_cutting_insights: CritiqueAgent cross-dimension notes.
         hallucination_removed_count: Findings removed by path validation.
@@ -479,6 +498,10 @@ class AnalysisReport(BaseModel, frozen=True):
     """Known vulnerabilities in locked dependencies (``--check-deps``). Kept
     apart from ``findings`` so it never reaches the score, the policy gate,
     the CritiqueAgent or history. ``None`` means the check did not run."""
+
+    cost_stop: CostLimitStop | None = None
+    """SPEC-014: set when a cost cap left agents out, so the report is
+    partial. ``None`` means no cap got in the way."""
 
     def critical_finding_count(self) -> int:
         """Return the number of findings with critical severity."""

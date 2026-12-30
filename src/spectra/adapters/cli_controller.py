@@ -32,7 +32,7 @@ from spectra.adapters.analysis_presenter import present_scorecard
 from spectra.adapters.brand import AMBER, GREEN, RED, VIOLET
 from spectra.adapters.pr_comment_renderer import render_pr_comment
 from spectra.adapters.waiver_cli import approver_app, waive_command
-from spectra.entities.enums import Severity
+from spectra.entities.enums import CostWindow, Severity
 from spectra.entities.errors import (
     ERRORS,
     AgentError,
@@ -42,7 +42,14 @@ from spectra.entities.errors import (
     SecretDetectedError,
     SpectraRetryError,
 )
-from spectra.entities.models import AnalysisReport, CacheStats, RepoRegistryEntry, ReportSummary, Violation
+from spectra.entities.models import (
+    AnalysisReport,
+    CacheStats,
+    CostLimitStop,
+    RepoRegistryEntry,
+    ReportSummary,
+    Violation,
+)
 from spectra.use_cases.interfaces import CachePort, NotifierPort, RepoRegistryPort, ReportStorePort, is_local_path
 from spectra.use_cases.manage_portfolio import (
     PortfolioScanPlan,
@@ -729,12 +736,12 @@ def analyze(
     max_cost_usd: float | None = typer.Option(
         None,
         "--max-cost-usd",
-        help="Per-run cost cap (USD). Pipeline aborts (SPEC-014) when exceeded.",
+        help="Per-run cost cap (USD). Skips agents that do not fit; exits 1 with a partial report (SPEC-014).",
     ),
     max_cost_per_hour: float | None = typer.Option(
         None,
         "--max-cost-per-hour",
-        help="Rolling 1-hour cost cap (USD). Persists across runs via cache.db.",
+        help="Cost cap (USD) over all runs in the last hour that set this flag (SPEC-014).",
     ),
     cache_remote: str | None = typer.Option(
         None,
@@ -900,6 +907,7 @@ def analyze(
         raise typer.Exit(code=1)
 
     _print_summary(report, suffixed_output, fmt)
+    _exit_if_cost_stopped(report)
     _exit_if_degraded(report)
 
     # Quality gate: exit 1 if score is below --min-score threshold
@@ -921,6 +929,24 @@ def analyze(
             f"\n[{RED}]✗[/] --fail-on={fail_on}: {offending} finding(s) at or above the {fail_on} severity threshold"
         )
         raise typer.Exit(code=1)
+
+
+_COST_FLAGS: dict[CostWindow, str] = {"run": "--max-cost-usd", "hour": "--max-cost-per-hour"}
+
+
+def _exit_if_cost_stopped(report: object) -> None:
+    """Exit 1 (SPEC-014) when a cost cap left agents out, whatever the gates say.
+
+    The partial report is already on disk. The gates must not pass on
+    dimensions nobody looked at.
+    """
+    stop = getattr(report, "cost_stop", None)
+    if not isinstance(stop, CostLimitStop):
+        return
+    console.print(f"[{RED}]✗[/] SPEC-014: next agent did not fit {_COST_FLAGS[stop.window]} {stop.limit_usd:.2f}")
+    console.print(f"  Spent ${stop.spent_usd:.2f}. Not run: {', '.join(stop.skipped_agents)}")
+    console.print("  The report is partial: raise the limit or narrow the scope")
+    raise typer.Exit(code=1)
 
 
 def _exit_if_degraded(report: object) -> None:
@@ -1021,7 +1047,7 @@ def _print_budget_exceeded(exc: BudgetExceededError) -> None:
     console.print(
         f"[{RED}]✗[/] {exc.error.code}: budget exceeded "
         f"(${exc.spent_usd:.2f} spent, ${exc.budget_usd:.2f} limit): "
-        f"rerun with --max-cost-usd <higher> or split scope"
+        f"rerun with {_COST_FLAGS[exc.window]} <higher> or split scope"
     )
     if exc.per_agent:
         for agent, cost in sorted(exc.per_agent.items(), key=lambda kv: -kv[1]):
