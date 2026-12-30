@@ -1,7 +1,11 @@
 # Spectra on Spectra
 
-Spectra grades its own pull requests with its own GitHub Action. If the
-Action is broken, Spectra's maintainers find out before users do.
+Spectra is set up to grade its own pull requests with its own GitHub Action,
+so that maintainers find a broken Action before users do.
+
+> **Status, December 2026:** the graded workflow is in place but has not graded
+> a PR yet, because the repo has no `ANTHROPIC_API_KEY` secret. Until it does,
+> the job passes without scanning. The keyless `ai-lint` workflow runs on every PR.
 
 Workflow: [`.github/workflows/spectra-dogfood.yml`](../.github/workflows/spectra-dogfood.yml)
 
