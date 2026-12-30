@@ -187,7 +187,7 @@ disallow_untyped_defs = false
 disallow_any_generics = false
 
 [[tool.mypy.overrides]]
-module = ["git.*", "tiktoken.*", "yaml.*", "yaml"]
+module = ["git.*", "tiktoken.*", "yaml.*", "yaml", "pysqlcipher3.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
