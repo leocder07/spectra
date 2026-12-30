@@ -7,12 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-30
+
+`spectra analyze` reports now also show what `ai-lint` finds: places where
+untrusted text can reach an AI agent in your GitHub workflows. Grades do not
+change.
+
+**If you upload SARIF to GitHub code scanning, you may see new alerts.** High
+and critical `ai-lint` findings have level `error`, so a rule that blocks merges
+on code scanning alerts can start to fail. To accept a finding, sign a waiver
+for it. If you already upload `spectra ai-lint` SARIF, you get each alert twice.
+
 ### Added
-- **`spectra analyze` reports now include `ai-lint` findings**, in their own
-  section labelled "not scored". They change no grade, count or policy gate.
-  Signed waivers apply. JSON gains a top-level `ai_lint` object. SARIF gains
-  the ai-lint rules and results, so code scanning may show new alerts. Public
-  reports leave the section out. See `docs/ai-lint.md`.
+- **`ai-lint` section in `spectra analyze` reports**, labelled "not scored". It
+  changes no grade, finding count or policy gate, and `--fail-on` ignores it.
+  Signed waivers apply. JSON gains a top-level `ai_lint` object, SARIF gains the
+  ai-lint rules and results, and PR comments list the findings when there are
+  any. Public reports leave the section out. See `docs/ai-lint.md`.
+
+### Changed
+- `spectra ai-lint --format json` has a new `waived_count` field. It is always 0
+  there, because waivers apply to `analyze` only.
 
 ### Fixed
 - **PR comments escape backticks in file paths.** A crafted file name could
