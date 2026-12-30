@@ -87,6 +87,15 @@ For context, when assessing whether a finding is in scope:
 We track risks in our runtime dependency tree that do not yet warrant a hard pin
 or a fork, but that maintainers and security reviewers should be aware of.
 
+### `cryptography` — held at 48.0.1 on Intel Macs
+
+- **What it is.** `cryptography` 49 dropped Intel Macs, so Spectra installs
+  48.0.1 there and 50 or later everywhere else.
+- **Open advisories on Intel Macs.** GHSA-g6cj-pr64-35w5 (PKCS#7 decryption),
+  GHSA-jwv3-5hgf-82ww and GHSA-m2h6-j472-rp4c (X.509 verification).
+- **Exposure.** Spectra's own code uses `cryptography` only for Ed25519
+  signatures on receipts and waivers. It never verifies X.509 chains or decrypts PKCS#7.
+
 ### `pysqlcipher3` — Python bindings unmaintained since 2019
 
 - **What it is.** `pysqlcipher3` provides Python bindings to `libsqlcipher`,
