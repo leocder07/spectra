@@ -185,8 +185,8 @@ on a medium repo (the v0.6.0 self-scan came in at $5.99 / 244s wall on
 458K tokens). Use `quick-mode: "true"` to skip the CritiqueAgent stage
 and save ~25-40s per run, or set `fail-on: high` (or stricter) to gate
 the build on severity rather than absolute score. For a hard dollar cap,
-use an API key from an Anthropic workspace with a spend limit. The CLI's
-`--max-cost-usd` flag is not enforced on a normal run yet.
+use an API key from an Anthropic workspace with a spend limit. The Action has
+no input for the CLI's `--max-cost-usd` flag.
 
 ## Troubleshooting
 
