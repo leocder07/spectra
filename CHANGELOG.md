@@ -41,6 +41,10 @@ This notice adds **Google LLC** to [`docs/legal/SUBPROCESSORS.md`](docs/legal/SU
   crash no longer prints local variables with older Typer versions.
 
 ### Fixed
+- **HTML reports show their colours and bars again.** The report's content
+  security policy blocked inline styles, so the score band across the top and the
+  severity bar were empty, and some colours were missing. Reports you already have
+  stay as they are: run the scan again to get the fix.
 - **All agents failed:** the scan now stops with SPEC-007 and exit code 1. It
   used to write a report graded F (0/100) with no findings and exit 0.
 - **Two to five agents failed:** the partial report is still written, but the
