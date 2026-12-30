@@ -31,9 +31,12 @@ Linters and diff reviewers look at the lines that changed. They don't tell you w
 
 </div>
 
-<!-- DEMO GIF: record a real run as described in docs/demo/README.md, then uncomment
-     the line below. Don't embed a recording that wasn't made from a real run. -->
-<!-- ![Spectra analyzing a repository (sped up)](docs/demo/spectra-demo.gif) -->
+<div align="center">
+  <img src="docs/demo/spectra-demo.gif" width="820" alt="Terminal recording, sped up: Spectra clones p-limit, plans the scan, runs six specialist agents, and prints a scorecard with grade A, 93 out of 100, 52 findings, 294 seconds and $1.42.">
+
+<sub>A real `--quick` scan of p-limit with v0.9.5, sped up: it took 294 seconds and cost $1.42. The run had a cost cap, which makes the agents run one at a time. · [How it was recorded](docs/demo/README.md)</sub>
+
+</div>
 
 ---
 
