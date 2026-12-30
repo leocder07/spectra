@@ -1008,14 +1008,16 @@ class TestHmacRekeyMigration:
 
         # Plain-SQLite fallback path: old HMAC fails, row dropped.
         adapter_b = SqliteCacheAdapter(db_path=cache_path, secret=_secret(b"\x02" * 32))
-        adapter_b.set_model_version("m")
-        adapter_b.set_prompt_version("security", "p")
-        assert adapter_b.get_findings("h", "security") is None
-        adapter_b.put_findings("h", "security", (_make_finding(line=42, fid="F-NEW"),), "m", "p")
-        got = adapter_b.get_findings("h", "security")
-        assert got is not None
-        assert got[0].id == "F-NEW"
-        adapter_b.close()
+        try:
+            adapter_b.set_model_version("m")
+            adapter_b.set_prompt_version("security", "p")
+            assert adapter_b.get_findings("h", "security") is None
+            adapter_b.put_findings("h", "security", (_make_finding(line=42, fid="F-NEW"),), "m", "p")
+            got = adapter_b.get_findings("h", "security")
+            assert got is not None
+            assert got[0].id == "F-NEW"
+        finally:
+            adapter_b.close()
 
 
 class TestHmacBackwardCompat:
@@ -1026,11 +1028,13 @@ class TestHmacBackwardCompat:
         that explicitly opt out of HMAC enforcement.
         """
         adapter = SqliteCacheAdapter(db_path=cache_path)  # no secret
-        adapter.set_model_version("m")
-        adapter.set_prompt_version("security", "p")
-        adapter.put_findings("h", "security", (_make_finding(),), "m", "p")
-        assert adapter.get_findings("h", "security") is not None
-        adapter.close()
+        try:
+            adapter.set_model_version("m")
+            adapter.set_prompt_version("security", "p")
+            adapter.put_findings("h", "security", (_make_finding(),), "m", "p")
+            assert adapter.get_findings("h", "security") is not None
+        finally:
+            adapter.close()
 
 
 # ── ADR-012: Per-UID directory layout ──────────────────────────
@@ -1125,11 +1129,13 @@ class TestCrossUserIsolation:
 
         monkeypatch.setattr("os.geteuid", lambda: 1002, raising=False)
         adapter_b = SqliteCacheAdapter(db_path=default_cache_path())
-        adapter_b.set_model_version("m")
-        adapter_b.set_prompt_version("security", "p")
-        # UID-B opened a different file under .../1002/cache.db.
-        assert adapter_b.get_findings("hash-uid-a", "security") is None
-        adapter_b.close()
+        try:
+            adapter_b.set_model_version("m")
+            adapter_b.set_prompt_version("security", "p")
+            # UID-B opened a different file under .../1002/cache.db.
+            assert adapter_b.get_findings("hash-uid-a", "security") is None
+        finally:
+            adapter_b.close()
 
 
 # ── ADR-012: Old-path migration ────────────────────────────────

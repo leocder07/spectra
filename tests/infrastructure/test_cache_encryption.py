@@ -251,9 +251,11 @@ class TestSqlcipherAvailability:
     def test_encryption_status_helper_is_present(self) -> None:
         """The adapter exposes an ``encryption_status`` property for doctor."""
         adapter = SqliteCacheAdapter(db_path=Path(":memory:"), secret=None, _force_plaintext=True)
-        # When plaintext is forced, status indicates fallback.
-        assert adapter.encryption_status in {"sqlcipher", "plain"}
-        adapter.close()
+        try:
+            # When plaintext is forced, status indicates fallback.
+            assert adapter.encryption_status in {"sqlcipher", "plain"}
+        finally:
+            adapter.close()
 
 
 class TestSqlcipherFallback:
