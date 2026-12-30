@@ -524,3 +524,15 @@ class TestReportRenderingEdgeCases:
         content = Path(path).read_text(encoding="utf-8")
         assert len(content) > 100
         Path(path).unlink()
+
+    @pytest.mark.parametrize(
+        ("classification", "notice"),
+        [("confidential", "missing dimensions: security"), ("public", "Not checked: security")],
+    )
+    def test_render_names_a_single_missing_dimension(self, tmp_path, classification, notice):
+        report = _minimal_report().model_copy(
+            update={"classification": classification, "degraded_dimensions": ("security",)}
+        )
+        path = tmp_path / "r.html"
+        ReportAdapter().render(report, str(path))
+        assert notice in path.read_text(encoding="utf-8")

@@ -10,6 +10,7 @@ import pytest
 from typer.testing import CliRunner
 
 from spectra.adapters.cli_controller import app, set_analyzer_factory
+from spectra.entities.errors import ERRORS, SpectraRetryError
 from spectra.entities.models import AgentOutput
 from spectra.infrastructure import main
 from spectra.infrastructure.agents.base_agent import BaseAgent
@@ -61,6 +62,7 @@ def test_run_cap_writes_a_partial_report_and_exits_1(repo: Path, path_flags: tup
     report = json.loads(next(out.parent.glob("report*.json")).read_text(encoding="utf-8"))
     assert code == 1
     assert "SPEC-014" in output
+    assert "SPEC-007" not in output  # skipped is not failed
     assert report["total_cost_usd"] <= 5.0
     assert report["cost_stop"]["skipped_agents"] == ["dependency", "performance", "critique"]
     assert report["agents_used"] == ["architecture", "security", "quality", "documentation"]
@@ -72,3 +74,40 @@ def test_hour_cap_carries_over_to_the_next_run(repo: Path) -> None:
     second, output, _ = _analyze(repo, "--force", "--max-cost-per-hour", "9")
     assert second == 1
     assert "--max-cost-per-hour" in output
+
+
+@pytest.mark.parametrize(
+    ("broken", "code", "expected"),
+    [(1, 0, "missing dimensions: architecture"), (2, 1, "SPEC-007"), (6, 1, "SPEC-007")],
+)
+def test_failed_agents_are_not_reported_as_a_cost_stop(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, broken: int, code: int, expected: str
+) -> None:
+    (repo / ".spectra-policy.yml").unlink()
+
+    async def _run(self: BaseAgent, prompt: str) -> AgentOutput:
+        if self.role in _ROLES[:broken]:
+            raise SpectraRetryError(ERRORS["SPEC-002"])
+        return await _stub_run(self, prompt)
+
+    monkeypatch.setattr(BaseAgent, "run", _run)
+    exit_code, output, _ = _analyze(repo, "--max-cost-usd", "50")
+    assert exit_code == code, output
+    assert expected in " ".join(output.split())
+    assert "SPEC-014" not in output
+
+
+def test_failed_agent_and_cost_stop_together(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def _run(self: BaseAgent, prompt: str) -> AgentOutput:
+        if self.role == "architecture":
+            raise SpectraRetryError(ERRORS["SPEC-002"])
+        return await _stub_run(self, prompt)
+
+    monkeypatch.setattr(BaseAgent, "run", _run)
+    code, output, out = _analyze(repo, "--max-cost-usd", "4")
+    report = json.loads(next(out.parent.glob("report*.json")).read_text(encoding="utf-8"))
+    assert code == 1
+    assert "SPEC-014" in output
+    assert "SPEC-002" in output  # the failure is still explained
+    assert "architecture" in report["degraded_dimensions"]
+    assert "architecture" not in report["cost_stop"]["skipped_agents"]

@@ -243,7 +243,7 @@ def _collapse_batch_results(
         batches = fresh_batches.get(agent.role, [])
         slice_ = flat[cursor : cursor + len(batches)]
         cursor += len(batches)
-        results[agent.role] = _merge_agent_batches(agent.role, slice_)
+        results[agent.role] = merge_batches(agent.role, slice_)
     return results
 
 
@@ -254,7 +254,7 @@ def _reraise_true_base_exceptions(items: list[AgentOutput | BaseException]) -> N
             raise item
 
 
-def _merge_agent_batches(
+def merge_batches(
     role: AgentRole,
     batch_results: list[AgentOutput | BaseException],
 ) -> AgentOutput | Exception:

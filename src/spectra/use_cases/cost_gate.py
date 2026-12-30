@@ -15,6 +15,7 @@ estimate: one unusually long answer can still end slightly over a cap.
 from __future__ import annotations
 
 import asyncio
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
@@ -22,7 +23,7 @@ from spectra.entities.errors import AgentError, BudgetExceededError
 from spectra.entities.models import AgentOutput, CostLimitStop, estimate_cost
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from spectra.entities.enums import AgentRole, CostWindow
     from spectra.use_cases.interfaces import CostTrackerPort
@@ -98,20 +99,26 @@ class CostGate:
         seen = output.tokens_used - len(prompt) // _CHARS_PER_TOKEN
         self._specialist_allowance = max(seen, self._specialist_allowance or 0)
 
-    def record_failure(self, role: AgentRole, prompt: str) -> None:
-        """Book a call that was billed but returned no usable result."""
-        self.tracker.record(role, self.project(role, prompt))
+    @contextmanager
+    def book_failure(self, role: AgentRole, prompt: str) -> Iterator[None]:
+        """Book the projected cost if the call in this block fails after billing.
+
+        A timeout (seen here as a cancellation) and an answer that does not
+        parse or validate are billed. A call the API refused is not.
+        """
+        try:
+            yield
+        except (AgentError, ValueError, TypeError, asyncio.CancelledError):
+            self.tracker.record(role, self.project(role, prompt))
+            raise
 
     def error(self) -> BudgetExceededError:
         """Build the SPEC-014 error for the cap that was hit."""
-        window = self._hit or "run"
+        if self.stop is None:
+            msg = "no cost cap was hit"
+            raise RuntimeError(msg)
         per_agent = getattr(self.tracker, "per_agent", None)
-        return BudgetExceededError(
-            spent_usd=self._spent(window),
-            budget_usd=self._limit(window) or 0.0,
-            per_agent={} if per_agent is None else cast("dict[str, float]", per_agent()),
-            window=window,
-        )
+        return BudgetExceededError(self.stop, {} if per_agent is None else cast("dict[str, float]", per_agent()))
 
     def _allowance(self, role: AgentRole) -> int:
         if role == "meta_prompter":
@@ -147,16 +154,9 @@ class MeteredAgent:
         return self.inner.role
 
     async def run(self, user_prompt: str) -> AgentOutput:
-        """Run the wrapped agent and book the cost, also when it fails.
-
-        A timeout (seen here as a cancellation) and an unparseable answer
-        (``AgentError``) are billed. A call the API refused is not.
-        """
-        try:
+        """Run the wrapped agent and book the cost, also when it fails."""
+        with self.gate.book_failure(self.role, user_prompt):
             output = await self.inner.run(user_prompt)
-        except (AgentError, asyncio.CancelledError):
-            self.gate.record_failure(self.role, user_prompt)
-            raise
         self.gate.record(user_prompt, output)
         return output
 

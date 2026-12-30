@@ -159,7 +159,7 @@ def _context(cap: float | None, *, each: float = 1.14, cache: SqliteCacheAdapter
 
 def _ran(ctx: PipelineContext) -> list[str]:
     agents = [ctx.meta_prompter, *ctx.specialists, ctx.critique_agent]
-    return [a.role for a in agents if a is not None and a.run.called]  # type: ignore[attr-defined]
+    return [a.role for a in agents if isinstance(a, AsyncMock) and a.run.called]
 
 
 def _skipped(report: AnalysisReport) -> tuple[str, ...]:
@@ -236,6 +236,49 @@ class TestPerRunCap:
         report = await analyze_repository(again)
         assert _ran(again) == ["meta_prompter", "dependency", "performance", "critique"]
         assert report.cost_stop is None
+
+    @pytest.mark.asyncio
+    async def test_cap_is_checked_between_batches(self, cache: SqliteCacheAdapter) -> None:
+        """The first specialist's estimate is a guess; its later batches must not run on it."""
+        plan = json.dumps({"focus_areas": [{"agent": "security", "files": [f"src/{n}.py"]} for n in "abcd"]})
+        ctx = _context(3.0, cache=cache)
+        ctx = replace(ctx, meta_prompter=_agent("meta_prompter", 0.05, raw=plan))
+        with pytest.raises(BudgetExceededError):
+            await analyze_repository(ctx)
+        security = ctx.specialists[1]
+        assert isinstance(security, AsyncMock)
+        assert security.run.call_count == 1
+        # What was paid for is cached: only the other three batches run next time.
+        again = replace(_context(50.0, cache=cache), meta_prompter=ctx.meta_prompter)
+        await analyze_repository(again)
+        security = again.specialists[1]
+        assert isinstance(security, AsyncMock)
+        assert security.run.call_count == 3
+
+    @pytest.mark.asyncio
+    async def test_clean_cached_analyses_still_make_a_report(self, cache: SqliteCacheAdapter) -> None:
+        await analyze_repository(_context(5.0, cache=cache))  # four clean analyses cached
+        ctx = _context(0.15, cache=cache)
+        report = await analyze_repository(ctx)
+        assert _ran(ctx) == ["meta_prompter"]
+        assert _skipped(report) == ("dependency", "performance", "critique")
+
+    @pytest.mark.asyncio
+    async def test_paid_planner_failure_is_booked(self) -> None:
+        ctx = _context(5.0)
+        ctx = replace(ctx, meta_prompter=_agent("meta_prompter", error=ValueError("missing keys")))
+        with pytest.raises(ValueError, match="missing keys"):
+            await analyze_repository(ctx)
+        assert ctx.cost_tracker is not None
+        assert ctx.cost_tracker.total() > 0
+
+    @pytest.mark.asyncio
+    async def test_paid_critique_failure_is_booked(self) -> None:
+        ctx = _context(50.0)
+        ctx = replace(ctx, critique_agent=_agent("critique", error=ValueError("missing keys")))
+        report = await analyze_repository(ctx)
+        assert ctx.cost_tracker is not None
+        assert ctx.cost_tracker.total() > report.total_cost_usd + 0.1
 
 
 class TestPerHourCap:

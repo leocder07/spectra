@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from hashlib import blake2b
@@ -26,7 +27,7 @@ from typing import TYPE_CHECKING, cast, get_args
 
 from spectra.entities.audit import AuditEvent, AuditTarget, Identity, new_event_id
 from spectra.entities.enums import AgentRole, Dimension, coerce_severity
-from spectra.entities.errors import ERRORS, BudgetExceededError, strip_code_fence
+from spectra.entities.errors import ERRORS, AgentError, BudgetExceededError, strip_code_fence
 from spectra.entities.models import (
     DEFAULT_DIMENSION_SCORE,
     AgentOutput,
@@ -60,7 +61,7 @@ from spectra.use_cases.cache_identity import (
     report_signature,
     split_findings_by_batch,
 )
-from spectra.use_cases.cost_gate import CostGate, CostLimits
+from spectra.use_cases.cost_gate import CostGate, CostLimits, MeteredAgent
 from spectra.use_cases.drift_detection import detect_drift, render_drift_message
 from spectra.use_cases.injection_scanner import scan_files_for_injection
 from spectra.use_cases.interfaces import (
@@ -87,6 +88,7 @@ from spectra.use_cases.notifications import safe_send
 from spectra.use_cases.orchestrate_agents import (
     AnalysisAgent,
     evaluate_results,
+    merge_batches,
     run_specialists,
     run_specialists_batched,
     run_specialists_with_budget,
@@ -235,6 +237,9 @@ class _PipelineState:
     file edited mid-run must not relabel this report as the new content."""
     cost_gate: CostGate | None = None
     """SPEC-014: enforces the cost caps; ``None`` when the run has none."""
+    analyzed_roles: frozenset[AgentRole] = frozenset()
+    """Specialists that finished with something to analyze, cached or fresh.
+    One the planner gave no files succeeds without having looked at anything."""
 
 
 @dataclass(frozen=True)
@@ -330,7 +335,7 @@ def _abort_if_cap_left_nothing(state: _PipelineState) -> None:
     """
     if state.cost_gate is None or state.cost_gate.stop is None:
         return
-    if not any(o.tokens_used or o.findings for o in _require_analysis(state).successes):
+    if not state.analyzed_roles:
         raise state.cost_gate.error()
 
 
@@ -372,6 +377,7 @@ async def _run_pipeline_body(
         await _resolve_source_files(ctx, plan, state)
         state.analysis = await _run_analyze_stage(ctx, plan, state)
         _abort_if_cap_left_nothing(state)
+        _abort_if_all_failed(state.analysis)
         with safe_span(ctx.tracer, "spectra.stage.merge"):
             findings = _run_merge_stage(state, ctx)
         output = await _run_critique_pipeline(ctx, findings, state)
@@ -778,11 +784,13 @@ def _try_serve_from_cache(ctx: PipelineContext, key: RepoCacheKey | None) -> Ana
 def _store_in_cache(ctx: PipelineContext, key: RepoCacheKey | None, report: AnalysisReport) -> None:
     """Write ``report`` to the cache when eligible.
 
-    Skips writes on a degraded run or one a cost cap cut short — a partial
-    report would poison the cache. ``--force`` still triggers a write so the
-    next run benefits from the freshly-computed result.
+    Skips writes when any agent failed or did not fit a cost cap: a cached
+    partial report would be served on every rerun, so the missing dimension
+    would never be retried.
+    ``--force`` still triggers a write so the next run benefits from the
+    freshly-computed result.
     """
-    if report.is_degraded or report.cost_stop is not None or ctx.cache_port is None or key is None:
+    if report.degraded_dimensions or report.cost_stop is not None or ctx.cache_port is None or key is None:
         return
     ctx.cache_port.put_full_report(key, report)
 
@@ -878,7 +886,12 @@ async def _run_plan_stage(
     planner_input = "\n".join(ctx.codebase.file_tree)
     if state.cost_gate and not state.cost_gate.admit("meta_prompter", [planner_input + prior_context]):
         raise state.cost_gate.error()
-    with safe_span(ctx.tracer, "spectra.stage.plan", _stage_attrs(ctx, "plan")) as span:
+    booking = (
+        state.cost_gate.book_failure("meta_prompter", planner_input + prior_context)
+        if state.cost_gate
+        else nullcontext()
+    )
+    with booking, safe_span(ctx.tracer, "spectra.stage.plan", _stage_attrs(ctx, "plan")) as span:
         if prior_context:
             plan_output = await ctx.meta_prompter.run(  # type: ignore[call-arg]
                 planner_input,
@@ -949,6 +962,7 @@ async def _run_analyze_stage(
         else:
             prompts = _build_specialist_prompts(ctx, plan_output, state)
             analysis = await _execute_specialists(ctx, prompts, state.cost_gate)
+            state.analyzed_roles = frozenset(o.agent_role for o in analysis.successes)
         if state.cost_gate and state.cost_gate.stop:
             analysis = replace(analysis, is_degraded=True)
         _emit_per_agent_spans(ctx, analysis)
@@ -958,6 +972,18 @@ async def _run_analyze_stage(
     _notify(ctx.observer, "on_stage_complete", "ANALYZE", "Analysis complete")
     _log_budget_warning(state)
     return analysis
+
+
+def _abort_if_all_failed(analysis: _AnalysisResult) -> None:
+    """Raise SPEC-007 when no specialist finished: there is nothing to grade.
+
+    A report built from zero outputs has no findings, so it would pass every
+    severity gate.
+    """
+    if analysis.successes or not analysis.failed_roles:
+        return
+    count = len(analysis.failed_roles)
+    raise AgentError(replace(ERRORS["SPEC-007"], message=f"all {count} specialist agents failed: no grade, no report"))
 
 
 def _emit_per_agent_spans(ctx: PipelineContext, analysis: _AnalysisResult) -> None:
@@ -1058,7 +1084,10 @@ async def _run_analyze_stage_with_cache(
     cached_per_role, fresh_per_role = _split_batches_by_cache(ctx, batches)
     fresh_results = await _run_fresh_batches(ctx, fresh_per_role, state.cost_gate)
     _persist_fresh_batches(ctx, fresh_per_role, fresh_results)
-    return _assemble_phase3_result(ctx, cached_per_role, fresh_results)
+    analysis = _assemble_phase3_result(ctx, cached_per_role, fresh_results)
+    state.analyzed_roles = frozenset(o.agent_role for o in analysis.successes if batches.get(o.agent_role))
+    _notify_agent_failures(ctx.observer, analysis.results, [s.role for s in ctx.specialists])
+    return analysis
 
 
 async def _run_fresh_batches(
@@ -1066,18 +1095,41 @@ async def _run_fresh_batches(
     fresh_per_role: dict[AgentRole, list[BatchPrompt]],
     gate: CostGate | None,
 ) -> dict[AgentRole, AgentOutput | Exception]:
-    """Run the uncached batches: all in parallel, or one agent at a time under a cap."""
-
-    async def _run(agents: list[AnalysisAgent]) -> dict[AgentRole, AgentOutput | Exception]:
-        return await run_specialists_batched(agents, fresh_per_role, rate_coordinator=ctx.rate_coordinator)
+    """Run the uncached batches: all in parallel, or one at a time under a cap."""
+    if gate is None:
+        return await run_specialists_batched(ctx.specialists, fresh_per_role, rate_coordinator=ctx.rate_coordinator)
 
     async def _run_one(agent: AnalysisAgent) -> AgentOutput | Exception:
-        return (await _run([agent]))[agent.role]
+        return await _run_batches_within_cap(ctx, agent, fresh_per_role.get(agent.role, []), gate=gate)
 
-    if gate is None:
-        return await _run(ctx.specialists)
     prompts = {role: [b.prompt_text for b in batches] for role, batches in fresh_per_role.items()}
     return await run_specialists_with_budget(ctx.specialists, prompts, _run_one, gate=gate)
+
+
+async def _run_batches_within_cap(
+    ctx: PipelineContext,
+    agent: AnalysisAgent,
+    batches: list[BatchPrompt],
+    *,
+    gate: CostGate,
+) -> AgentOutput | Exception:
+    """Run one specialist's batches in turn, checking the cap before each.
+
+    A specialist stopped halfway counts as not run, because half a dimension
+    must not be graded as a whole one. Its finished batches go to the cache.
+    """
+    outputs: list[AgentOutput | BaseException] = []
+    for i, batch in enumerate(batches):
+        # The caller admitted all batches together, so the first one may start.
+        if i and not gate.admit(agent.role, [b.prompt_text for b in batches[i:]]):
+            _persist_fresh_batches(ctx, {agent.role: batches[:i]}, {agent.role: merge_batches(agent.role, outputs)})
+            return gate.error()
+        fresh = {agent.role: [batch]}
+        done = await run_specialists_batched([agent], fresh, rate_coordinator=ctx.rate_coordinator)
+        outputs.append(done[agent.role])
+        if isinstance(done[agent.role], Exception):
+            break
+    return merge_batches(agent.role, outputs)
 
 
 async def _hash_planned_files(
@@ -1431,6 +1483,8 @@ async def _execute_critique(
     if critique_agent is None:
         msg = "critique_agent must not be None when executing critique"
         raise RuntimeError(msg)
+    if state.cost_gate:
+        critique_agent = MeteredAgent(critique_agent, state.cost_gate)
     _notify(ctx.observer, "on_stage_start", "CRITIQUE", "Validating findings")
     with safe_span(ctx.tracer, "spectra.stage.critique", _stage_attrs(ctx, "critique")) as span:
         filtered, insights, out = await _run_critique_stage(
@@ -1447,8 +1501,6 @@ async def _execute_critique(
     final_findings = filtered + compromised
     if out is not None:
         _track_output(state, out)
-        if state.cost_gate:
-            state.cost_gate.record("", out)
     _notify(ctx.observer, "on_stage_complete", "CRITIQUE", "Critique complete")
     return _StageOutput(final_findings, insights, is_compromised=bool(compromised))
 
@@ -1653,16 +1705,27 @@ def _notify_agent_results(
     roles: list[AgentRole],
 ) -> None:
     """Notify observer of each agent's success or failure."""
+    _notify_agent_failures(observer, results, roles)
     for result, role in zip(results, roles, strict=True):
-        if isinstance(result, Exception):
-            _notify(observer, "on_agent_failure", role, str(result))
-        else:
+        if not isinstance(result, Exception):
             _notify(
                 observer,
                 "on_agent_success",
                 role,
                 result.duration_seconds,
             )
+
+
+def _notify_agent_failures(
+    observer: ProgressObserver | None,
+    results: list[AgentOutput | Exception],
+    roles: list[AgentRole],
+) -> None:
+    """Tell the observer why each failed agent failed."""
+    for result, role in zip(results, roles, strict=True):
+        if isinstance(result, Exception):
+            # asyncio.wait_for raises TimeoutError with an empty message.
+            _notify(observer, "on_agent_failure", role, str(result) or type(result).__name__)
 
 
 def _log_spec007_if_needed(
