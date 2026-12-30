@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **Webhook URLs are no longer printed.** `spectra digest --notify` printed the
+  full Slack or Teams webhook URL after posting, and `spectra analyze --verbose`
+  logged it with each notification. Anyone who has such a URL can post to the
+  channel. The digest now says only that it was posted, and the log keeps only
+  the host.
+- Error messages for a wrong webhook URL show its host, not the full URL, and a
+  crash no longer prints local variables with older Typer versions.
+
 ### Added
 - **`claude-opus-5-5` and `claude-opus-5-6`** can be picked with every model
   flag. Opus 5.6 needs 30-day data retention on your Anthropic organization.
