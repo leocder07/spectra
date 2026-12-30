@@ -190,8 +190,11 @@ are resolved.
 **When it fires:** The cumulative spend for the run (per-agent USD
 ledger maintained by `cost_tracker`) crossed the cap configured by
 `--max-cost-usd` or `--max-cost-per-hour`. The gate fires before the
-next agent call, so the cap is honored even if the next call would have
-been the most expensive.
+next agent call.
+**Known gap:** a normal run, with the cache on, does not check
+`--max-cost-usd`. The check only runs with `--no-cache` or `--force`, and only
+covers the six specialists. `--max-cost-per-hour` is not enforced yet. For a
+hard limit, use an API key from an Anthropic workspace with a spend limit.
 **What to do:** Rerun with `--max-cost-usd <higher>`, or split the
 analysis into smaller scopes (use `.spectraignore` to exclude
 vendored / generated directories). The CLI prints the per-agent

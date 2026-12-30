@@ -23,8 +23,8 @@ The argument can be an HTTPS Git URL, a local path, or `.` for the current worki
 | `--no-cache` | off | Disable cache reads and writes for this run |
 | `--no-gitignore` | off | Do not honor `.gitignore` (`.spectraignore` is still applied) |
 | `--allow-secrets` | off | Continue past pre-flight secret detection (logs WARN) |
-| `--max-cost-usd` | none | Per-run cost cap; abort with SPEC-014 when next call would cross (v0.6.0) |
-| `--max-cost-per-hour` | none | Rolling 1-hour cost cap, persisted to `cost_log` (v0.6.0) |
+| `--max-cost-usd` | none | Per-run cost cap (SPEC-014). **Not enforced on a normal run:** it only applies with `--no-cache` or `--force`, and only to the six specialists |
+| `--max-cost-per-hour` | none | Rolling 1-hour cost cap. **Not enforced yet:** nothing stops the run |
 | `--audit-sink` | `stdout` | Where audit events go: `stdout`, `file:<path>`, or `otlp:<url>` (v0.6.0) |
 | `--classification` | `confidential` | Report mode: `confidential` (watermarked, full) or `public` (redacted summary) (v0.6.0) |
 | `--memory-dir` | `$XDG_DATA_HOME/spectra/memory` | Per-repo memory dir; `SPECTRA_MEMORY_DIR` env override (v0.9.1) |
