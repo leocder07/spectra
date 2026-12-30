@@ -59,6 +59,7 @@ from spectra.adapters.cli_controller import (
     set_cache_provider,
     set_history_migrator,
     set_history_store_provider,
+    set_notifier_factory,
     set_portfolio_analyzer,
     set_portfolio_registry_provider,
     set_shred_executor,
@@ -133,9 +134,17 @@ from spectra.use_cases.source_file_selection import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
-    from spectra.use_cases.interfaces import AuditPort, CachePort, LLMGateway
+    from spectra.use_cases.interfaces import (
+        AuditPort,
+        CachePort,
+        LLMGateway,
+        MemoryPort,
+        NotifierPort,
+        RateCoordinatorPort,
+        RepoRegistryPort,
+    )
     from spectra.use_cases.orchestrate_agents import AnalysisAgent
 
 # CLI flag default — when --otel-endpoint is omitted, no tracer is wired
@@ -241,11 +250,11 @@ def _assemble_context(
     run_id: str,
     tracer: TracerPort | None,
     team: str,
-    rate_coordinator: object | None = None,
-    notifier: object | None = None,
+    rate_coordinator: RateCoordinatorPort | None = None,
+    notifier: NotifierPort | None = None,
     drift_alert_enabled: bool = True,
     report_url: str | None = None,
-    memory_port: object | None = None,
+    memory_port: MemoryPort | None = None,
 ) -> PipelineContext:
     """Bundle every input the use-case pipeline needs into a single ctx.
 
@@ -288,19 +297,19 @@ def _assemble_context(
         expired_waivers=expired_waivers,
         cost_tracker=cost_tracker,
         max_cost_usd=max_cost_usd,
-        report_store=report_store,  # type: ignore[arg-type]
+        report_store=report_store,
         tracer=tracer,
         team=team,
-        rate_coordinator=rate_coordinator,  # type: ignore[arg-type]
-        notifier=notifier,  # type: ignore[arg-type]
+        rate_coordinator=rate_coordinator,
+        notifier=notifier,
         drift_alert_enabled=drift_alert_enabled,
         report_url=report_url,
-        memory_port=memory_port,  # type: ignore[arg-type]
+        memory_port=memory_port,
         agent_configs=agent_configs,
     )
 
 
-def _provision_history_store_safe() -> object | None:
+def _provision_history_store_safe() -> ReportStorePort | None:
     """Build a history store for the pipeline; return None on any failure.
 
     History persistence is a side benefit, not a hard requirement: a
@@ -323,7 +332,7 @@ def _provision_memory_safe(
     memory_dir: str | None,
     no_memory: bool,
     repo_url: str,
-) -> object | None:
+) -> MemoryPort | None:
     """Build a :class:`LocalFileMemoryAdapter` for ``repo_url`` (#50, ADR-025).
 
     Returns ``None`` when ``no_memory`` is set, or when the adapter cannot be
@@ -348,7 +357,7 @@ def _provision_memory_safe(
 
 async def _safe_ingest_adrs_at_root(
     *,
-    memory_port: object | None,
+    memory_port: MemoryPort | None,
     workspace_dir: str,
     repo_url: str,
     actor_name: str,
@@ -365,7 +374,7 @@ async def _safe_ingest_adrs_at_root(
         events = scan_adrs(workspace=Path(workspace_dir), repo_url=repo_url, actor=actor_name)
         for event in events:
             try:
-                await memory_port.append_event(event)  # type: ignore[attr-defined]
+                await memory_port.append_event(event)
             except Exception as exc:
                 logging.getLogger("spectra.memory.adr_ingest").debug(
                     "ADR deposit failed for %s: %s",
@@ -685,7 +694,7 @@ def _enforce_policy(workspace_dir: str, report: AnalysisReport) -> None:
 # ── Tracer adapter construction (ADR-023) ────────────────────
 
 
-def _build_notifier_safe(webhook_url: str | None) -> object | None:
+def _build_notifier_safe(webhook_url: str | None) -> NotifierPort | None:
     """Wire a Slack/Teams notifier when ``webhook_url`` is configured.
 
     Returns ``None`` (notifications disabled) when:
@@ -750,7 +759,7 @@ def _build_tracer(endpoint: str | None, team: str) -> TracerPort | None:
 def _build_rate_coordinator(
     rate_limit_rpm: int | None,
     coordinator_url: str | None,
-) -> object | None:
+) -> RateCoordinatorPort | None:
     """Wire the rate-coordinator adapter from the CLI flag pair (#22, ADR-013).
 
     Selection rules:
@@ -780,7 +789,7 @@ def _build_rate_coordinator(
     return InMemoryRateAdapter(rate_per_minute=rate_limit_rpm)
 
 
-def _build_redis_rate_coordinator(rate_limit_rpm: int, url: str) -> object:
+def _build_redis_rate_coordinator(rate_limit_rpm: int, url: str) -> RateCoordinatorPort:
     """Construct a ``RedisRateAdapter``; degrade to in-process on init failure.
 
     Live Redis I/O happens on first ``acquire``, not at construction —
@@ -1586,7 +1595,7 @@ def _apply_history_migrations() -> tuple[str, ...]:
 # ── #26: portfolio registry + analyzer provisioning ──────────
 
 
-def _provision_portfolio_registry() -> object:
+def _provision_portfolio_registry() -> RepoRegistryPort:
     """Build the SqliteRepoRegistry against the same ``cache.db`` path.
 
     The portfolio table lives on the cache file so a single backup +
@@ -1599,7 +1608,7 @@ def _provision_portfolio_registry() -> object:
     return SqliteRepoRegistry(db_path=default_cache_path())
 
 
-def _portfolio_analyzer(repo_url: str) -> object:
+def _portfolio_analyzer(repo_url: str) -> Awaitable[AnalysisReport]:
     """Adapt ``_run_analysis`` to the single-arg shape ``portfolio scan`` expects.
 
     Output filename is derived from the repo's last URL segment so
@@ -1635,6 +1644,7 @@ def cli() -> None:
     from spectra.adapters.waiver_cli import set_signer
     from spectra.infrastructure.audit_wiring import default_receipt_public_key_path
     from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
+    from spectra.infrastructure.notifiers import notifier_from_url
     from spectra.infrastructure.receipt_signer import verify_receipt
 
     set_analyzer_factory(_run_analysis)
@@ -1642,9 +1652,10 @@ def cli() -> None:
     set_shred_executor(_shred_cache_and_keys)
     set_verifier(verify_receipt, default_public_key_path=default_receipt_public_key_path())
     set_signer(Ed25519SignerAdapter())
+    set_notifier_factory(notifier_from_url)
     set_ai_lint_runner(lambda root: lint_repository(FileAgentSource(), root))
     set_history_store_provider(_provision_history_store)
     set_history_migrator(_apply_history_migrations)
-    set_portfolio_registry_provider(_provision_portfolio_registry)  # type: ignore[arg-type]
-    set_portfolio_analyzer(_portfolio_analyzer)  # type: ignore[arg-type]
+    set_portfolio_registry_provider(_provision_portfolio_registry)
+    set_portfolio_analyzer(_portfolio_analyzer)
     cli_entry()

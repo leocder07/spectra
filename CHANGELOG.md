@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Error messages for a wrong webhook URL show its host, not the full URL, and a
   crash no longer prints local variables with older Typer versions.
 
+### Internal
+- The command-line layer no longer imports infrastructure code, and a test now
+  fails if any layer imports from one outside it, including imports inside
+  functions.
+- Optional services (history, memory, notifications, rate limits, portfolio)
+  are type-checked where they are connected, instead of being passed as `object`.
+
 ## [0.9.6] - 2026-12-30
 
 This release moves Spectra off `cryptography` versions with known security
