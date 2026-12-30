@@ -60,7 +60,7 @@ spectra analyze https://github.com/your/repo        # or a local path: spectra a
 
 When it finishes, open `spectra-report-confidential.html`. That file name carries the report classification; use `--classification public` for a redacted, shareable summary.
 
-**Time and cost.** A full run takes about 5 to 10 minutes and costs a few dollars in Anthropic API usage, which goes to your own Anthropic account. On the recorded [leaderboard runs](docs/launch/leaderboard.md) it was $2.61 to $9.02 and 388 to 604 seconds per repo. `--quick` skips the critic pass. `--max-cost-usd 5` skips any agent that would take the run past an estimated $5, and you get a partial report. The estimate can be slightly off, so for a hard limit, use an API key from an Anthropic workspace with a spend limit. In 0.9.6 and older, a normal run ignores this limit.
+**Time and cost.** A full run takes about 5 to 10 minutes and costs a few dollars in Anthropic API usage, which goes to your own Anthropic account. On the recorded [leaderboard runs](docs/launch/leaderboard.md) it was $2.61 to $9.02 and 388 to 604 seconds per repo. Those runs used Opus 4.7; Opus 5.5 has not been measured yet. `--quick` skips the critic pass. `--max-cost-usd 5` skips any agent that would take the run past an estimated $5, and you get a partial report. The estimate can be slightly off, so for a hard limit, use an API key from an Anthropic workspace with a spend limit. In 0.9.6 and older, a normal run ignores this limit.
 
 Useful variations:
 
