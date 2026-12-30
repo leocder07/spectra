@@ -114,7 +114,7 @@ GitHub shows HTML files as source. Download one, or clone the repo, and open it 
 - **Findings you can act on.** Each finding has a severity, a file and line, an explanation and a suggested fix. The critic pass removes findings it can't back up.
 - **Reports for people and for CI.** A self-contained HTML report with charts and file hotspots, plus JSON and SARIF.
 - **CI gates.** `--fail-on <severity>` and `--min-score <n>` set the exit code, so a pipeline can block a merge.
-- **Cost controls.** Every report shows tokens and dollars spent. `--max-cost-usd` and `--max-cost-per-hour` stop a run between agent calls once a budget is reached (best effort, not an exact limit).
+- **Cost controls.** Every report shows tokens and dollars spent. `--max-cost-usd` and `--max-cost-per-hour` skip agents that would not fit the budget. You get a partial report and exit code 1 (based on estimates, not an exact limit).
 - **An incremental cache.** Re-running on an unchanged repo is fast, because only changed files are re-analyzed. Manage it with `spectra cache stats | clear | prune`.
 - **Signed reports.** JSON reports carry an Ed25519 receipt; check one with `spectra verify`.
 - **Pre-flight secret scan.** Spectra stops before any API call if it finds credential-shaped strings (SPEC-011). Exclude fixture files with a `.spectraignore`.

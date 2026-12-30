@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**The cost limits did not limit much.** If you rely on `--max-cost-usd` or
+`--max-cost-per-hour`, expect scans to stop earlier than before.
+
+### Fixed
+- **`--max-cost-usd` now works with the cache on**, which is the default. It was
+  only checked with `--force` or `--no-cache`.
+- **`--max-cost-per-hour` now works.** The amount was never checked.
+- **A run no longer overshoots by nearly a whole agent.** Spectra compared a
+  fixed $0.005 per agent with the limit. It now estimates each call from the
+  prompt size and from what earlier agents cost. A small overshoot is still
+  possible.
+- The planner and the critique now count towards both limits.
+
+### Changed
+- **Reaching a limit no longer throws away finished analyses.** You get a partial
+  report that names what is missing, and exit code 1. It used to end with
+  SPEC-014 and no report. If no specialist fits, there is still no report.
+- With a limit set, specialists always run one at a time, so the scan takes
+  longer. JSON reports have a new `cost_stop` field, `null` when no limit was hit.
+
 ## [0.9.6] - 2026-12-30
 
 This release moves Spectra off `cryptography` versions with known security

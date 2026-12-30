@@ -1647,6 +1647,20 @@ class TestCLICostBudgetFlags:
         assert "budget exceeded" in result.output.lower()
         assert "--max-cost-usd" in result.output
 
+    @pytest.mark.parametrize(("window", "flag"), [("run", "--max-cost-usd"), ("hour", "--max-cost-per-hour")])
+    def test_partial_report_exits_1_and_names_the_limit(self, window, flag):
+        from spectra.entities.models import CostLimitStop
+
+        stop = CostLimitStop(window=window, spent_usd=4.61, limit_usd=5.0, skipped_agents=("performance", "critique"))
+        report = _fake_report()
+        report.cost_stop = stop
+        set_analyzer_factory(AsyncMock(return_value=report))
+        result = runner.invoke(app, ["analyze", "https://github.com/test/repo", flag, "5"])
+        assert result.exit_code == 1
+        assert "SPEC-014" in result.output
+        assert flag in result.output
+        assert "performance, critique" in result.output
+
 
 class TestPipelineInfoBanner:
     """Pin the per-run pipeline banner so stale model strings cannot creep
