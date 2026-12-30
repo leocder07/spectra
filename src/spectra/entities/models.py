@@ -109,11 +109,9 @@ class Finding(BaseModel, frozen=True):
     estimated_hours: float = 0.0
     code_snippet: str = ""
     rule_id: str = ""
-    """Stable identifier for sentinel findings (ADR-011 §2). Default is
-    the empty string so existing findings remain valid. Set to
-    ``"SPEC-PROMPT-INJECTION-DETECTED"`` by the CritiqueAgent when an
-    injection attempt is detected; the orchestrator uses this sentinel
-    to mark the run compromised."""
+    """Name that policies, waivers and ignore comments match on. Specialists
+    use ``rule_ids.SPECIALIST_RULE_IDS``; it is empty when no name fits.
+    ``INJECTION_RULE_ID`` marks the run compromised (ADR-011 §2)."""
 
     def __hash__(self) -> int:
         """Hash by (file_path, line_start, dimension) for deduplication."""
@@ -1091,7 +1089,8 @@ class Policy(BaseModel, frozen=True):
             even if no findings exist (catches silent agent failures).
     """
 
-    model_config = ConfigDict(frozen=True)
+    # A misspelt key must fail the run: ignored, its gate would never apply.
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     version: int = 1
     severity_gate: SeverityGate = "none"

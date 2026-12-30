@@ -58,8 +58,24 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
 - `SPECTRA_APPROVERS_FILE` names a trusted list of waiver approvers outside the
   scanned repo. Without it, a pull request can add its own approver, so set it
   if you use waivers to gate pull requests.
+- **GitHub Action:** on a pull request, the policy and the approver list are read
+  from the branch it merges into, so a pull request cannot relax them for itself.
+  A policy change applies after it is merged. A policy path you set yourself in
+  `SPECTRA_POLICY_FILE` still wins.
+- Clones no longer follow a redirect to a private address. Redirects of renamed
+  repositories still work.
+- `spectra cache shred` exits 1 when the key could not be deleted. It used to
+  print a warning and report success.
+- `ai-lint` follows local actions in any folder, treats a model key in a job's or
+  workflow's `env` as an AI job, and no longer accepts any mention of
+  `github.actor` as an access check.
 
 ### Fixed
+- **Reports no longer say the README is missing when the repo has one.** Agents
+  saw it in the file list but never got its text. The main README is now read
+  first, up to 40,000 characters, and agents are told that they see a selection
+  of the files.
+- Receipts name the Spectra version that made them. They always said `0.0.0`.
 - **HTML reports show their colours and bars again.** The report's content
   security policy blocked inline styles, so the score band across the top and the
   severity bar were empty, and some colours were missing. Reports you already have
@@ -79,7 +95,8 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   files and concerns. Every call used to describe the last one.
 - **A broken agent answer no longer counts as a clean review.** An answer without
   a readable findings list now fails that agent.
-- When two findings share a line, the most severe one is kept, not the first.
+- When two findings of one rule share a line, the most severe one is kept, not
+  the first. Findings of different rules on a line are all kept.
 - A critique with text around its JSON is no longer ignored.
 - `--min-score` refuses `nan` and values outside 0 to 100, which turned it off.
 - The audit sink reports events its collector rejected (HTTP 4xx).
@@ -111,6 +128,20 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   prompt size and from what earlier agents cost. A small overshoot is still
   possible.
 - The planner and the critique now count towards both limits.
+- **`forbidden_rule_ids` and `ignore-next-line` now work for agent findings.** Each
+  specialist names a rule from a [fixed list](docs/rule-ids.md); before, the name
+  was always empty and nothing matched. An ignore comment affects only the finding
+  on the next line, works with `//` too, and cannot hide a rule the policy forbids.
+- **SOC 2, PCI DSS and NIST sections list the controls that findings affect.** They
+  showed a readiness percentage that went up when Spectra found more problems.
+  SOC 2 no longer counts towards the Investment Readiness score, so that score
+  changes.
+- A misspelt key in `.spectra-policy.yml` now fails with SPEC-012. It was ignored,
+  and its gate never applied. An unknown rule name logs a warning.
+- `spectra portfolio scan` exits 1 when a repo fails its policy gate.
+- SARIF: file paths are valid URIs, and the disclaimer uses the field the format
+  defines for it.
+- The banner and help text no longer promise a scan time. Real runs take longer.
 
 ### Changed
 - **Reaching a limit no longer throws away finished analyses.** You get a partial
