@@ -52,7 +52,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
-from spectra.adapters.ai_lint_presenter import unscored_sarif
 from spectra.adapters.cli_controller import (
     cli_entry,
     set_analyzer_factory,
@@ -65,9 +64,10 @@ from spectra.adapters.cli_controller import (
     set_shred_executor,
     set_verifier,
 )
+from spectra.adapters.json_report import build_json_payload
 from spectra.adapters.progress_reporter import RichProgressReporter
+from spectra.adapters.sarif_report import build_sarif
 from spectra.entities.audit import new_event_id
-from spectra.entities.disclaimer import disclaimer_payload
 from spectra.entities.enums import AgentRole
 from spectra.entities.errors import ERRORS, AgentError, PolicyGateError, SpectraError
 from spectra.entities.models import (
@@ -481,7 +481,7 @@ def _render_report(
             data = json.dumps(build_json_payload(report), indent=2)
             Path(output_path).write_text(data, encoding="utf-8")
         elif output_format == "sarif":
-            sarif = _build_sarif(report)
+            sarif = build_sarif(report)
             Path(output_path).write_text(json.dumps(sarif, indent=2), encoding="utf-8")
         else:
             report_renderer.render(report, output_path)
@@ -1265,182 +1265,6 @@ def _apply_token_cap(
         result[path] = content
         total_tokens += tokens
     return result
-
-
-_SARIF_SEVERITY: dict[str, str] = {
-    "critical": "error",
-    "high": "error",
-    "medium": "warning",
-    "low": "note",
-    "info": "note",
-}
-
-
-def build_json_payload(report: AnalysisReport) -> dict[str, object]:
-    """Build the JSON output payload with the indicative-analysis disclaimer.
-
-    The disclaimer is a top-level data field so SAST consumers and
-    machine pipelines see it natively. It is always present and cannot
-    be dismissed (UI dismissal is HTML-only).
-
-    Capability #56 — when ``report.classification == "public"``, every
-    individual finding and the cross-cutting insights are stripped from
-    the payload before serialization. The score card, dimension counts,
-    and scan metadata survive so consumers can still ingest aggregate
-    metrics. Confidential mode keeps everything.
-
-    Args:
-        report: Completed analysis report.
-
-    Returns:
-        Dict ready for ``json.dumps`` — disclaimer first, then report fields.
-    """
-    body = report.model_dump(mode="json")
-    if report.classification == "public":
-        body = _redact_public_payload(body)
-    return {
-        "disclaimer": disclaimer_payload(),
-        **body,
-    }
-
-
-def _redact_public_payload(body: dict[str, object]) -> dict[str, object]:
-    """Drop individual findings + cross-cutting insights for public mode.
-
-    Capability #56 §4 — public reports keep only aggregate signal:
-    overall grade + per-dimension scores + counts + scan metadata. Every
-    individual finding (titles, descriptions, file paths, code snippets,
-    recommendations) is removed before serialization so a public report
-    cannot be reverse-engineered into a vulnerability intel feed.
-    """
-    redacted = dict(body)
-    redacted["findings"] = []
-    redacted["cross_cutting_insights"] = []
-    redacted["ai_lint"] = None
-    return redacted
-
-
-def _sarif_disclaimer_notification() -> dict[str, object]:
-    """SARIF ``notification`` carrying the indicative-analysis disclaimer.
-
-    Uses level=``note`` and a ``descriptor.helpUri`` that points at the
-    docs anchor — the standard SARIF mechanism for surfacing tool-level
-    advisories to consumers.
-    """
-    payload = disclaimer_payload()
-    return {
-        "level": "note",
-        "message": {"text": payload["text"]},
-        "descriptor": {
-            "id": "spectra/disclaimer/indicative-analysis",
-            "name": "IndicativeAnalysis",
-            "shortDescription": {"text": "Indicative analysis — not auditor-grade evidence."},
-            "helpUri": payload["url"],
-        },
-    }
-
-
-def _build_sarif(report: AnalysisReport) -> dict[str, object]:
-    """Build SARIF v2.1.0 output for GitHub Security tab integration.
-
-    Capability #56 §7 — when ``report.classification == "public"`` the
-    ``runs[0].results`` array is emptied (no findings shared in public
-    mode) and the score summary surfaces under
-    ``runs[0].properties.scoreCard``. Confidential SARIF is unchanged.
-
-    Args:
-        report: Completed analysis report.
-
-    Returns:
-        SARIF-compliant dictionary ready for JSON serialization.
-    """
-    is_public = report.classification == "public"
-    ai_rules, ai_results = unscored_sarif(None if is_public else report.ai_lint)
-    results = [] if is_public else [*_sarif_results(report), *ai_results]
-    run_properties = _sarif_run_properties(report)
-    return {
-        "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
-        "version": "2.1.0",
-        "runs": [
-            {
-                "tool": {
-                    "driver": {
-                        "name": "Spectra",
-                        "version": _SPECTRA_VERSION,
-                        "informationUri": "https://github.com/leocder07/spectra",
-                        "rules": ai_rules,
-                    },
-                },
-                "invocations": [
-                    {
-                        "executionSuccessful": True,
-                        "notifications": [_sarif_disclaimer_notification()],
-                    }
-                ],
-                "results": results,
-                "properties": run_properties,
-            }
-        ],
-    }
-
-
-def _sarif_results(report: AnalysisReport) -> list[dict[str, object]]:
-    """Map every finding to a SARIF result entry. Confidential mode only."""
-    return [
-        {
-            "ruleId": f"spectra/{f.dimension}/{f.id}",
-            "level": _SARIF_SEVERITY.get(f.severity, "note"),
-            "message": {"text": f"{f.title}: {f.description}"},
-            "locations": [
-                {
-                    "physicalLocation": {
-                        "artifactLocation": {"uri": f.location.file_path},
-                        "region": {"startLine": max(1, f.location.line_start)},
-                    },
-                }
-            ],
-            "properties": {
-                "severity": f.severity,
-                "dimension": f.dimension,
-                "recommendation": f.recommendation,
-                "estimatedHours": f.estimated_hours,
-            },
-        }
-        for f in report.findings
-    ]
-
-
-def _sarif_run_properties(report: AnalysisReport) -> dict[str, object]:
-    """Build the ``runs[0].properties`` block — classification + scoreCard.
-
-    The score summary surfaces under ``properties.scoreCard`` so public
-    reports still carry their grade for downstream ingestion (capability
-    #56 §7) without exposing per-finding details.
-    """
-    score_card = {
-        "overall_score": report.score_card.overall_score,
-        "overall_grade": report.score_card.overall_grade,
-        "total_findings": report.score_card.total_findings,
-        "dimensions": [
-            {
-                "dimension": d.dimension,
-                "score": d.score,
-                "grade": d.grade,
-                "weight": d.weight,
-                "findings_count": d.findings_count,
-            }
-            for d in report.score_card.dimensions
-        ],
-    }
-    return {
-        "classification": report.classification,
-        # Q2 #20: trust stamp surfaced in SARIF properties bag so GitHub
-        # Code Scanning and other SAST consumers can tell whether the
-        # adversarial CritiqueAgent check ran without parsing per-finding
-        # metadata.
-        "validation_status": report.validation_status,
-        "scoreCard": score_card,
-    }
 
 
 # ── Audit + receipt wiring (ADR-018, #57) ────────────────────
