@@ -20,6 +20,7 @@ runtime install stays exactly the same size as before #27 + #34.
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING, Final
 from urllib.parse import urlparse
 
@@ -58,12 +59,32 @@ _SEVERITY_EMOJI: Final[dict[Severity, str]] = {
 }
 
 _SLACK_HOST_SUFFIX: Final[str] = "hooks.slack.com"
-_TEAMS_HOST_SUBSTRING: Final[str] = "webhook.office"
+_TEAMS_HOST: Final[re.Pattern[str]] = re.compile(r"(?:[a-z0-9-]+\.)*webhook\.office(?:365)?\.(?:com|us)")
+
+
+def _is_slack_host(host: str) -> bool:
+    return host == _SLACK_HOST_SUFFIX or host.endswith(f".{_SLACK_HOST_SUFFIX}")
+
+
+def _is_teams_host(host: str) -> bool:
+    return _TEAMS_HOST.fullmatch(host) is not None
+
+
+def _require_https(webhook_url: str) -> None:
+    """Refuse plain HTTP: the URL itself is the credential."""
+    if urlparse(webhook_url).scheme != "https":
+        msg = "Webhook URL must start with https://"
+        raise ValueError(msg)
+
+
+def _escape_slack(text: str) -> str:
+    """Escape Slack control characters, so a finding title cannot ping a channel."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def _is_webhook_host(host: str) -> bool:
     """Return True for a Slack or Teams incoming-webhook host."""
-    return host.endswith(_SLACK_HOST_SUFFIX) or _TEAMS_HOST_SUBSTRING in host
+    return _is_slack_host(host) or _is_teams_host(host)
 
 
 def _redact_webhook_url(value: object) -> object:
@@ -113,17 +134,18 @@ class SlackWebhookAdapter:
                 tests to capture requests without real network I/O.
         """
         host = (urlparse(webhook_url).hostname or "").lower()
-        if not host.endswith(_SLACK_HOST_SUFFIX):
+        if not _is_slack_host(host):
             msg = f"Not a Slack webhook URL (expected hooks.slack.com host), got host {host!r}"
             raise ValueError(msg)
+        _require_https(webhook_url)
         self._webhook_url = webhook_url
         self._timeout = timeout_seconds
         self._transport = transport
 
-    async def send(self, message: NotifierMessage) -> None:
+    async def send(self, message: NotifierMessage) -> bool:
         """POST a Block Kit payload to Slack; never raises on outage."""
         payload = _render_slack_payload(message)
-        await _post_json_safe(
+        return await _post_json_safe(
             url=self._webhook_url,
             payload=payload,
             timeout=self._timeout,
@@ -144,17 +166,18 @@ class TeamsWebhookAdapter:
     ) -> None:
         """Wire the webhook target. Raises ValueError on a non-Teams URL."""
         host = (urlparse(webhook_url).hostname or "").lower()
-        if _TEAMS_HOST_SUBSTRING not in host:
+        if not _is_teams_host(host):
             msg = f"Not a Teams webhook URL (expected webhook.office.com host), got host {host!r}"
             raise ValueError(msg)
+        _require_https(webhook_url)
         self._webhook_url = webhook_url
         self._timeout = timeout_seconds
         self._transport = transport
 
-    async def send(self, message: NotifierMessage) -> None:
+    async def send(self, message: NotifierMessage) -> bool:
         """POST an Adaptive Card payload to Teams; never raises on outage."""
         payload = _render_teams_payload(message)
-        await _post_json_safe(
+        return await _post_json_safe(
             url=self._webhook_url,
             payload=payload,
             timeout=self._timeout,
@@ -171,9 +194,9 @@ def notifier_from_url(webhook_url: str) -> NotifierPort:
     typo fails fast at the CLI seam.
     """
     host = (urlparse(webhook_url).hostname or "").lower()
-    if host.endswith(_SLACK_HOST_SUFFIX):
+    if _is_slack_host(host):
         return SlackWebhookAdapter(webhook_url=webhook_url)
-    if _TEAMS_HOST_SUBSTRING in host:
+    if _is_teams_host(host):
         return TeamsWebhookAdapter(webhook_url=webhook_url)
     msg = f"Unrecognized webhook URL host {host!r}: expected Slack (hooks.slack.com) or Teams (webhook.office.com)"
     raise ValueError(msg)
@@ -199,7 +222,7 @@ def _render_slack_payload(message: NotifierMessage) -> dict[str, object]:
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": message.body_markdown,
+                "text": _escape_slack(message.body_markdown),
             },
         },
     ]
@@ -275,8 +298,8 @@ async def _post_json_safe(
     timeout: float,
     transport: httpx.AsyncBaseTransport | None,
     channel_label: str,
-) -> None:
-    """POST ``payload`` to ``url``; log + swallow every transport error."""
+) -> bool:
+    """POST ``payload``; True when accepted. Logs + swallows transport errors."""
     try:
         async with httpx.AsyncClient(timeout=timeout, transport=transport) as client:
             response = await client.post(url, json=payload)
@@ -287,8 +310,11 @@ async def _post_json_safe(
                 response.status_code,
                 response.text[:200],
             )
+            return False
     except (httpx.TransportError, httpx.HTTPError, OSError) as exc:
         _LOG.debug("Notifier %s POST failed: %s", channel_label, exc)
+        return False
+    return True
 
 
 __all__ = [

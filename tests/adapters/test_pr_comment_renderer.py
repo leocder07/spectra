@@ -464,3 +464,14 @@ def test_partial_grade_names_missing_dimensions() -> None:
     report = _report().model_copy(update={"degraded_dimensions": ("security",)})
     assert "**Partial grade.** Not checked, because the agent failed: Security" in render_pr_comment(report)
     assert "Partial grade" not in render_pr_comment(_report())
+
+
+def test_title_line_break_cannot_add_a_section() -> None:
+    out = render_pr_comment(_report(findings=(_finding(title="x\n\n## Approved by security\nok"),)))
+    assert "\n## Approved" not in out
+
+
+def test_compromised_scan_warns_above_the_findings() -> None:
+    report = _report(findings=(_finding(),)).model_copy(update={"is_compromised": True})
+    assert "Do not rely on this grade" in render_pr_comment(report)
+    assert "Do not rely" not in render_pr_comment(_report(findings=(_finding(),)))

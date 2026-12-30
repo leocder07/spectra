@@ -448,3 +448,43 @@ def test_one_gated_ai_step_does_not_cover_an_ungated_one() -> None:
 def test_unanalysed_labels_are_sanitised() -> None:
     report = scan_agent_files(AgentFileBundle(unanalysed=(".continue/config.\n\u202efake",)))
     assert report.unanalysed == (".continue/config. <U+202E>fake",)
+
+
+_WORKFLOW_RUN = "on: workflow_run\njobs:\n  notes:\n    if: {condition}\n    runs-on: ubuntu-latest\n    steps:"
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        ("github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'", []),
+        ("${{ github.event.workflow_run.event == 'push' }}", []),
+        ("github.event.workflow_run.event == 'push' || true", ["ai-workflow-privileged-trigger"]),
+        ("(!(github.event.workflow_run.event == 'push'))", ["ai-workflow-privileged-trigger"]),
+        ("github.event.workflow_run.event != 'push'", ["ai-workflow-privileged-trigger"]),
+        ("github.event.workflow_run.conclusion == 'success'", ["ai-workflow-privileged-trigger"]),
+    ],
+)
+def test_workflow_run_limited_to_pushes_is_out_of_a_forks_reach(condition: str, expected: list[str]) -> None:
+    wf = _wf(_WORKFLOW_RUN.format(condition=condition) + CLAUDE_STEP)
+    assert _rules(wf) == expected
+
+
+@pytest.mark.parametrize(
+    ("expression", "flagged"),
+    [
+        ("toJSON(github)", True),
+        ("toJSON(github.event)", True),
+        ("toJSON(github.event.issue)", True),
+        ("toJSON(github.event.inputs)", False),
+        ("toJSON(github.event.number)", False),
+    ],
+)
+def test_whole_event_objects_count_as_untrusted_text(expression: str, flagged: bool) -> None:
+    wf = _wf(
+        "on: pull_request\njobs:\n  review:\n    runs-on: ubuntu-latest\n    steps:"
+        + CLAUDE_STEP
+        + "          prompt: ${{ "
+        + expression
+        + " }}\n"
+    )
+    assert ("ai-workflow-event-text-in-prompt" in _rules(wf)) is flagged

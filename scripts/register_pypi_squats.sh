@@ -32,7 +32,7 @@ STUB_DIR="${SCRIPT_DIR}/squat-stub"
 #   2. Naming conventions a user might guess (cli, py, api)
 #   3. Tool category words a user might combine (analyzer, code, review)
 SQUAT_NAMES=(
-  "spectra_ai"        # underscore variant of spectra-ai
+  # Not "spectra_ai": PyPI treats it as the real project, spectra-ai.
   "spectraai"         # no-separator typo
   "spectra-cli"       # likely first guess for the CLI
   "spectra-py"        # python convention

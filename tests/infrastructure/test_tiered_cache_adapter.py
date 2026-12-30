@@ -176,9 +176,9 @@ async def test_l1_hit_short_circuits_l2(
     """When L1 has the row, L2 is never queried."""
     key = _batch_key()
     local.batches[key] = (_finding(),)
-    fetched = await tiered.get_findings(key)
+    await tiered.warm_batch(key)
+    fetched = tiered.get_batch_findings(key)
     assert fetched == (_finding(),)
-    assert local.get_calls == 1
     assert remote.get_calls == 0
 
 
@@ -193,9 +193,9 @@ async def test_l1_miss_falls_through_to_l2(
     findings = (_finding(),)
     remote.batches[key] = findings
 
-    fetched = await tiered.get_findings(key)
+    await tiered.warm_batch(key)
+    fetched = tiered.get_batch_findings(key)
     assert fetched == findings
-    assert local.get_calls == 1
     assert remote.get_calls == 1
     # Write-back: the L1 cache now holds the value too.
     assert local.batches[key] == findings
@@ -208,8 +208,8 @@ async def test_double_miss_returns_none(
     remote: _FakeRemoteCache,
 ) -> None:
     """When both tiers miss, the tiered cache returns None."""
-    assert await tiered.get_findings(_batch_key()) is None
-    assert local.get_calls == 1
+    await tiered.warm_batch(_batch_key())
+    assert tiered.get_batch_findings(_batch_key()) is None
     assert remote.get_calls == 1
 
 
@@ -225,7 +225,7 @@ async def test_write_lands_on_both_tiers(
     """A put writes synchronously to L1 and fires a task to L2."""
     key = _batch_key()
     findings = (_finding(),)
-    await tiered.put_findings(key, findings)
+    tiered.put_batch_findings(key, findings)
     # L1 is synchronous — already there.
     assert local.batches[key] == findings
     # Drain the L2 fire-and-forget task scheduled on the loop.
@@ -251,7 +251,7 @@ async def test_l2_failure_does_not_block_write(
     remote = _ExplodingRemote()
     tiered = TieredCacheAdapter(local=local, remote=remote)
     key = _batch_key()
-    await tiered.put_findings(key, (_finding(),))
+    tiered.put_batch_findings(key, (_finding(),))
     await tiered.drain()
     assert local.batches[key] == (_finding(),)
 
@@ -268,7 +268,8 @@ async def test_full_report_l1_first_then_l2(
     """L1 hit short-circuits the L2 round-trip for the full report path."""
     key = _repo_key()
     local.reports[key] = _report()
-    fetched = await tiered.get_full_report(key)
+    await tiered.warm_report(key)
+    fetched = tiered.get_full_report(key)
     assert fetched == _report()
 
 
@@ -278,10 +279,11 @@ async def test_full_report_write_back_from_l2(
     local: _FakeLocalCache,
     remote: _FakeRemoteCache,
 ) -> None:
-    """L1 miss + L2 hit on get_full_report writes back to L1."""
+    """L1 miss + L2 hit on warm_report writes back to L1."""
     key = _repo_key()
     remote.reports[key] = _report()
-    fetched = await tiered.get_full_report(key)
+    await tiered.warm_report(key)
+    fetched = tiered.get_full_report(key)
     assert fetched == _report()
     assert local.reports[key] == _report()
 
@@ -294,7 +296,7 @@ async def test_put_full_report_goes_to_both(
 ) -> None:
     """Full-report writes hit L1 sync and L2 fire-and-forget."""
     key = _repo_key()
-    await tiered.put_full_report(key, _report())
+    tiered.put_full_report(key, _report())
     await tiered.drain()
     assert local.reports[key] == _report()
     assert remote.reports[key] == _report()
@@ -330,12 +332,13 @@ async def test_end_to_end_with_real_redis_adapter(local: _FakeLocalCache) -> Non
     tiered = TieredCacheAdapter(local=local, remote=redis_adapter)
 
     key = _batch_key()
-    await tiered.put_findings(key, (_finding(),))
+    tiered.put_batch_findings(key, (_finding(),))
     await tiered.drain()
 
     # Drop the L1 copy so the next read MUST traverse L2 + verify the MAC.
     local.batches.clear()
-    fetched = await tiered.get_findings(key)
+    await tiered.warm_batch(key)
+    fetched = tiered.get_batch_findings(key)
     assert fetched == (_finding(),)
     # Write-back populated L1 again.
     assert key in local.batches

@@ -63,7 +63,7 @@ _BRACKET_ACCESS = re.compile(r"\[\s*['\"]([\w-]+)['\"]\s*\]")
 _MAX_REUSABLE_DEPTH = 3
 _UNTRUSTED_CONTEXT = re.compile(
     r"github\.head_ref"
-    r"|toJSON\(\s*github\.event\s*\)"
+    r"|toJSON\(\s*github(?:\.event(?:\.(?:issue|comment|pull_request|review|discussion|head_commit|commits))?)?\s*\)"
     r"|github\.event\.[\w.\[\]'\"*-]*?\b(?:title|body|message|head_ref|head_branch|label)\b"
     r"|github\.event\.[\w.\[\]'\"*-]*?\bhead\.ref\b"
 )
@@ -79,6 +79,8 @@ _HEAD_REF = re.compile(
     r"pull_request\.head\.|github\.head_ref|refs/pull/|\bpull/[^/\n]+/(?:head|merge)\b"
     r"|workflow_run\.head_|\bgh\s+pr\s+checkout\b"
 )
+_UPSTREAM_PUSH = re.compile(r"\bgithub\.event\.workflow_run\.event\s*==\s*'push'")
+_NEGATION = re.compile(r"!(?!=)")
 _ACTOR_GATE = re.compile(r"author_association|github\.actor|sender\.login|github\.triggering_actor")
 # Excluding one actor (usually a bot) still lets every other user through.
 _ACTOR_EXCLUSION = re.compile(
@@ -255,6 +257,8 @@ def _scan_steps(scope: _StepScope, steps: tuple[ScanNode, ...]) -> list[AgentSca
 
 def _trigger_findings(ctx: _Context, job: ScanNode, ai_steps: list[ScanNode]) -> list[AgentScanFinding]:
     privileged = sorted(ctx.triggers & _PRIVILEGED)
+    if privileged == ["workflow_run"] and _requires_upstream_push(job):
+        return []
     if privileged:
         checkout = _head_checkout_line(steps_of(job))
         if checkout and not text_of(job, "environment") and child(job, "environment") is None:
@@ -264,6 +268,16 @@ def _trigger_findings(ctx: _Context, job: ScanNode, ai_steps: list[ScanNode]) ->
     if untrusted and not _is_actor_gated(job, ai_steps):
         return [_finding(rules.UNGATED_COMMENT_TRIGGER, (ctx.path, ctx.trigger_line), f"on: {', '.join(untrusted)}")]
     return []
+
+
+def _requires_upstream_push(job: ScanNode) -> bool:
+    """True when the job's ``if`` only lets push-triggered runs through.
+
+    A fork cannot push to this repository, so such a job is out of its reach.
+    ``||`` or a negated group could widen the condition; both keep the finding.
+    """
+    condition = text_of(job, "if")
+    return bool(_UPSTREAM_PUSH.search(condition)) and "||" not in condition and not _NEGATION.search(condition)
 
 
 def _head_checkout_line(steps: tuple[ScanNode, ...]) -> int:

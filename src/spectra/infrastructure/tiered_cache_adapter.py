@@ -3,14 +3,14 @@
 Layer 4 composition: the use-case layer keeps consuming ``CachePort``
 unchanged; this adapter implements that protocol on top of an inner
 ``CachePort`` (the local SQLite tier) and an inner ``RemoteCachePort``
-(the distributed tier — today Redis). The adapter also satisfies
-``RemoteCachePort`` so it can stand in anywhere either protocol is
-required.
+(the distributed tier — today Redis). It also satisfies ``CacheWarmer``:
+``CachePort`` lookups are synchronous and cannot reach the network, so the
+pipeline awaits ``warm_*`` before each lookup.
 
 Read policy
-    Local-first. ``get_*`` consults L1; on miss it awaits L2 and writes
-    the value back to L1 so subsequent local reads are fast. A double
-    miss returns ``None`` — neither tier raises on cache misses.
+    Local-first. ``warm_*`` consults L1; on miss it awaits L2 and writes
+    the value to L1. ``get_*`` then reads L1 only. A double miss returns
+    ``None`` — neither tier raises on cache misses.
 
 Write policy
     Local-sync, remote fire-and-forget. ``put_*`` writes L1 immediately
@@ -53,7 +53,7 @@ _LOG = logging.getLogger("spectra.cache.tiered")
 class TieredCacheAdapter:
     """Composes an L1 ``CachePort`` with an L2 ``RemoteCachePort``.
 
-    The class implements both protocols structurally — every CachePort
+    The class implements ``CachePort`` structurally — every CachePort
     method delegates to L1 (the use-case layer's view of the cache is
     unchanged); every RemoteCachePort method delegates to L2 with the
     write-back tap that makes the next L1 read free.
@@ -64,48 +64,28 @@ class TieredCacheAdapter:
         local: CachePort,
         remote: RemoteCachePort,
     ) -> None:
-        """Bind L1 + L2. The adapter does not own either dependency's lifecycle."""
+        """Bind L1 + L2. ``aclose`` closes both."""
         self._local = local
         self._remote = remote
         self._pending: set[asyncio.Task[None]] = set()
 
-    # ── Async (RemoteCachePort) surface ────────────────────────
+    # ── Async (CacheWarmer) surface: L2 → L1 before a sync lookup ──
 
-    async def get_findings(self, key: BatchCacheKey) -> tuple[Finding, ...] | None:
-        """L1 → L2 read-through with write-back to L1 on L2 hit."""
-        local_hit = self._local.get_batch_findings(key)
-        if local_hit is not None:
-            return local_hit
+    async def warm_batch(self, key: BatchCacheKey) -> None:
+        """Copy the batch from L2 to L1 when L1 does not have it."""
+        if self._local.get_batch_findings(key) is not None:
+            return
         remote_hit = await self._safe_remote_get_batch(key)
-        if remote_hit is None:
-            return None
-        self._safe_local_put_batch(key, remote_hit)
-        return remote_hit
+        if remote_hit is not None:
+            self._safe_local_put_batch(key, remote_hit)
 
-    async def put_findings(
-        self,
-        key: BatchCacheKey,
-        findings: tuple[Finding, ...],
-    ) -> None:
-        """Sync write to L1; fire-and-forget write to L2."""
-        self._safe_local_put_batch(key, findings)
-        self._spawn(self._safe_remote_put_batch(key, findings))
-
-    async def get_full_report(self, key: RepoCacheKey) -> AnalysisReport | None:
-        """L1 → L2 read-through with write-back to L1 on L2 hit."""
-        local_hit = self._local.get_full_report(key)
-        if local_hit is not None:
-            return local_hit
+    async def warm_report(self, key: RepoCacheKey) -> None:
+        """Copy the full report from L2 to L1 when L1 does not have it."""
+        if self._local.get_full_report(key) is not None:
+            return
         remote_hit = await self._safe_remote_get_report(key)
-        if remote_hit is None:
-            return None
-        self._safe_local_put_report(key, remote_hit)
-        return remote_hit
-
-    async def put_full_report(self, key: RepoCacheKey, report: AnalysisReport) -> None:
-        """Sync write to L1; fire-and-forget write to L2."""
-        self._safe_local_put_report(key, report)
-        self._spawn(self._safe_remote_put_report(key, report))
+        if remote_hit is not None:
+            self._safe_local_put_report(key, remote_hit)
 
     async def health(self) -> bool:
         """Return True only when both tiers report healthy."""
@@ -114,6 +94,19 @@ class TieredCacheAdapter:
         except Exception as exc:
             _LOG.debug("remote health probe raised: %s", exc)
             return False
+
+    async def aclose(self) -> None:
+        """Finish outstanding L2 writes, then close both tiers.
+
+        The composition root builds both tiers for this adapter alone.
+        """
+        await self.drain()
+        close_local = getattr(self._local, "close", None)
+        if close_local is not None:
+            close_local()
+        close_remote = getattr(self._remote, "aclose", None)
+        if close_remote is not None:
+            await close_remote()
 
     async def drain(self) -> None:
         """Wait for every outstanding L2 write task to settle.
@@ -129,54 +122,38 @@ class TieredCacheAdapter:
 
     # ── Sync (CachePort) surface — every method delegates to L1 ──
 
-    # The async ``get_findings`` (RemoteCachePort) and the sync ``get_findings``
-    # (legacy CachePort, Phase 1 per-file API) collide on a single class; Python
-    # picks the last definition. We resolve by giving the sync Phase-1 surface
-    # a different vehicle: callers that need the per-file path reach for
-    # ``self.local`` (the L1 adapter exposed below). The orchestrator only
-    # consumes the Phase 3 batch + Phase 2 full-report APIs, neither of which
-    # collide.
+    def get_findings(self, file_hash: str, dimension: Dimension) -> tuple[Finding, ...] | None:
+        """Phase 1 per-file lookup, L1 only."""
+        return self._local.get_findings(file_hash, dimension)
 
-    @property
-    def local(self) -> CachePort:
-        """The L1 adapter, exposed for callers that need the legacy Phase-1 API."""
-        return self._local
+    def put_findings(
+        self,
+        file_hash: str,
+        dimension: Dimension,
+        findings: tuple[Finding, ...],
+        model_version: str,
+        prompt_version: str,
+    ) -> None:
+        """Phase 1 per-file write, L1 only."""
+        self._local.put_findings(file_hash, dimension, findings, model_version, prompt_version)
 
     def get_batch_findings(self, key: BatchCacheKey) -> tuple[Finding, ...] | None:
         """Sync L1 lookup — used by the orchestrator's partition_by_cache."""
         return self._local.get_batch_findings(key)
 
     def put_batch_findings(self, key: BatchCacheKey, findings: tuple[Finding, ...]) -> None:
-        """Sync L1 write + fire-and-forget L2 write.
-
-        The L2 task fires only when an asyncio loop is running. The
-        orchestrator only ever calls this from ``async def`` paths, so a
-        ``RuntimeError`` here would signal a misuse worth surfacing —
-        but we still degrade quietly because cache failures must not be
-        fatal.
-        """
+        """Sync L1 write + fire-and-forget L2 write."""
         self._safe_local_put_batch(key, findings)
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            _LOG.debug("no running loop; skipping L2 write for batch %s", key.batch_id)
-            return
-        task = loop.create_task(self._safe_remote_put_batch(key, findings))
-        self._track(task)
+        self._spawn(self._safe_remote_put_batch(key, findings))
 
-    def get_full_report_sync(self, key: RepoCacheKey) -> AnalysisReport | None:
-        """Sync L1 lookup. Kept distinct from the async ``get_full_report``."""
+    def get_full_report(self, key: RepoCacheKey) -> AnalysisReport | None:
+        """Sync L1 lookup; ``warm_report`` brings an L2 copy here first."""
         return self._local.get_full_report(key)
 
-    def put_full_report_sync(self, key: RepoCacheKey, report: AnalysisReport) -> None:
-        """Sync L1 write + best-effort L2 write."""
+    def put_full_report(self, key: RepoCacheKey, report: AnalysisReport) -> None:
+        """Sync L1 write + fire-and-forget L2 write."""
         self._safe_local_put_report(key, report)
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        task = loop.create_task(self._safe_remote_put_report(key, report))
-        self._track(task)
+        self._spawn(self._safe_remote_put_report(key, report))
 
     def compute_repo_signature(self, file_tree: tuple[str, ...]) -> str:
         """Repo signature is L1's responsibility — same content hash everywhere."""
@@ -231,6 +208,7 @@ class TieredCacheAdapter:
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
+            coro.close()
             _LOG.debug("no running loop; dropping fire-and-forget L2 task")
             return
         task: asyncio.Task[None] = loop.create_task(coro)

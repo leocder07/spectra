@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from spectra.entities.errors import ERRORS, AgentError
 from spectra.entities.models import EmptyPolicy, Policy
+from spectra.infrastructure.config_reader import read_config_text
 from spectra.use_cases.policy_evaluation import evaluate_policy
 
 if TYPE_CHECKING:
@@ -68,8 +69,8 @@ class YamlPolicyAdapter:
     def _read_file(path: Path) -> str:
         """Read the YAML text; SPEC-012 on I/O failure."""
         try:
-            return path.read_text(encoding="utf-8")
-        except OSError as exc:
+            return read_config_text(path)
+        except (OSError, UnicodeDecodeError) as exc:
             raise _spec_012(f"cannot read {path}: {exc}", exc) from exc
 
     @staticmethod

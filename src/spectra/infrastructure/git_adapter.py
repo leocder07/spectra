@@ -80,10 +80,12 @@ def _is_blocked_address(addr: _IPAddress) -> bool:
     """Return True if ``addr`` is in any SSRF-sensitive range.
 
     Blocks: private (RFC 1918), loopback, link-local, multicast,
-    unspecified (``0.0.0.0``, ``::``), and IETF-reserved ranges.
+    unspecified (``0.0.0.0``, ``::``), IETF-reserved ranges, and anything
+    else that is not public, such as carrier-grade NAT (100.64.0.0/10).
     """
     return bool(
-        addr.is_private
+        not addr.is_global
+        or addr.is_private
         or addr.is_loopback
         or addr.is_link_local
         or addr.is_multicast
