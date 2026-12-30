@@ -200,12 +200,12 @@ def render_drift_message(
     *,
     repo_name: str,
     events: tuple[DriftEvent, ...],
-    report_url: str | None = None,
 ) -> str:
     """Compose the brand-voice markdown body of a drift notification.
 
     Returns an empty string when ``events`` is empty so callers can
-    branch cleanly on the result.
+    branch cleanly on the result. The report link is not in the body: each
+    channel adapter adds its own "Open report" button.
     """
     if not events:
         return ""
@@ -216,8 +216,6 @@ def render_drift_message(
         f"Δ {ev.delta:+.1f})"
         for ev in events
     )
-    if report_url:
-        lines.extend(["", f"<{report_url}|Open report>"])
     return "\n".join(lines)
 
 

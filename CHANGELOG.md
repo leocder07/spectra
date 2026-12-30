@@ -46,6 +46,10 @@ This notice adds **Google LLC** to [`docs/legal/SUBPROCESSORS.md`](docs/legal/SU
 - **GitHub Action:** files in the scanned repo can no longer run code in the
   grade step or replace the report, inputs are no longer pasted into scripts,
   and the PR comment step only updates comments written by a bot.
+- **ai-lint findings no longer quote secrets.** ai-lint also reads workflow files
+  that `.gitignore` or `.spectraignore` hide from the secret scan. A key written
+  into a flagged prompt could appear in the terminal and in confidential
+  reports. It now shows as `[redacted]`.
 - **Pre-flight secret scan:** also finds PKCS#8, encrypted and PGP private keys,
   the other GitHub token types, temporary AWS keys and OpenAI keys. A scan that
   passed before can now stop with SPEC-011.
@@ -55,6 +59,20 @@ This notice adds **Google LLC** to [`docs/legal/SUBPROCESSORS.md`](docs/legal/SU
 - **`spectra verify` covers the whole report.** The receipt only signed the
   score card, so findings could be edited unnoticed. Older reports still
   verify, with a note that their findings are not covered.
+- `SPECTRA_POLICY_FILE` names a trusted policy file outside the scanned repo, so
+  a pull request cannot relax the policy that judges it.
+- **ADRs follow the ignore rules.** Decision records hidden by `.gitignore` or
+  `.spectraignore` were still read, and their titles went to the model.
+- **Prompt injection:** an inline `ignore-next-line` comment can no longer hide
+  the finding, and reports, PR comments and SARIF now say when a scan was
+  affected.
+- A waiver must be signed with the key of the approver it names.
+- A report no longer overwrites the target of a symlink planted under its name.
+- Policy, waiver and approver files must be regular files of at most 1 MB, and an
+  ignore file that cannot be read stops the scan.
+- Webhook URLs must use `https` and a real Slack or Teams host, and finding text
+  cannot mention a Slack channel.
+- `ai-lint` flags whole event objects such as `toJSON(github.event.issue)`.
 - `SPECTRA_APPROVERS_FILE` names a trusted list of waiver approvers outside the
   scanned repo. Without it, a pull request can add its own approver, so set it
   if you use waivers to gate pull requests.
@@ -72,6 +90,33 @@ This notice adds **Google LLC** to [`docs/legal/SUBPROCESSORS.md`](docs/legal/SU
   report now name the dimension that was not checked. The report is no longer
   cached, so a rerun tries the failed agent again.
 - PR comments say when a grade is partial and which dimensions are missing.
+- **A dimension the plan left out no longer scores 100.** When the plan gave a
+  specialist no files, it never ran and its dimension looked clean. It now
+  checks the whole repo, so some scans make more model calls.
+- When a specialist has several focus areas, each call now describes its own
+  files and concerns. Every call used to describe the last one.
+- **A broken agent answer no longer counts as a clean review.** An answer without
+  a readable findings list now fails that agent.
+- When two findings share a line, the most severe one is kept, not the first.
+- A critique with text around its JSON is no longer ignored.
+- `--min-score` refuses `nan` and values outside 0 to 100, which turned it off.
+- The audit sink reports events its collector rejected (HTTP 4xx).
+- Rejecting one finding in the critique no longer drops or re-grades another
+  finding with the same ID.
+- Reports say `validated` only when the critique ran and its answer was
+  readable. A report whose critique failed is not cached.
+- One malformed finding no longer discards everything its agent found.
+- One large file no longer hides the smaller files after it, and source code
+  that contains a marker such as `<|endoftext|>` no longer stops the scan.
+- A failed policy gate still writes the report.
+- **Cache:** `--cache-remote` works again (it crashed on the first lookup) and
+  finishes its writes before exit. Cache errors no longer stop a scan. An
+  encrypted cache without the `[encryption]` extra no longer turns caching off:
+  Spectra uses `cache-plain.db` beside it.
+- `spectra digest --notify` says when the webhook did not accept the message,
+  and exits 1.
+- The score strip in HTML reports rounds scores like the rest of the report.
+- `ai-lint` no longer flags a `workflow_run` job that only runs after a push.
 - The terminal shows why each agent failed. With the cache on, which is the
   default, it showed nothing.
 - `spectra portfolio scan` counts a repo as failed when 2+ agents fail, and

@@ -441,6 +441,23 @@ class CachePort(Protocol):
         ...
 
 
+class CacheWarmer(Protocol):
+    """A cache that can copy entries from a remote tier into the local one.
+
+    ``CachePort`` lookups are synchronous, so a tiered cache cannot read the
+    network inside them. The pipeline awaits ``warm_*`` first, then makes the
+    ordinary lookup. Implementations never raise.
+    """
+
+    async def warm_report(self, key: RepoCacheKey) -> None:
+        """Copy the full report for ``key`` to the local tier if it is only remote."""
+        ...
+
+    async def warm_batch(self, key: BatchCacheKey) -> None:
+        """Copy the batch findings for ``key`` to the local tier if only remote."""
+        ...
+
+
 class RemoteCachePort(Protocol):
     """Distributed L2 cache backend (ADR-021, capability #21).
 
@@ -915,11 +932,14 @@ class NotifierPort(Protocol):
     :func:`spectra.use_cases.notifications.safe_send`).
     """
 
-    async def send(self, message: NotifierMessage) -> None:
+    async def send(self, message: NotifierMessage) -> bool:
         """Deliver ``message`` to the configured channel.
 
         Args:
             message: Provider-agnostic payload.
+
+        Returns:
+            True when the channel accepted the message.
 
         Raises:
             Implementations SHOULD log and swallow transport errors. They

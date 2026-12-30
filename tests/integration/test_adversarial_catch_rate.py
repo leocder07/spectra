@@ -138,11 +138,7 @@ class _FakeGateway:
         effort: str | None = None,
         cache_breakpoint_index: int | None = None,
     ) -> str:
-        # Plan vs. specialist routing — meta_prompter receives the
-        # file tree only, specialists receive prompts that include the
-        # nonce-fenced source code.
-        if "focus_areas" in system_prompt or "MetaPrompter" in system_prompt:
-            return _meta_plan_response()
+        # Only specialists come through here: the MetaPrompter is a stub.
         return _empty_specialist_response()
 
     async def analyze_with_thinking(

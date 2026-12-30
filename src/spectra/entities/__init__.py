@@ -72,6 +72,7 @@ from spectra.entities.errors import (
 from spectra.entities.models import (
     DEFAULT_DIMENSION_SCORE,
     EXCELLENT_SCORE,
+    INJECTION_RULE_ID,
     MIN_CONFIDENCE,
     PASSING_SCORE,
     AgentContext,
@@ -118,6 +119,7 @@ from spectra.entities.models import (
     supports_effort,
 )
 from spectra.entities.receipt import ScanReceipt, compute_report_hash
+from spectra.entities.secret_patterns import SECRET_PATTERNS, redact_secrets
 
 __all__ = [
     "DEFAULT_DIMENSION_SCORE",
@@ -126,8 +128,10 @@ __all__ = [
     "ERRORS",
     "EXCELLENT_SCORE",
     "FORBIDDEN_PAYLOAD_KEYS",
+    "INJECTION_RULE_ID",
     "MIN_CONFIDENCE",
     "PASSING_SCORE",
+    "SECRET_PATTERNS",
     "Advisory",
     "AgentContext",
     "AgentError",
@@ -204,6 +208,7 @@ __all__ = [
     "estimate_cache_savings",
     "estimate_cost",
     "new_event_id",
+    "redact_secrets",
     "score_to_grade",
     "strip_code_fence",
     "supports_effort",

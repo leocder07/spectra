@@ -234,7 +234,7 @@ def _sanitize_title(title: str) -> str:
     keeps the rendered title human-readable while still breaking
     GitHub's auto-link parser.
     """
-    cleaned = _strip_invisibles(title)
+    cleaned = " ".join(_strip_invisibles(title).split())
     cleaned = _neuter_title_links(cleaned)
     cleaned = _neuter_title_autolink_triggers(cleaned)
     cleaned = cleaned.replace("`", _BACKTICK_REPLACEMENT)
@@ -259,6 +259,7 @@ def _sanitize_summary(description: str) -> str | None:
     for pattern in _SUMMARY_DROP_PATTERNS:
         if pattern.search(cleaned):
             return None
+    cleaned = " ".join(cleaned.split())
     truncated = cleaned if len(cleaned) <= SUMMARY_MAX_CHARS else cleaned[:SUMMARY_MAX_CHARS] + "…"
     return html.escape(truncated, quote=False)
 
@@ -314,8 +315,16 @@ def _render_header(report: AnalysisReport) -> list[str]:
         f"({report.score_card.overall_score:.1f}/100) · "
         f"**Findings:** {report.score_card.total_findings}",
         "",
+        *_render_compromised(report),
         *_render_missing_dimensions(report),
     ]
+
+
+def _render_compromised(report: AnalysisReport) -> list[str]:
+    """Warn that the scanned code tried to steer the agents."""
+    if not report.is_compromised:
+        return []
+    return ["⚠ **Do not rely on this grade.** The code contains a suspected prompt injection.", ""]
 
 
 def _render_missing_dimensions(report: AnalysisReport) -> list[str]:

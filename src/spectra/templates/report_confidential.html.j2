@@ -2617,6 +2617,11 @@
             {% if complexity %}<a href="#complexity">Complexity</a>{% endif %}
         </nav>
 
+        {% if report.is_compromised %}
+        <div class="degraded-banner">
+            ⚠ Suspected prompt injection in the code: do not rely on this grade
+        </div>
+        {% endif %}
         {% if report.degraded_dimensions %}
         <div class="degraded-banner">
             ⚠ Degraded analysis — missing dimensions: {{ report.degraded_dimensions | join(', ') }}

@@ -118,6 +118,7 @@ def _sarif_run_properties(report: AnalysisReport) -> dict[str, object]:
     """Build the ``runs[0].properties`` block — classification + scoreCard."""
     return {
         "classification": report.classification,
+        "isCompromised": report.is_compromised,
         # Q2 #20: trust stamp surfaced in SARIF properties bag so GitHub
         # Code Scanning and other SAST consumers can tell whether the
         # adversarial CritiqueAgent check ran without parsing per-finding

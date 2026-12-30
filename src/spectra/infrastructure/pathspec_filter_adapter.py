@@ -26,9 +26,12 @@ imports the third-party ``pathspec`` library and from ``__future__``.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pathspec
+
+from spectra.entities.errors import ERRORS, AgentError
 
 _GLOB_CHARS = re.compile(r"([\\*?\[\]!#])")
 
@@ -42,9 +45,11 @@ def _read_patterns(path: Path) -> list[str]:
     if not path.is_file():
         return []
     try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return []
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        # Going on without the rules would send ignored files to the model.
+        message = f"cannot read {path.name}: fix its permissions or pass --no-gitignore"
+        raise AgentError(replace(ERRORS["SPEC-012"], message=message)) from exc
     out: list[str] = []
     for raw in text.splitlines():
         line = raw.rstrip()
