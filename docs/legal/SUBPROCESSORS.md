@@ -2,7 +2,7 @@
 
 **Status:** Authoritative list — versioned in this repository.
 **Version:** 0.2 (adds OpenAI, L.L.C., used only when the Customer selects it)
-**Last reviewed:** 2026-12-29
+**Last reviewed:** 2026-12-30
 **Owner:** Spectra Engineering (Vivek Kumar, Head of Engineering)
 
 This document declares every Sub-Processor that Processes Customer Data on
@@ -85,7 +85,7 @@ trust-but-verify posture.
 
 | Version | Release | Change | Notice |
 |---|---|---|---|
-| 0.2 | 30+ days after notice | Added **OpenAI, L.L.C.** for LLM inference, used only when the Customer selects `--provider openai`. The default provider and every existing data flow are unchanged. | Announced in `CHANGELOG.md` when this change is merged to `main`. The first release that includes it ships at least 30 days after that notice. |
+| 0.2 | no earlier than 2027-01-29 | Added **OpenAI, L.L.C.** for LLM inference, used only when the Customer selects `--provider openai`. The default provider and every existing data flow are unchanged. | Announced in `CHANGELOG.md` on 2026-12-30, when this change was merged to `main`. The first release that includes it ships at least 30 days after that notice. |
 | 0.1 | v0.5.0 | Initial declaration: Anthropic, PBC. | — |
 
 ---
