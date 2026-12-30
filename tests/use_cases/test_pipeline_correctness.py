@@ -170,6 +170,12 @@ def test_most_severe_finding_on_a_line_survives() -> None:
         assert [f.severity for f in _keep_most_severe([*order])] == ["critical"]
 
 
+def test_another_rule_on_the_same_line_survives() -> None:
+    forbidden = _on_line("low").model_copy(update={"rule_id": "insecure-transport"})
+    worse = _on_line("critical").model_copy(update={"rule_id": "hardcoded-secret"})
+    assert _keep_most_severe([forbidden, worse]) == (forbidden, worse)
+
+
 def _on_line(severity: Severity) -> Finding:
     return Finding(
         id="sec-000",

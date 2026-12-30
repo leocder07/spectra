@@ -1861,14 +1861,15 @@ def _merge_findings(
 
 
 def _keep_most_severe(findings: list[Finding]) -> tuple[Finding, ...]:
-    """Collapse findings on one line of one dimension into the most severe.
+    """Collapse findings of one rule on one line into the most severe.
 
     Keeping the first would let a low finding hide a critical one from the
-    gates. Order follows each location's first appearance.
+    gates. Another rule on that line stays, since a policy may forbid it.
+    Order follows each location's first appearance.
     """
-    best: dict[tuple[str, int, Dimension], Finding] = {}
+    best: dict[tuple[str, int, Dimension, str], Finding] = {}
     for finding in findings:
-        key = (finding.location.file_path, finding.location.line_start, finding.dimension)
+        key = (finding.location.file_path, finding.location.line_start, finding.dimension, finding.rule_id)
         kept = best.get(key)
         if kept is None or SEVERITY_RANK[finding.severity] > SEVERITY_RANK[kept.severity]:
             best[key] = finding

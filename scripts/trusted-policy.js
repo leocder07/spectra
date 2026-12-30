@@ -30,12 +30,12 @@ function pathInRepository(target, workspace) {
   return (prefix === null ? relative : prefix).split(path.sep).filter(Boolean).join('/');
 }
 
-async function readAt(github, repo, file, ref) {
+async function readAt(github, request) {
   try {
     const { data } = await github.rest.repos.getContent({
-      ...repo, path: file, ref, mediaType: { format: 'raw' },
+      ...request, mediaType: { format: 'raw' },
     });
-    if (typeof data !== 'string') throw new Error(`${file} is not a file on the base branch`);
+    if (typeof data !== 'string') throw new Error(`${request.path} is not a file on the base branch`);
     return data;
   } catch (error) {
     // getBranch already proved that the token can read the repository.
@@ -68,7 +68,7 @@ module.exports = async ({ github, context, core, env = process.env }) => {
   const output = fs.mkdtempSync(path.join(env.RUNNER_TEMP, 'spectra-policy-'));
   for (const [key, name] of Object.entries(FILES)) {
     const file = path.posix.join(directory, name);
-    const text = await readAt(github, context.repo, file, branch.data.commit.sha);
+    const text = await readAt(github, { ...context.repo, path: file, ref: branch.data.commit.sha });
     const saved = path.join(output, name);
     fs.writeFileSync(saved, text);
     core.setOutput(key, saved);

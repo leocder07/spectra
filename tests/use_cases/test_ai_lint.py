@@ -510,6 +510,12 @@ def test_whole_event_objects_count_as_untrusted_text(expression: str, flagged: b
         ("github.event.issue.user.login == github.actor", False),
         ("contains(github.event.comment.body, github.actor)", False),
         ("github.actor != ''", False),
+        ("(github.actor) == ('octocat')", True),
+        ("(contains(fromJSON(vars.TRUSTED), github.actor))", True),
+        ("github.actor == (github.event.sender.login)", False),
+        ("github.actor == format('{0}', github.event.sender.login)", False),
+        ("!(github.actor == 'octocat')", False),
+        ("!((contains(fromJSON(vars.BLOCKED), github.actor)))", False),
         ("!contains(fromJSON(vars.BLOCKED), github.actor)", False),
         ("github.event.comment.author_association != 'NONE'", False),
         ('contains(fromJSON(\'["OWNER","NONE"]\'), github.event.comment.author_association)', False),
@@ -533,6 +539,17 @@ def test_a_model_key_in_the_job_env_makes_an_ai_job() -> None:
           - run: python triage.py
     """
     assert _rules(_wf(text)) == ["ai-workflow-privileged-trigger"]
+
+
+@pytest.mark.parametrize("level", ["workflow", "job"])
+def test_event_text_in_a_command_is_found_when_the_key_is_inherited(level: str) -> None:
+    env = "env:\n{0}  OPENAI_API_KEY: ${{{{ secrets.OPENAI_API_KEY }}}}\n"
+    top, job = (env.format(""), "") if level == "workflow" else ("", "    " + env.format("    "))
+    text = (
+        f"on: issues\n{top}jobs:\n  a:\n    if: github.actor == 'octocat'\n    runs-on: x\n{job}    steps:\n"
+        '      - run: python triage.py "${{ github.event.issue.body }}"\n'
+    )
+    assert _rules(_wf(text)) == ["ai-workflow-event-text-in-prompt"]
 
 
 def test_a_local_action_in_any_folder_is_followed() -> None:

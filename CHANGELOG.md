@@ -95,7 +95,8 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   files and concerns. Every call used to describe the last one.
 - **A broken agent answer no longer counts as a clean review.** An answer without
   a readable findings list now fails that agent.
-- When two findings share a line, the most severe one is kept, not the first.
+- When two findings of one rule share a line, the most severe one is kept, not
+  the first. Findings of different rules on a line are all kept.
 - A critique with text around its JSON is no longer ignored.
 - `--min-score` refuses `nan` and values outside 0 to 100, which turned it off.
 - The audit sink reports events its collector rejected (HTTP 4xx).
