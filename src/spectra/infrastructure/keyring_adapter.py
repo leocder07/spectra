@@ -127,13 +127,19 @@ class KeyringSecretAdapter:
             return
         try:
             delete(_SERVICE, self._uid)
-        except KeyError:
-            # Entry never existed — idempotent shred.
-            pass
         except Exception as exc:
             self._cached = None
-            raise _spec_010_keyring(exc) from exc
+            if self._still_stored():
+                raise _spec_010_keyring(exc) from exc
         self._cached = None
+
+    def _still_stored(self) -> bool:
+        """True unless the keyring confirms that it holds no secret for this user."""
+        try:
+            return self._backend.get_password(_SERVICE, self._uid) is not None
+        except Exception as exc:
+            # Without any keyring backend no secret was ever stored.
+            return type(exc).__name__ != "NoKeyringError"
 
 
 def _import_default_backend() -> KeyringBackend:

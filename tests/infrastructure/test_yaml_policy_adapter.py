@@ -12,6 +12,7 @@ import pytest
 
 from spectra.entities.errors import AgentError
 from spectra.entities.models import EmptyPolicy
+from spectra.infrastructure import main
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 
 
@@ -125,3 +126,17 @@ class TestLoad:
         policy = Policy(severity_gate="critical")
         violations = adapter.evaluate(policy, report)
         assert len(violations) == 1
+
+
+def test_a_misspelt_key_fails_instead_of_dropping_its_gate(tmp_path: Path) -> None:
+    path = tmp_path / ".spectra-policy.yml"
+    path.write_text("severity_gates: high\n", encoding="utf-8")
+    with pytest.raises(AgentError, match="SPEC-012"):
+        YamlPolicyAdapter().load(path)
+
+
+def test_an_unknown_forbidden_rule_is_reported(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    text = "forbidden_rule_ids: [hardcoded-secret, hardcoded-secrets]\n"
+    (tmp_path / ".spectra-policy.yml").write_text(text, encoding="utf-8")
+    assert main._load_policy(str(tmp_path)).forbidden_rule_ids == ("hardcoded-secret", "hardcoded-secrets")
+    assert [r.message for r in caplog.records] == ["forbidden_rule_ids has unknown rules: hardcoded-secrets"]
