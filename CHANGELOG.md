@@ -9,16 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.9.7] - 2026-12-30
 
-**Scans that used to pass can now fail, or stop early.** Two protections were
-not working, and this release fixes them. **Upgrade with
+**This release fixes security problems, so upgrade soon:
 `pip install --upgrade spectra-ai`.** The GitHub Action installs the latest
-version by itself, unless you set `spectra-version`.
+version by itself, unless you set `spectra-version`. If you pin the Action to a
+full version or a commit instead of `v1`, move the pin too, because some fixes
+are in the Action itself.
+
+**Scans that used to pass can now fail, or stop early:**
 
 - **Failed agents:** a scan with two or more failed agents exited 0, so CI gates
   passed on code nobody had checked. It now exits 1.
 - **Cost limits:** `--max-cost-usd` was ignored on normal runs, and
   `--max-cost-per-hour` was never applied. Both now work. If a scan stops too
   early, raise the limit.
+- **Secrets:** the scan before the first API call knows more kinds of keys and
+  tokens, and stops with SPEC-011 when it finds one.
+- **Private git servers:** clones now check the server's certificate. If yours
+  comes from a private certificate authority, set `GIT_SSL_CAINFO` to its
+  certificate file.
 
 **Replace your webhook URL if other people could read Spectra's output**, for
 example in public CI logs, and you ran `spectra digest --notify`, or
@@ -35,6 +43,26 @@ normally masks URLs stored as secrets.
   the host.
 - Error messages for a wrong webhook URL show its host, not the full URL, and a
   crash no longer prints local variables with older Typer versions.
+- **HTTPS clones check the server's certificate.** Versions up to 0.9.6 did not:
+  Spectra set `GIT_SSL_NO_VERIFY=false`, and git turns the check off whenever
+  that variable exists. If your git server uses a private certificate authority, set
+  `GIT_SSL_CAINFO` to its certificate file.
+- **GitHub Action:** files in the scanned repo can no longer run code in the
+  grade step or replace the report, inputs are no longer pasted into scripts,
+  and the PR comment step only updates comments written by a bot.
+- **Pre-flight secret scan:** also finds PKCS#8, encrypted and PGP private keys,
+  the other GitHub token types, temporary AWS keys and OpenAI keys. A scan that
+  passed before can now stop with SPEC-011.
+- **Nested `.gitignore` files** now work as they do in git. A pattern without a
+  slash was only applied to the folder holding the file, so ignored files
+  further down could be sent to the model.
+- **`spectra verify` covers the whole report.** The receipt only signed the
+  score card, so findings could be edited unnoticed. Older reports still
+  verify, with a note that their findings are not covered. Version 0.9.6 and
+  older call the new receipts invalid, so upgrade wherever you run `verify`.
+- `SPECTRA_APPROVERS_FILE` names a trusted list of waiver approvers outside the
+  scanned repo. Without it, a pull request can add its own approver, so set it
+  if you use waivers to gate pull requests.
 
 ### Fixed
 - **HTML reports show their colours and bars again.** The report's content
