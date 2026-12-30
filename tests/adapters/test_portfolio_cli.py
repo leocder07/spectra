@@ -21,6 +21,7 @@ from spectra.adapters.cli_controller import (
     set_portfolio_analyzer,
     set_portfolio_registry_provider,
 )
+from spectra.entities.errors import PolicyGateError
 from spectra.entities.models import (
     DimensionScore,
     RepoRegistryEntry,
@@ -386,6 +387,17 @@ class TestPortfolioScan:
 
         assert result.exit_code == 0, result.stdout
         assert called == ["https://github.com/a/payments"]
+
+    def test_scan_exits_1_when_a_policy_rejects_a_repo(self) -> None:
+        reg = _StubRegistry()
+        reg.add("https://github.com/a/rejected")
+        set_portfolio_registry_provider(lambda: reg)
+
+        async def _analyzer(repo_url: str) -> object:
+            raise PolicyGateError(())
+
+        set_portfolio_analyzer(_analyzer)
+        assert runner.invoke(app, ["portfolio", "scan"]).exit_code == 1
 
     def test_scan_continues_on_per_repo_failure(self) -> None:
         reg = _StubRegistry()

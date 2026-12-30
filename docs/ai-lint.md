@@ -109,7 +109,7 @@ Waivers apply to `analyze` only, not to the `spectra ai-lint` command.
 | `ai-workflow-ai-output-to-shell` | high | A `run:` script interpolates `steps.<id>.outputs` of an AI step |
 | `agent-files-hidden-unicode` | high | Zero-width, bidi-override, invisible-operator, tag or variation-selector-supplement characters in an agent file or workflow (ZWJ, ZWNJ, LRM, RLM, a leading BOM and subdivision-flag emoji are allowed) |
 | `ai-lint-unreadable` | high | An in-scope file could not be analysed (see "Fails closed") |
-| `ai-workflow-ungated-comment-trigger` | low | An AI job runs on issue, comment, review or discussion events and neither the job nor the AI step has an `if:` on `author_association` or the actor. Excluding one actor (`github.actor != 'x[bot]'`) does not count as a check. `anthropics/claude-code-action` and `openai/codex-action` do, because they refuse users without write access, unless an `allow*` input relaxes that |
+| `ai-workflow-ungated-comment-trigger` | low | An AI job runs on issue, comment, review or discussion events and neither the job nor the AI step has an `if:` on `author_association` or the actor. It must compare with a fixed name or a trusted role: excluding one actor (`github.actor != 'x[bot]'`) or comparing two event fields does not count. `anthropics/claude-code-action` and `openai/codex-action` do, because they refuse users without write access, unless an `allow*` input relaxes that |
 | `ai-workflow-unverified-reusable` | low | A remote reusable workflow receives a model API key, or `secrets: inherit` and its name suggests AI |
 
 A step is an **AI step** when it uses a known AI action (`anthropics/claude-code-action`,
@@ -117,7 +117,8 @@ A step is an **AI step** when it uses a known AI action (`anthropics/claude-code
 `leocder07/spectra`, PR-Agent, CodeRabbit), runs an AI CLI (`claude -p`, `codex exec`,
 `gemini -p`, `aider -m`, `opencode run`, `gh copilot`, or calls the Anthropic or OpenAI
 API), passes a model-provider secret such as `secrets.ANTHROPIC_API_KEY`, or uses a
-local composite action (`uses: ./…`) that does any of these. Local reusable workflows
+local composite action (`uses: ./…`, in any folder) that does any of these. A model key in the
+job or workflow `env` makes every job with a `run:` step under it an AI job. Local reusable workflows
 are resolved too.
 
 ## What it does not cover yet

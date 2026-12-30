@@ -81,12 +81,31 @@ _HEAD_REF = re.compile(
 )
 _UPSTREAM_PUSH = re.compile(r"\(*\s*github\.event\.workflow_run\.event\s*==\s*'push'\s*\)*")
 _WHOLE_EXPRESSION = re.compile(r"\$\{\{((?:(?!\}\}).)*)\}\}", re.DOTALL)
-_ACTOR_GATE = re.compile(r"author_association|github\.actor|sender\.login|github\.triggering_actor")
+_ACTOR = r"(?:github\.(?:triggering_)?actor|github\.event\.sender\.login)\b"
+_ASSOCIATION = r"github\.event\.[\w.]*author_association\b"
+_TRUSTED = r"['\"](?:OWNER|MEMBER|COLLABORATOR)['\"]"
+# A mention is not a check: ``github.actor == github.event.issue.user.login``
+# is true for everyone. The other side must be a fixed name or a trusted role.
+_FIXED_NAME = r"(?:'[^']+'|\b(?:vars|env|secrets|needs|github)\.(?!event|actor|triggering_actor)[\w.-]+)"
+_ACTOR_GATE = re.compile(
+    rf"{_ACTOR}\s*==\s*{_FIXED_NAME}|{_FIXED_NAME}\s*==\s*{_ACTOR}"
+    rf"|(?<!!)\bcontains\(\s*(?!github\.event)(?:fromJSON\([^()]*\)|[^,()]+)\s*,\s*{_ACTOR}"
+    rf"|{_ASSOCIATION}\s*==\s*{_TRUSTED}|{_TRUSTED}\s*==\s*{_ASSOCIATION}"
+    rf"|(?<!!)\bcontains\(\s*fromJSON\(\s*'\[\s*{_TRUSTED}(?:\s*,\s*{_TRUSTED})*\s*\]'\s*\)\s*,\s*{_ASSOCIATION}"
+    rf"|(?<!!)\bcontains\(\s*'[\s,]*(?:(?:OWNER|MEMBER|COLLABORATOR)[\s,]*)+'\s*,\s*{_ASSOCIATION}"
+)
 # Excluding one actor (usually a bot) still lets every other user through.
 _ACTOR_EXCLUSION = re.compile(
     r"(?:github\.(?:triggering_)?actor|sender\.login)\s*!=\s*'[^']*'"
     r"|!\s*(?:contains|startsWith|endsWith)\(\s*github\.(?:triggering_)?actor\s*,\s*'[^']*'\s*\)"
 )
+# Text with balanced parentheses. The patterns below read this many levels.
+_MAX_NESTING = 4
+_LEVEL_1 = r"(?:[^()]|\([^()]*\))*"
+_LEVEL_2 = rf"(?:[^()]|\({_LEVEL_1}\))*"
+_BALANCED = rf"(?:[^()]|\({_LEVEL_2}\))*"
+_NEGATED_GROUP = re.compile(rf"!\s*\({_BALANCED}\)")
+_PLAIN_GROUP = re.compile(rf"(?<!\w)\(({_BALANCED})\)")
 _AI_WORKFLOW_NAME = re.compile(r"(?<![a-z])ai(?![a-z])|claude|codex|gemini|gpt|llm|copilot|review", re.IGNORECASE)
 _WILDCARD_KEYS = frozenset({"allowed_non_write_users", "allow-users", "allowed_bots", "allow_users"})
 
@@ -99,6 +118,7 @@ class _StepScope:
     actions: Mapping[str, AgentFile]
     job_env: ScanNode | None = None
     event_text_possible: bool = True
+    keyed: bool = False
 
 
 @dataclass(frozen=True)
@@ -215,15 +235,21 @@ def _scan_job(ctx: _Context, job: ScanNode, line: int) -> list[AgentScanFinding]
     steps = steps_of(job)
     ai_steps = [s for s in steps if is_ai_step(s, ctx.actions)]
     event_text = not ctx.triggers or not ctx.triggers <= _NO_EVENT_TEXT
-    scope = _StepScope(ctx.path, ctx.actions, child(job, "env"), event_text)
+    keyed = _holds_ai_key(child(job, "env"), ctx.workflow_env) and any(text_of(s, "run") for s in steps)
+    scope = _StepScope(ctx.path, ctx.actions, child(job, "env"), event_text, keyed)
     found.extend(_scan_steps(scope, steps))
-    if not ai_steps and not _local_reusable_is_ai(ctx, text_of(job, "uses"), frozenset()):
+    if not keyed and not ai_steps and not _local_reusable_is_ai(ctx, text_of(job, "uses"), frozenset()):
         return found
     found.extend(_trigger_findings(ctx, job, ai_steps))
     if event_text:
         # Covers the workflow env and the inputs a reusable AI workflow receives.
         found.extend(_env_text_findings(ctx.path, (ctx.workflow_env, child(job, "with"))))
     return found
+
+
+def _holds_ai_key(*envs: ScanNode | None) -> bool:
+    """True when a job or workflow env hands a model key to every step."""
+    return any(AI_SECRET.search(value.scalar) for env in envs for value in scalars(env))
 
 
 def _local_reusable_is_ai(ctx: _Context, uses: str, seen: frozenset[str]) -> bool:
@@ -244,12 +270,13 @@ def _local_reusable_is_ai(ctx: _Context, uses: str, seen: frozenset[str]) -> boo
 
 def _scan_steps(scope: _StepScope, steps: tuple[ScanNode, ...]) -> list[AgentScanFinding]:
     ai_steps = [s for s in steps if is_ai_step(s, scope.actions)]
+    # Any command in a job that holds a model key may start an agent.
+    prompted = [s for s in steps if s in ai_steps or (scope.keyed and text_of(s, "run"))]
     found: list[AgentScanFinding] = []
-    for step in ai_steps:
-        if scope.event_text_possible:
-            found.extend(_event_text_in_step(scope.path, step))
-            found.extend(_wildcard_users(scope.path, step))
-    if ai_steps and scope.event_text_possible:
+    for step in prompted if scope.event_text_possible else ():
+        found.extend(_event_text_in_step(scope.path, step))
+        found.extend(_wildcard_users(scope.path, step))
+    if prompted and scope.event_text_possible:
         found.extend(_env_text_findings(scope.path, (scope.job_env,)))
     found.extend(_ai_output_to_shell(scope.path, steps, ai_steps))
     return found
@@ -307,7 +334,22 @@ def _is_actor_gated(job: ScanNode, ai_steps: list[ScanNode]) -> bool:
 
 
 def _has_actor_check(node: ScanNode) -> bool:
-    return _ACTOR_GATE.search(_ACTOR_EXCLUSION.sub("", text_of(node, "if"))) is not None
+    condition = text_of(node, "if")
+    if _nesting(condition) > _MAX_NESTING:
+        return False  # too deep to read, so it does not count as a check
+    condition = _NEGATED_GROUP.sub("", condition)
+    while condition != (plain := _PLAIN_GROUP.sub(r"\1", condition)):
+        condition = plain
+    return _ACTOR_GATE.search(_ACTOR_EXCLUSION.sub("", condition)) is not None
+
+
+def _nesting(text: str) -> int:
+    """Return how many parentheses are open at the deepest point."""
+    depth = deepest = 0
+    for char in text:
+        depth += (char == "(") - (char == ")")
+        deepest = max(deepest, depth)
+    return deepest
 
 
 def _expressions(text: str) -> list[str]:

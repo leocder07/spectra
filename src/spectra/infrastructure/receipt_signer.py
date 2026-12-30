@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
+from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.entities.audit import new_event_id
 from spectra.entities.receipt import ScanReceipt, compute_report_hash
 
@@ -193,16 +194,10 @@ def _build_unsigned(
         repo_signature=repo_sig,
         score_card_hash=sc_hash,
         timestamp=ts,
-        spectra_version=_safe_version(report),
+        spectra_version=_SPECTRA_VERSION,
         signature="0" * 128,  # placeholder; overwritten before return
         public_key_fingerprint=_fingerprint(public_key),
     )
-
-
-def _safe_version(report: AnalysisReport) -> str:
-    """Best-effort version extraction; always non-empty."""
-    cached = getattr(report, "spectra_version", None)
-    return str(cached) if cached else "0.0.0"
 
 
 def _repo_signature(report: AnalysisReport) -> str:

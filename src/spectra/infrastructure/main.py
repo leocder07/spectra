@@ -72,14 +72,17 @@ from spectra.entities.audit import new_event_id
 from spectra.entities.enums import AgentRole
 from spectra.entities.errors import ERRORS, AgentError, PolicyGateError, SpectraError
 from spectra.entities.models import (
+    INJECTION_RULE_ID,
     AgentRunConfig,
     AnalysisReport,
     AnalysisRequest,
     CacheSecret,
     Codebase,
+    Policy,
     RepoCacheKey,
     Waiver,
 )
+from spectra.entities.rule_ids import SPECIALIST_RULE_IDS
 from spectra.infrastructure.agents.agent_factory import AgentFactory
 from spectra.infrastructure.agents.critique_agent import _SYSTEM_PROMPT as _CRITIQUE_PROMPT
 from spectra.infrastructure.agents.specialist_prompts import (
@@ -137,7 +140,9 @@ from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
 from spectra.use_cases.source_file_selection import (
     MAX_HEURISTIC_FILES,
     MAX_HEURISTIC_TOKENS,
+    is_root_readme,
     prioritize_source_files,
+    shorten_readme,
 )
 
 if TYPE_CHECKING:
@@ -303,6 +308,7 @@ def _assemble_context(
         run_id=run_id,
         waivers=active_waivers,
         expired_waivers=expired_waivers,
+        protected_rules=_load_policy(workspace_dir).forbidden_rule_ids,
         cost_tracker=cost_tracker,
         max_cost_usd=max_cost_usd,
         max_cost_per_hour=max_cost_per_hour,
@@ -725,13 +731,8 @@ def _load_waivers(workspace_dir: str) -> tuple[tuple[Waiver, ...], tuple[Waiver,
     return YamlWaiverAdapter().load(waivers_path, approvers_path)
 
 
-def _enforce_policy(workspace_dir: str, report: AnalysisReport) -> None:
-    """Run the SPEC-013 policy gate against ``report``.
-
-    Loads ``.spectra-policy.yml`` (EmptyPolicy when absent) and raises
-    ``PolicyGateError`` if any check returns a violation. The gate runs
-    even with ``--quick``: governance is not a function of how many agents
-    we ran.
+def _load_policy(workspace_dir: str) -> Policy:
+    """Load ``.spectra-policy.yml`` (EmptyPolicy when absent).
 
     A pull request can edit the policy in its own checkout.
     ``SPECTRA_POLICY_FILE`` names a trusted copy outside it. If that copy is
@@ -741,9 +742,27 @@ def _enforce_policy(workspace_dir: str, report: AnalysisReport) -> None:
     policy_path = Path(trusted) if trusted else Path(workspace_dir) / _POLICY_FILENAME
     if trusted and not policy_path.is_file():
         raise AgentError(replace(ERRORS["SPEC-012"], message=f"{_POLICY_ENV} not found: {trusted}"))
-    adapter = YamlPolicyAdapter()
-    policy = adapter.load(policy_path)
-    violations = adapter.evaluate(policy, report)
+    policy = YamlPolicyAdapter().load(policy_path)
+    _warn_unknown_rules(policy)
+    return policy
+
+
+def _warn_unknown_rules(policy: Policy) -> None:
+    """Say when a forbidden rule can never match a finding."""
+    known = {INJECTION_RULE_ID, *(name for names in SPECIALIST_RULE_IDS.values() for name in names)}
+    unknown = sorted(set(policy.forbidden_rule_ids) - known)
+    if unknown:
+        logging.getLogger("spectra.policy").warning("forbidden_rule_ids has unknown rules: %s", ", ".join(unknown))
+
+
+def _enforce_policy(workspace_dir: str, report: AnalysisReport) -> None:
+    """Run the SPEC-013 policy gate against ``report``.
+
+    Raises ``PolicyGateError`` if any check returns a violation. The gate
+    runs even with ``--quick``: governance is not a function of how many
+    agents we ran.
+    """
+    violations = YamlPolicyAdapter().evaluate(_load_policy(workspace_dir), report)
     if violations:
         raise PolicyGateError(violations)
 
@@ -1010,19 +1029,15 @@ def _shred_cache_and_keys() -> Path:
     Returns the cache path that was shredded. Composes two destructive
     primitives (file shred + keyring entry deletion) so the CLI keeps
     a single ``shred_executor`` setter and never touches infrastructure.
+    Raises SPEC-010 when the keys stay behind, so the command cannot report
+    a shred that did not happen.
     """
     db_path, plain_path = all_cache_paths()
     shred_cache_file(plain_path, passes=3)
     shred_cache_file(db_path, passes=3)
     geteuid = getattr(os, "geteuid", None)
     if geteuid is not None:
-        try:
-            KeyringSecretAdapter(uid=str(geteuid())).shred()
-        except AgentError as exc:
-            logging.getLogger("spectra").warning(
-                "Cache keyring shred failed (%s); cache.db already removed",
-                exc.error.code,
-            )
+        KeyringSecretAdapter(uid=str(geteuid())).shred()
     return db_path
 
 
@@ -1300,11 +1315,12 @@ def _apply_token_cap(
                 log.debug("Skipping %s during heuristic read: %s", path, content)
                 continue
             raise content
-        tokens = counter.count(content)
+        text = shorten_readme(content) if is_root_readme(path) else content
+        tokens = counter.count(text)
         if total_tokens + tokens > MAX_HEURISTIC_TOKENS:
             log.debug("Skipping %s: %d tokens do not fit the cap", path, tokens)
             continue
-        result[path] = content
+        result[path] = text
         total_tokens += tokens
     return result
 
