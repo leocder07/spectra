@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-30
+
+This release moves Spectra off `cryptography` versions with known security
+advisories. Reports and grades do not change. **Upgrade with
+`pip install --upgrade spectra-ai`.** The GitHub Action installs the latest
+version by itself, unless you set `spectra-version`.
+
 ### Security
 - **`cryptography` is now 50 or later (was 43 to 44).** The old range could only
   install versions with known advisories, four of them rated high. Spectra
