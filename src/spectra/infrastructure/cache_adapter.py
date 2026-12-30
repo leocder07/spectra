@@ -68,7 +68,7 @@ if TYPE_CHECKING:
 # by ``spectra cache doctor`` so users see it.
 
 try:
-    from pysqlcipher3 import dbapi2 as _sqlcipher  # type: ignore[import-untyped]
+    from pysqlcipher3 import dbapi2 as _sqlcipher
 except ImportError:  # pragma: no cover — exercised on platforms without SQLCipher
     _sqlcipher = None  # type: ignore[assignment, unused-ignore]
 

@@ -210,6 +210,8 @@ Before each call Spectra estimates the cost from the prompt size and from
 what earlier specialists cost in the same run, and skips the call if it
 does not fit. It is an estimate, so an unusually long answer can end
 slightly over the limit. Costs are Spectra's own estimates, not your bill.
+For a hard limit, use an API key from an Anthropic workspace with a spend
+limit. Versions 0.9.6 and older did not enforce either limit on a normal run.
 
 With a limit set, specialists run one at a time, so the scan takes longer.
 **What to do:** Raise the limit, or narrow the scope (use `.spectraignore`
