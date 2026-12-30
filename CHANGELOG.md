@@ -71,6 +71,16 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   `github.actor` as an access check.
 
 ### Fixed
+- **`spectra history` finds scans by URL.** `history latest`, `history trend`,
+  `trend` and the portfolio dashboard looked under a different key than the one
+  scans were saved with, so a URL found nothing. Adding a file to a repo also
+  started a new history, which hid grade drops from drift alerts. Old scans are
+  moved to the new key: automatically with SQLite, and with
+  `spectra history migrate` on Postgres. Scans of a relative path such as `.`
+  can't be matched to a repo and keep their old key.
+- `spectra cache clear <url>` removes that repo's cached reports. It removed none.
+- Two repos with the same files no longer share a cached report, which showed the
+  other repo's name and URL.
 - **Reports no longer say the README is missing when the repo has one.** Agents
   saw it in the file list but never got its text. The main README is now read
   first, up to 40,000 characters, and agents are told that they see a selection

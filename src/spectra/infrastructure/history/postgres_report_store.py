@@ -32,6 +32,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from spectra.entities.models import ReportSummary
 from spectra.infrastructure.history.migrations_runner import (
+    IDENTITY_MIGRATION,
+    identity_updates,
     list_migrations,
     read_migration_sql,
 )
@@ -124,7 +126,23 @@ def apply_postgres_migrations(*, pool: _PoolLike) -> tuple[str, ...]:
                     (version, datetime.now(UTC)),
                 )
             applied.append(version)
+        if IDENTITY_MIGRATION not in seen:
+            _refile_by_identity(conn)
+            applied.append(IDENTITY_MIGRATION)
     return tuple(applied)
+
+
+def _refile_by_identity(conn: Any) -> None:  # noqa: ANN401 — backend-specific connection type
+    """Run ``IDENTITY_MIGRATION``. The pool commits when the connection closes."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT DISTINCT repo_url FROM reports")
+        urls = [str(row[0]) for row in cur.fetchall()]
+        for identity, url in identity_updates(urls):
+            cur.execute("UPDATE reports SET repo_signature = %s WHERE repo_url = %s", (identity, url))
+        cur.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (IDENTITY_MIGRATION, datetime.now(UTC)),
+        )
 
 
 # ── Adapter ──────────────────────────────────────────────────

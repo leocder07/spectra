@@ -31,6 +31,8 @@ from typing import TYPE_CHECKING
 
 from spectra.entities.models import ReportSummary
 from spectra.infrastructure.history.migrations_runner import (
+    IDENTITY_MIGRATION,
+    identity_updates,
     list_migrations,
     read_migration_sql,
 )
@@ -74,7 +76,26 @@ def apply_migrations(db_path: Path) -> tuple[str, ...]:
                 (version, datetime.now(UTC).isoformat()),
             )
             applied.append(version)
+        if IDENTITY_MIGRATION not in seen:
+            _refile_by_identity(conn)
+            applied.append(IDENTITY_MIGRATION)
     return tuple(applied)
+
+
+def _refile_by_identity(conn: _sqlite.Connection) -> None:
+    """Run ``IDENTITY_MIGRATION`` in one transaction."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        urls = [str(r[0]) for r in conn.execute("SELECT DISTINCT repo_url FROM reports").fetchall()]
+        conn.executemany("UPDATE reports SET repo_signature = ? WHERE repo_url = ?", identity_updates(urls))
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+            (IDENTITY_MIGRATION, datetime.now(UTC).isoformat()),
+        )
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
 
 
 def _connect(db_path: Path) -> _sqlite.Connection:

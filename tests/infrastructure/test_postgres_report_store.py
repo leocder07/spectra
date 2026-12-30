@@ -292,3 +292,18 @@ class TestPostgresMigrations:
         sql_texts = [s for s, _ in cursor.executed]
         assert any("schema_migrations" in s for s in sql_texts)
         assert any("CREATE TABLE" in s for s in sql_texts)
+
+    def test_old_scans_are_refiled_under_the_repo_identity(self) -> None:
+        from spectra.infrastructure.history.migrations_runner import IDENTITY_MIGRATION, list_migrations
+        from spectra.infrastructure.history.postgres_report_store import _refile_by_identity
+        from spectra.use_cases.repo_identity import repo_identity
+
+        url = "https://github.com/octocat/spoon-knife"
+        cursor = _FakeCursor(fetchall_result=[(url,), (".",)])
+
+        _refile_by_identity(_FakeConn(cursor))
+
+        updates = [params for sql, params in cursor.executed if sql.startswith("UPDATE reports")]
+        assert updates == [(repo_identity(url), url)]
+        assert cursor.executed[-1][1][0] == IDENTITY_MIGRATION
+        assert IDENTITY_MIGRATION not in {version for version, _ in list_migrations()}

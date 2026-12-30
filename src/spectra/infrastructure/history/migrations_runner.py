@@ -10,11 +10,21 @@ We deliberately reject Alembic — see ADR-022 §4 for the reasoning.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+from spectra.use_cases.repo_identity import is_relative_source, repo_identity
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 MIGRATIONS_DIR: Path = Path(__file__).parent / "migrations"
 """Absolute path to the SQL migration files. Shared by both backends."""
 
 _MIGRATIONS_GLOB = "*.sql"
+
+IDENTITY_MIGRATION = "002_repo_identity"
+"""Files old scans under ``repo_identity``. They were filed under a digest of
+the file list. SQL cannot compute the value, so each backend runs it in Python."""
 
 
 def list_migrations() -> tuple[tuple[str, Path], ...]:
@@ -31,3 +41,12 @@ def list_migrations() -> tuple[tuple[str, Path], ...]:
 def read_migration_sql(path: Path) -> str:
     """Read a migration file and return its SQL contents."""
     return path.read_text(encoding="utf-8")
+
+
+def identity_updates(repo_urls: Iterable[str]) -> tuple[tuple[str, str], ...]:
+    """Return the ``(repo_signature, repo_url)`` updates for ``IDENTITY_MIGRATION``.
+
+    Skips a relative path such as ``.``: the row does not say which
+    directory it meant, so the scan cannot be matched to a repo any more.
+    """
+    return tuple((repo_identity(url), url) for url in repo_urls if not is_relative_source(url))
