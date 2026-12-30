@@ -65,6 +65,13 @@ normally masks URLs stored as secrets.
 - With a limit set, specialists always run one at a time, so the scan takes
   longer. JSON reports have a new `cost_stop` field, `null` when no limit was hit.
 
+### Internal
+- The command-line layer no longer imports infrastructure code, and a test now
+  fails if any layer imports from one outside it, including imports inside
+  functions.
+- Optional services (history, memory, notifications, rate limits, portfolio)
+  are type-checked where they are connected, instead of being passed as `object`.
+
 ## [0.9.6] - 2026-12-30
 
 This release moves Spectra off `cryptography` versions with known security

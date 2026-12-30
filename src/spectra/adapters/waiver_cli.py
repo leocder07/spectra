@@ -1,11 +1,10 @@
 """CLI subcommands for waiver authoring (#18) — ``spectra waive`` + ``spectra approver register``.
 
-Layer 3 adapter. Composes the entity-layer Waiver/Approver models with
-the infrastructure-layer ``YamlWaiverAdapter`` (signing) and two injected
-ports: a keyring backend (private-key storage) and a ``SignerPort``
-(Ed25519 keypair generation + public-key derivation). Both ports are
-deferred behind setters so unit tests swap fakes in without touching the
-OS keychain or the real ``cryptography`` stack.
+Layer 3 adapter. Composes the entity-layer Waiver/Approver models with two
+injected ports: a keyring backend (private-key storage) and a
+``SignerPort`` (Ed25519 key handling and signing). Both sit behind setters
+so unit tests swap fakes in without touching the OS keychain or the real
+``cryptography`` stack.
 
 Brand-voice: every ``✗`` line is ≤80 chars and explains what to do next.
 """
@@ -27,6 +26,7 @@ from spectra.entities.models import (
     compute_finding_signature,
 )
 from spectra.use_cases.interfaces import SignerPort
+from spectra.use_cases.waiver_signing import sign_waiver
 
 console = Console()
 
@@ -105,15 +105,10 @@ def set_signer(signer: SignerPort | None) -> SignerPort | None:
 
 
 def _get_signer() -> SignerPort:
-    """Return the active signer (lazily binds the real adapter on first call)."""
-    global _signer  # noqa: PLW0603
+    """Return the signer wired by the composition root, or exit when unset."""
     if _signer is None:
-        # Deferred import — ``cryptography`` lives in Layer 4 and would
-        # otherwise create an adapters→infrastructure import cycle at
-        # module load.
-        from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
-
-        _signer = Ed25519SignerAdapter()
+        console.print(f"[{RED}]✗[/] signer not initialized: run via the spectra entry point")
+        raise typer.Exit(code=1)
     return _signer
 
 
@@ -238,12 +233,7 @@ def waive_command(
         console.print(f"[{RED}]✗[/] Invalid waiver: {exc}: reason needs >=10 chars")
         raise typer.Exit(code=1) from exc
 
-    # Deferred import — break the adapters↔infrastructure circular at module load
-    from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
-
-    adapter = YamlWaiverAdapter()
-    sig_hex = adapter.sign_waiver(waiver, private_hex)
-    signed = waiver.model_copy(update={"signature": sig_hex})
+    signed = sign_waiver(waiver, private_hex, _get_signer())
     _append_waiver(waivers_file, signed)
     console.print(f"  [{GREEN}]✓[/] Waiver signed and appended to {waivers_file}")
     console.print(f"  [{VIOLET}]finding[/] {file}:{rule_id} ({severity})")
