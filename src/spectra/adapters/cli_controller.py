@@ -64,6 +64,8 @@ app = typer.Typer(
     help="8 AI agents analyze your entire repository in under 5 minutes",
     add_completion=False,
     no_args_is_help=True,
+    # Older Typer versions print local variables, secrets included, on a crash.
+    pretty_exceptions_show_locals=False,
 )
 
 console = Console()
@@ -1592,7 +1594,8 @@ def digest_command(
         severity=severity,
     )
     asyncio.run(safe_send(notifier, msg))
-    console.print(f"  [{GREEN}]✓[/] digest posted to {notify_webhook}")
+    # Never print the URL: anyone who has it can post to the channel.
+    console.print(f"  [{GREEN}]✓[/] digest posted to webhook")
 
 
 def _build_digest_notifier(webhook_url: str) -> tuple[NotifierPort | None, Severity]:
