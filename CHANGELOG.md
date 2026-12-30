@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 **A scan can now fail where it used to pass.** Until now, `spectra analyze`
 exited 0 when agents failed, so CI gates passed on code nobody had checked.
 
+**The cost limits did not limit much.** If you rely on `--max-cost-usd` or
+`--max-cost-per-hour`, expect scans to stop earlier than before.
+
 ### Sub-processor notice — OpenAI, L.L.C.
 
 This notice adds **OpenAI, L.L.C.** to [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md) as a sub-processor for LLM inference, under the change procedure in that file and DPA §5.
@@ -55,6 +58,21 @@ This notice adds **OpenAI, L.L.C.** to [`docs/legal/SUBPROCESSORS.md`](docs/lega
   default, it showed nothing.
 - `spectra portfolio scan` counts a repo as failed when 2+ agents fail, and
   tries it again next time.
+- **`--max-cost-usd` now works with the cache on**, which is the default. It was
+  only checked with `--force` or `--no-cache`.
+- **`--max-cost-per-hour` now works.** The amount was never checked.
+- **A run no longer overshoots by nearly a whole agent.** Spectra compared a
+  fixed $0.005 per agent with the limit. It now estimates each call from the
+  prompt size and from what earlier agents cost. A small overshoot is still
+  possible.
+- The planner and the critique now count towards both limits.
+
+### Changed
+- **Reaching a limit no longer throws away finished analyses.** You get a partial
+  report that names what is missing, and exit code 1. It used to end with
+  SPEC-014 and no report. If no specialist fits, there is still no report.
+- With a limit set, specialists always run one at a time, so the scan takes
+  longer. JSON reports have a new `cost_stop` field, `null` when no limit was hit.
 
 ## [0.9.6] - 2026-12-30
 

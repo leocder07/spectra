@@ -73,6 +73,9 @@ AgentRole = Literal[
 ]
 """Identifier for each of the 8 pipeline agents."""
 
+CostWindow = Literal["run", "hour"]
+"""What a cost cap covers: this run, or every run in the last hour."""
+
 PipelineState = Literal[
     "pending",
     "ingesting",
