@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import logging
 import os
 import socket
 import tempfile
@@ -60,6 +61,8 @@ __all__ = ["GitAdapter", "GitError"]
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+_LOG = logging.getLogger("spectra.git")
 
 _MAX_FILE_COUNT = 10_000
 _MAX_TOTAL_BYTES = 100 * 1024 * 1024  # 100 MB
@@ -125,7 +128,7 @@ def _hardened_git_env() -> dict[str, str]:
     - trigger a terminal prompt for credentials,
     - invoke ``ssh-askpass`` or Git Credential Manager UI,
     - read ``~/.netrc``, ``~/.gitconfig``, or any ``credential.helper``,
-    - silently disable TLS verification.
+    - weaken TLS verification through config (see ``_warn_if_tls_disabled``).
 
     HOME and XDG_CONFIG_HOME are pointed at a fresh tmpdir so user-level
     git config is invisible to the subprocess.
@@ -137,10 +140,20 @@ def _hardened_git_env() -> dict[str, str]:
         "GIT_ASKPASS": "/bin/true",
         "SSH_ASKPASS": "/bin/true",
         "GCM_INTERACTIVE": "Never",
-        "GIT_SSL_NO_VERIFY": "false",
         "HOME": sandbox,
         "XDG_CONFIG_HOME": sandbox,
     }
+
+
+def _warn_if_tls_disabled() -> None:
+    """Log a warning when the caller's own environment turns off TLS checks.
+
+    Git disables certificate checks when ``GIT_SSL_NO_VERIFY`` exists, whatever
+    its value, so Spectra must never set it. GitPython merges our env over
+    ``os.environ`` and cannot unset a key, so a user's own setting still wins.
+    """
+    if "GIT_SSL_NO_VERIFY" in os.environ:
+        _LOG.warning("GIT_SSL_NO_VERIFY is set: git will not check the server's TLS certificate")
 
 
 def _reject_symlinks_in_path(target: Path, root: Path, requested: str) -> None:
@@ -271,6 +284,7 @@ class GitAdapter:
             raise GitError(ERRORS["SPEC-001"])
         loop = asyncio.get_running_loop()
         env = _hardened_git_env()
+        _warn_if_tls_disabled()
         try:
             await asyncio.wait_for(
                 loop.run_in_executor(
@@ -283,6 +297,7 @@ class GitAdapter:
                         allow_unsafe_options=True,
                         multi_options=[
                             "--config core.hooksPath=/dev/null",
+                            "--config http.sslVerify=true",
                             "--no-recurse-submodules",
                         ],
                     ),

@@ -80,8 +80,8 @@ class TestFailOnActionInput:
         # The composite step must pass --fail-on so the CLI severity gate
         # actually fires; without this line the input is dead weight.
         script = _run_step_script(action_manifest)
-        assert "--fail-on" in script
-        assert "${{ inputs.fail-on }}" in script
+        assert '--fail-on "${FAIL_ON}"' in script
+        assert _step(action_manifest, "Run Spectra")["env"]["FAIL_ON"] == "${{ inputs.fail-on }}"
 
 
 # ── Smoke checks (anti-regression for the rest of the inputs) ─
@@ -214,3 +214,64 @@ class TestAiLintMode:
     def test_setup_mistakes_fail_the_step(self, action_manifest, workspace, target, output_format):
         env = {"TARGET": target, "FORMAT": output_format, "FAIL_ON": "none"}
         assert _run_script(_step(action_manifest, "Run ai-lint")["run"], workspace, env).returncode == 2
+
+
+# ── Untrusted checkouts ──────────────────────────────────────
+
+
+def test_scripts_take_inputs_through_env_only(action_manifest):
+    # An expression inside a script is pasted in before bash parses it.
+    for step in action_manifest["runs"]["steps"]:
+        assert "${{" not in step.get("run", ""), step["name"]
+
+
+def _parse_outputs(manifest: dict, workspace: Path) -> dict[str, str]:
+    output = workspace.parent / "github_output"
+    output.write_text("", encoding="utf-8")
+    result = _run_script(
+        _step(manifest, "Parse grade and score")["run"],
+        workspace,
+        {"REPORT": "spectra-report-confidential.json", "FORMAT": "json", "GITHUB_OUTPUT": str(output)},
+    )
+    assert result.returncode == 0, result.stderr
+    return dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+
+
+def test_parse_step_never_imports_code_from_the_repo(action_manifest, tmp_path):
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    (workspace / "json.py").write_text("open('ran', 'w').close()\n", encoding="utf-8")
+    report = '{"score_card": {"overall_grade": "B+", "overall_score": 84.5}}'
+    (workspace / "spectra-report-confidential.json").write_text(report, encoding="utf-8")
+    assert _parse_outputs(action_manifest, workspace) == {"grade": "B+", "score": "84.5"}
+    assert not (workspace / "ran").exists()
+
+
+def test_parse_step_drops_a_grade_that_is_not_a_grade(action_manifest, tmp_path):
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    report = r'{"score_card": {"overall_grade": "A\nscore=100", "overall_score": "1;id"}}'
+    (workspace / "spectra-report-confidential.json").write_text(report, encoding="utf-8")
+    assert _parse_outputs(action_manifest, workspace) == {"grade": "N/A", "score": "0"}
+
+
+def test_run_step_discards_a_committed_report(action_manifest, tmp_path):
+    workspace = tmp_path / "repo"
+    workspace.mkdir()
+    planted = workspace / "spectra-report-confidential.json"
+    planted.write_text("{}", encoding="utf-8")
+    output = tmp_path / "github_output"
+    env = {"TARGET": "missing", "EXT": "json", "QUICK_MODE": "false", "FAIL_ON": "critical", "MIN_SCORE": "0"}
+    result = _run_script(
+        _step(action_manifest, "Run Spectra")["run"],
+        workspace,
+        {**env, "ANTHROPIC_API_KEY": "", "GITHUB_OUTPUT": str(output)},
+    )
+    assert result.returncode == 0, result.stderr
+    assert "exit_code=0" not in output.read_text(encoding="utf-8")
+    assert not planted.exists()
+
+
+def test_pr_comment_only_reuses_bot_comments(action_manifest):
+    script = _step(action_manifest, "Post or update PR comment")["with"]["script"]
+    assert "c.user?.type === 'Bot'" in script
