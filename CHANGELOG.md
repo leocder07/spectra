@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- **`cryptography` is now 50 or later (was 43 to 44).** The old range could only
+  install versions with known advisories, four of them rated high. Spectra
+  signs and verifies with Ed25519 only, and none of the advisories is in that:
+  they cover X.509 verification, PKCS#7 decryption, elliptic curve keys and the
+  bundled OpenSSL. Existing receipts and waivers still verify.
+- **Intel Macs get `cryptography` 48.0.1.** Later versions dropped support for
+  them. Three advisories stay open there, in X.509 verification and PKCS#7
+  decryption, which Spectra does not use.
+- `pytest` (development only) is now 9.0.3 or later, for GHSA-6w46-j5rx-g56g.
+
+### Changed
+- `cryptography` 49 and later have no 32-bit Windows wheel, so installing
+  Spectra on 32-bit Python there now needs a source build. Use 64-bit Python.
+
+### Fixed
+- `spectra verify --key` reports an invalid signature for a public key of an
+  unsupported type. With newer `cryptography` versions it would have crashed.
+
 ## [0.9.5] - 2026-12-30
 
 `spectra analyze` reports now also show what `ai-lint` finds: places where
