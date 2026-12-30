@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from spectra.entities.errors import AgentError
 from spectra.entities.models import (
     AgentOutput,
     AnalysisReport,
@@ -1701,6 +1702,25 @@ def _build_cache_key(repo_signature: str = "deadbeef" * 4) -> RepoCacheKey:
     )
 
 
+_SPECIALIST_ROLES = ("architecture", "security", "quality", "documentation", "dependency", "performance")
+
+
+def _ctx_with_failures(request: pytest.FixtureRequest, failed: tuple[str, ...], **ports: object) -> PipelineContext:
+    """Build a context whose ``failed`` specialists time out."""
+    get = request.getfixturevalue
+    make_agent = get("make_agent")
+    return PipelineContext(
+        request=get("analysis_request"),
+        codebase=get("codebase"),
+        meta_prompter=get("meta_prompter"),
+        # asyncio.wait_for raises TimeoutError with no message.
+        specialists=[make_agent(r, error=TimeoutError() if r in failed else None) for r in _SPECIALIST_ROLES],
+        critique_agent=get("critique_agent"),
+        cache_key_factory=_build_cache_key,
+        **ports,
+    )
+
+
 class TestPipelineCacheShortCircuit:
     @pytest.mark.asyncio
     async def test_pipeline_short_circuits_on_cache_hit(
@@ -1790,6 +1810,31 @@ class TestPipelineCacheShortCircuit:
 
         await analyze_repository(ctx)
 
+        cache.put_full_report.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cached", [True, False])
+    async def test_all_agents_failed_raises_spec007(self, request, cached):
+        cache, observer = _make_batch_cache_mock(), MagicMock()
+        # Batch caching needs both ports; without git the run takes the uncached path.
+        ports = {"cache_port": cache, "git_port": _make_phase3_git_port()} if cached else {}
+        ctx = _ctx_with_failures(request, _SPECIALIST_ROLES, observer=observer, **ports)
+
+        with pytest.raises(AgentError, match="SPEC-007: all 6"):
+            await analyze_repository(ctx)
+
+        assert cache.get_batch_findings.called is cached
+        cache.put_full_report.assert_not_called()
+        failures = [c.args for c in observer.on_agent_failure.call_args_list]
+        assert failures == [(r, "TimeoutError") for r in _SPECIALIST_ROLES]
+
+    @pytest.mark.asyncio
+    async def test_one_failed_agent_is_reported_but_not_cached(self, request):
+        cache = _make_cache_mock(hit=None)
+        report = await analyze_repository(_ctx_with_failures(request, ("security",), cache_port=cache))
+
+        assert report.is_degraded is False
+        assert report.degraded_dimensions == ("security",)
         cache.put_full_report.assert_not_called()
 
     @pytest.mark.asyncio

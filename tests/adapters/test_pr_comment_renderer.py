@@ -458,3 +458,9 @@ class TestDeterminism:
         a = render_pr_comment(_report(findings=(f,)))
         b = render_pr_comment(_report(findings=(f,)))
         assert a == b
+
+
+def test_partial_grade_names_missing_dimensions() -> None:
+    report = _report().model_copy(update={"degraded_dimensions": ("security",)})
+    assert "**Partial grade.** Not checked, because the agent failed: Security" in render_pr_comment(report)
+    assert "Partial grade" not in render_pr_comment(_report())

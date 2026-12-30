@@ -53,15 +53,22 @@ async def run_pipeline(files: dict[str, str], gateways: Mapping[AgentRole, EvalG
         critique_agent=agents["critique"],
         source_files=files,
     )
-    report = await analyze_repository(ctx)
-    problems = [f"{role}: {g.problem}" for role, g in gateways.items() if g.problem]
-    if problems:
-        raise EvalError("; ".join(problems))
+    try:
+        report = await analyze_repository(ctx)
+    finally:
+        # A stale recording fails every specialist: name it, not the SPEC-007 it causes.
+        _raise_gateway_problems(gateways)
     outputs = {role: a.output for role, a in agents.items()}
     findings = tuple(f for r in _SPECIALISTS if (out := outputs[r]) is not None for f in out.findings)
     # The pipeline skips critique after two specialist failures; that is not a failure.
     failed = tuple(r for r in ROLES if agents[r].started and outputs[r] is None)
     return PipelineRun(report=report, specialist_findings=findings, failed_agents=failed)
+
+
+def _raise_gateway_problems(gateways: Mapping[AgentRole, EvalGateway]) -> None:
+    problems = [f"{role}: {g.problem}" for role, g in gateways.items() if g.problem]
+    if problems:
+        raise EvalError("; ".join(problems))
 
 
 def evaluate(store: Store, set_name: str) -> EvalResult:
