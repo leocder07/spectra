@@ -81,7 +81,19 @@ _HEAD_REF = re.compile(
 )
 _UPSTREAM_PUSH = re.compile(r"\(*\s*github\.event\.workflow_run\.event\s*==\s*'push'\s*\)*")
 _WHOLE_EXPRESSION = re.compile(r"\$\{\{((?:(?!\}\}).)*)\}\}", re.DOTALL)
-_ACTOR_GATE = re.compile(r"author_association|github\.actor|sender\.login|github\.triggering_actor")
+_ACTOR = r"(?:github\.(?:triggering_)?actor|github\.event\.sender\.login)\b"
+_ASSOCIATION = r"github\.event\.[\w.]*author_association\b"
+_TRUSTED = r"['\"](?:OWNER|MEMBER|COLLABORATOR)['\"]"
+# A mention is not a check: ``github.actor == github.event.issue.user.login``
+# is true for everyone. The other side must be a fixed name or a trusted role.
+_ACTOR_GATE = re.compile(
+    rf"{_ACTOR}\s*==\s*(?!\s|github\.event|github\.(?:triggering_)?actor|'')"
+    rf"|(?:'[^']+'|\b(?:vars|env|secrets|needs|github)\.(?!event|actor|triggering_actor)[\w.-]+)\s*==\s*{_ACTOR}"
+    rf"|(?<!!)\bcontains\(\s*(?!github\.event)(?:fromJSON\([^()]*\)|[^,()]+)\s*,\s*{_ACTOR}"
+    rf"|{_ASSOCIATION}\s*==\s*{_TRUSTED}|{_TRUSTED}\s*==\s*{_ASSOCIATION}"
+    rf"|(?<!!)\bcontains\(\s*fromJSON\(\s*'\[\s*{_TRUSTED}(?:\s*,\s*{_TRUSTED})*\s*\]'\s*\)\s*,\s*{_ASSOCIATION}"
+    rf"|(?<!!)\bcontains\(\s*'[\s,]*(?:(?:OWNER|MEMBER|COLLABORATOR)[\s,]*)+'\s*,\s*{_ASSOCIATION}"
+)
 # Excluding one actor (usually a bot) still lets every other user through.
 _ACTOR_EXCLUSION = re.compile(
     r"(?:github\.(?:triggering_)?actor|sender\.login)\s*!=\s*'[^']*'"
@@ -217,13 +229,19 @@ def _scan_job(ctx: _Context, job: ScanNode, line: int) -> list[AgentScanFinding]
     event_text = not ctx.triggers or not ctx.triggers <= _NO_EVENT_TEXT
     scope = _StepScope(ctx.path, ctx.actions, child(job, "env"), event_text)
     found.extend(_scan_steps(scope, steps))
-    if not ai_steps and not _local_reusable_is_ai(ctx, text_of(job, "uses"), frozenset()):
+    keyed = _holds_ai_key(child(job, "env"), ctx.workflow_env) and any(text_of(s, "run") for s in steps)
+    if not keyed and not ai_steps and not _local_reusable_is_ai(ctx, text_of(job, "uses"), frozenset()):
         return found
     found.extend(_trigger_findings(ctx, job, ai_steps))
     if event_text:
         # Covers the workflow env and the inputs a reusable AI workflow receives.
         found.extend(_env_text_findings(ctx.path, (ctx.workflow_env, child(job, "with"))))
     return found
+
+
+def _holds_ai_key(*envs: ScanNode | None) -> bool:
+    """True when a job or workflow env hands a model key to every step."""
+    return any(AI_SECRET.search(value.scalar) for env in envs for value in scalars(env))
 
 
 def _local_reusable_is_ai(ctx: _Context, uses: str, seen: frozenset[str]) -> bool:

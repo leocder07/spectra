@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from spectra import __version__
 from spectra.entities.audit import new_event_id
 from spectra.entities.models import (
     AnalysisReport,
@@ -74,6 +75,9 @@ def _report(score_card: ScoreCard | None = None) -> AnalysisReport:
 
 
 class TestReceiptSigner:
+    def test_receipt_names_the_running_version(self, tmp_keystore: InMemoryKeyStore) -> None:
+        assert ReceiptSigner(keystore=tmp_keystore).sign(_report()).spectra_version == __version__
+
     def test_keypair_generated_on_first_use(self, tmp_keystore: InMemoryKeyStore) -> None:
         signer = ReceiptSigner(keystore=tmp_keystore)
         assert tmp_keystore.public_key_pem() is None

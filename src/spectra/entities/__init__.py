@@ -110,6 +110,7 @@ from spectra.entities.models import (
     supports_effort,
 )
 from spectra.entities.receipt import ScanReceipt, compute_report_hash
+from spectra.entities.rule_ids import SPECIALIST_RULE_IDS, specialist_rule_id
 from spectra.entities.secret_patterns import SECRET_PATTERNS, redact_secrets
 
 __all__ = [
@@ -123,6 +124,7 @@ __all__ = [
     "MIN_CONFIDENCE",
     "PASSING_SCORE",
     "SECRET_PATTERNS",
+    "SPECIALIST_RULE_IDS",
     "AgentContext",
     "AgentError",
     "AgentFile",
@@ -194,6 +196,7 @@ __all__ = [
     "new_event_id",
     "redact_secrets",
     "score_to_grade",
+    "specialist_rule_id",
     "strip_code_fence",
     "supports_effort",
 ]

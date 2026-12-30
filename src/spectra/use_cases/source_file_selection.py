@@ -5,7 +5,8 @@ ranking is **domain logic**: it codifies which files most likely carry the
 architecture / security / quality signal a specialist agent needs to do
 its job. The composition root only orchestrates I/O against the ranking.
 
-Decision tiers, highest priority first:
+The root README comes first, so no agent reports it as missing. Then the
+tiers, highest priority first:
 
 1. **Entry points** — files whose stem is one of ``main``, ``app``,
    ``index``, ``server``, ``cli``, ``__main__`` and whose extension is a
@@ -16,7 +17,9 @@ Decision tiers, highest priority first:
    ``pkg/``, ``cmd/`` with a known source extension.
 4. **Other source** — any remaining file with a known source extension.
 
-Files outside these tiers are excluded entirely.
+Files outside these tiers are excluded entirely. A repository with nothing in
+any tier gets an empty list, README or not: the pipeline then reads the files
+the plan names, whatever their language.
 
 Caps:
     - At most ``MAX_HEURISTIC_FILES`` files surface to the prompt.
@@ -32,6 +35,8 @@ from pathlib import Path
 # a streaming sum during the read loop).
 MAX_HEURISTIC_FILES: int = 20
 MAX_HEURISTIC_TOKENS: int = 100_000
+# About 10K tokens. A longer README must not crowd out the source code.
+MAX_README_CHARS: int = 40_000
 
 
 _SOURCE_EXTENSIONS: frozenset[str] = frozenset(
@@ -65,7 +70,22 @@ _CONFIG_NAMES: frozenset[str] = frozenset(
         "go.mod",
     }
 )
+_README_SUFFIXES: frozenset[str] = frozenset({"", ".md", ".rst", ".txt", ".adoc"})
 _SOURCE_PREFIXES: tuple[str, ...] = ("src/", "lib/", "app/", "pkg/", "cmd/")
+
+
+def is_root_readme(path: str) -> bool:
+    """Tell whether ``path`` is a README at the top of the repository."""
+    p = Path(path)
+    return len(p.parts) == 1 and p.stem.lower() == "readme" and p.suffix.lower() in _README_SUFFIXES
+
+
+def shorten_readme(content: str) -> str:
+    """Cut an overlong README and say so, so the rest is not taken as missing."""
+    hidden = len(content) - MAX_README_CHARS
+    if hidden <= 0:
+        return content
+    return f"{content[:MAX_README_CHARS]}\n[README continues: {hidden} more characters not shown]"
 
 
 def prioritize_source_files(file_tree: list[str]) -> list[str]:
@@ -93,11 +113,16 @@ def prioritize_source_files(file_tree: list[str]) -> list[str]:
             tiers[2].append(path)
         elif p.suffix in _SOURCE_EXTENSIONS:
             tiers[3].append(path)
-    return [f for tier in tiers for f in tier]
+    ranked = [f for tier in tiers for f in tier]
+    readme = [f for f in file_tree if is_root_readme(f)][:1]
+    return readme + ranked if ranked else []
 
 
 __all__ = [
     "MAX_HEURISTIC_FILES",
     "MAX_HEURISTIC_TOKENS",
+    "MAX_README_CHARS",
+    "is_root_readme",
     "prioritize_source_files",
+    "shorten_readme",
 ]

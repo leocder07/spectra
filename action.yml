@@ -149,6 +149,21 @@ runs:
         echo "report_path=${REPORT_PATH}" >> "$GITHUB_OUTPUT"
         echo "exit_code=${EXIT_CODE}" >> "$GITHUB_OUTPUT"
 
+    # A pull request can edit the policy and the approver list in its own
+    # checkout, so the gate reads them from the branch it merges into.
+    # Pinned to v8.0.0 (Node 24)
+    - name: Read the policy from the base branch
+      id: trusted_policy
+      if: ${{ inputs.mode == 'analyze' && github.event.pull_request }}
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+      env:
+        TARGET: ${{ inputs.path }}
+        ACTION_PATH: ${{ github.action_path }}
+      with:
+        script: |
+          const readTrustedPolicy = require(`${process.env.ACTION_PATH}/scripts/trusted-policy.js`);
+          await readTrustedPolicy({ github, context, core });
+
     - name: Run Spectra
       id: run
       if: ${{ inputs.mode == 'analyze' }}
@@ -160,7 +175,12 @@ runs:
         QUICK_MODE: ${{ inputs.quick-mode }}
         FAIL_ON: ${{ inputs.fail-on }}
         MIN_SCORE: ${{ inputs.min-score }}
+        BASE_POLICY: ${{ steps.trusted_policy.outputs.policy }}
+        BASE_APPROVERS: ${{ steps.trusted_policy.outputs.approvers }}
       run: |
+        # A path that the workflow sets itself wins over the base branch copy.
+        export SPECTRA_POLICY_FILE="${SPECTRA_POLICY_FILE:-${BASE_POLICY}}"
+        export SPECTRA_APPROVERS_FILE="${SPECTRA_APPROVERS_FILE:-${BASE_APPROVERS}}"
         case "${EXT}" in
           json|html|sarif) ;;
           *)

@@ -33,6 +33,7 @@ class ReportInputs:
         quick: Whether CritiqueAgent is skipped.
         waived: Finding signatures suppressed by active waivers.
         expired: Finding signatures whose waivers have expired.
+        protected_rules: Rules an ignore comment cannot hide.
     """
 
     file_tree: tuple[str, ...]
@@ -40,6 +41,7 @@ class ReportInputs:
     quick: bool = False
     waived: tuple[str, ...] = ()
     expired: tuple[str, ...] = ()
+    protected_rules: tuple[str, ...] = ()
 
 
 def report_signature(inputs: ReportInputs) -> str:
@@ -49,6 +51,7 @@ def report_signature(inputs: ReportInputs) -> str:
         parts += ["file", path, inputs.file_hashes.get(path, _UNREADABLE)]
     parts += [f"waived:{sig}" for sig in sorted(inputs.waived)]
     parts += [f"expired:{sig}" for sig in sorted(inputs.expired)]
+    parts += [f"protected:{rule}" for rule in sorted(inputs.protected_rules)]
     return _digest(parts, size=16)
 
 

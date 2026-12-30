@@ -38,12 +38,8 @@ _INSTRUCTION_GLOBS: tuple[str, ...] = (
     ".claude/agents/*.md",
 )
 _WORKFLOW_GLOBS: tuple[str, ...] = (".github/workflows/*.yml", ".github/workflows/*.yaml")
-_ACTION_GLOBS: tuple[str, ...] = (
-    "action.yml",
-    "action.yaml",
-    ".github/actions/*/action.yml",
-    ".github/actions/*/action.yaml",
-)
+# A workflow can call a local action from any directory.
+_ACTION_NAMES = frozenset({"action.yml", "action.yaml"})
 _UNANALYSED_GLOBS: tuple[str, ...] = (
     ".claude/settings.json",
     ".claude/settings.local.json",
@@ -76,7 +72,7 @@ def classify_path(path: str) -> AgentFileKind | None:
     """Return the kind of an in-scope file, or ``None`` when out of scope."""
     if _matches(path, _WORKFLOW_GLOBS):
         return "workflow"
-    if _matches(path, _ACTION_GLOBS):
+    if PurePosixPath(path).name in _ACTION_NAMES:
         return "action"
     if PurePosixPath(path).name in _INSTRUCTION_NAMES or _matches(path, _INSTRUCTION_GLOBS):
         return "instructions"

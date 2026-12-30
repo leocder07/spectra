@@ -120,6 +120,20 @@ the previous result.
     min-score: 75   # exit 1 when the overall score is below 75
 ```
 
+### Use a policy file
+
+Commit `.spectra-policy.yml` to block severities, scores or
+[rule names](rule-ids.md). On a pull request, the Action reads the policy and
+`.spectra-approvers.yml` from the branch the pull request merges into, because
+the pull request can edit its own copies. A policy change therefore applies
+after it is merged. This needs `contents: read`.
+
+Someone who can edit the workflow file can still change what runs. Protect
+`.github/workflows/` with code owners.
+
+To use another copy, set `SPECTRA_POLICY_FILE` and `SPECTRA_APPROVERS_FILE` in
+the job's `env`.
+
 ### Check AI agents in CI without an API key
 
 `mode: ai-lint` runs [`spectra ai-lint`](ai-lint.md). It looks for untrusted

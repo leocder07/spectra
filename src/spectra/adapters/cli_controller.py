@@ -71,7 +71,7 @@ else:
 
 app = typer.Typer(
     name="spectra",
-    help="8 AI agents analyze your entire repository in under 5 minutes",
+    help="8 AI agents grade your repository across 6 dimensions",
     add_completion=False,
     no_args_is_help=True,
     # Older Typer versions print local variables, secrets included, on a crash.
@@ -254,7 +254,7 @@ _BANNER = """\
   ╚═╗╠═╝║╣ ║   ║ ╠╦╝╠═╣
   ╚═╝╩  ╚═╝╚═╝ ╩ ╩╚═╩ ╩[/]
 [dim #a78bfa]  ░▒▓ the full spectrum of your codebase ▓▒░[/]
-[dim #52525b]  8 agents · 6 dimensions · under 3 minutes[/]
+[dim #52525b]  8 agents · 6 dimensions[/]
 """
 
 _PIPELINE_INFO = """\
@@ -1900,7 +1900,11 @@ def portfolio_scan(
         help="Skip repos scanned within this window (e.g. 7d, 24h, 1w). Default: 7d",
     ),
 ) -> None:
-    """Run the full Spectra pipeline on every stale repository in the portfolio."""
+    """Run the full Spectra pipeline on every stale repository in the portfolio.
+
+    Exits 1 when a repository fails its policy gate. Other failures are
+    listed, and the next scan retries them.
+    """
     registry = _get_portfolio_registry()
     analyzer = _get_portfolio_analyzer()
     duration = _parse_duration_or_exit(since)
@@ -1916,7 +1920,8 @@ def portfolio_scan(
         return
     mode = select_run_mode(repo_count=len(plan.to_scan))
     _print_scan_header(plan, mode=mode, tag=tag, since=since)
-    asyncio.run(_run_portfolio_scan(registry, analyzer, plan))
+    if asyncio.run(_run_portfolio_scan(registry, analyzer, plan)):
+        raise typer.Exit(code=1)
 
 
 def _print_empty_scan_message(plan: PortfolioScanPlan, *, tag: str | None, since: str) -> None:
@@ -1950,8 +1955,8 @@ async def _run_portfolio_scan(
     registry: RepoRegistryPort,
     analyzer: Callable[[str], Awaitable[object]],
     plan: PortfolioScanPlan,
-) -> None:
-    """Iterate the analyzer over every entry; mark scanned on success.
+) -> int:
+    """Iterate the analyzer over every entry; return how many a policy rejected.
 
     Per-repo failures are logged but never abort the run — the operator
     wants partial results from a 312-repo overnight scan rather than no
@@ -1965,11 +1970,13 @@ async def _run_portfolio_scan(
     """
     succeeded = 0
     failed = 0
+    rejected = 0
     for entry in plan.to_scan:
         try:
             report = await analyzer(entry.repo_url)
         except Exception as exc:
             failed += 1
+            rejected += isinstance(exc, PolicyGateError)
             console.print(f"  [{RED}]✗[/] {entry.repo_url}: {type(exc).__name__}: {exc}")
             continue
         if getattr(report, "is_degraded", False):
@@ -1982,6 +1989,7 @@ async def _run_portfolio_scan(
         console.print(f"  [{GREEN}]✓[/] {entry.repo_url}")
     console.print()
     console.print(f"  portfolio scan complete: {succeeded} succeeded, {failed} failed")
+    return rejected
 
 
 @portfolio_app.command("dashboard")

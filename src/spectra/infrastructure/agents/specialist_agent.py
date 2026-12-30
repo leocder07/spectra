@@ -20,6 +20,7 @@ import secrets
 from spectra.entities.enums import AgentRole, Dimension, coerce_severity
 from spectra.entities.errors import ERRORS, AgentError
 from spectra.entities.models import MIN_CONFIDENCE, FileLocation, Finding
+from spectra.entities.rule_ids import specialist_rule_id
 from spectra.infrastructure.agents.base_agent import BaseAgent
 from spectra.use_cases.interfaces import LLMGateway
 
@@ -140,6 +141,7 @@ class SpecialistAgent(BaseAgent):
             recommendation=str(f.get("recommendation", "")),
             agent_role=self._role,
             confidence=float(f.get("confidence", 0.0)),
+            rule_id=specialist_rule_id(self._dimension, f.get("rule_id")),
             estimated_hours=_hours(f.get("estimated_hours", 0.0)),
         )
 

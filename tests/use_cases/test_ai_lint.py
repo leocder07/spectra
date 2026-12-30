@@ -14,6 +14,7 @@ import pytest
 from spectra.entities.ai_lint import AgentFile, AgentFileBundle, AgentFileKind
 from spectra.infrastructure.ai_lint_source import parse_yaml_tree
 from spectra.use_cases.ai_lint import scan_agent_files
+from spectra.use_cases.ai_lint_paths import classify_path
 from spectra.use_cases.ai_lint_rules import ALL_RULES
 
 
@@ -492,3 +493,51 @@ def test_whole_event_objects_count_as_untrusted_text(expression: str, flagged: b
         + " }}\n"
     )
     assert ("ai-workflow-event-text-in-prompt" in _rules(wf)) is flagged
+
+
+@pytest.mark.parametrize(
+    ("condition", "gated"),
+    [
+        ("github.actor == 'octocat'", True),
+        ("'octocat' == github.actor", True),
+        ("github.actor == github.repository_owner", True),
+        ("contains(fromJSON(vars.TRUSTED), github.actor)", True),
+        ('contains(fromJSON(\'["a","b"]\'), github.event.sender.login)', True),
+        ("github.event.comment.author_association == 'OWNER'", True),
+        ('contains(fromJSON(\'["OWNER","MEMBER"]\'), github.event.comment.author_association)', True),
+        ("contains('OWNER,MEMBER', github.event.comment.author_association)", True),
+        ("github.actor == github.event.issue.user.login", False),
+        ("github.event.issue.user.login == github.actor", False),
+        ("contains(github.event.comment.body, github.actor)", False),
+        ("github.actor != ''", False),
+        ("!contains(fromJSON(vars.BLOCKED), github.actor)", False),
+        ("github.event.comment.author_association != 'NONE'", False),
+        ('contains(fromJSON(\'["OWNER","NONE"]\'), github.event.comment.author_association)', False),
+    ],
+)
+def test_only_a_real_actor_check_counts_as_a_gate(condition: str, gated: bool) -> None:
+    job = "on: issue_comment\njobs:\n  a:\n    if: {}\n    runs-on: x\n    steps:\n      - run: codex exec hi\n"
+    quoted = "'" + condition.replace("'", "''") + "'"
+    assert _rules(_wf(job.format(quoted))) == ([] if gated else ["ai-workflow-ungated-comment-trigger"])
+
+
+def test_a_model_key_in_the_job_env_makes_an_ai_job() -> None:
+    text = """
+    on: pull_request_target
+    jobs:
+      a:
+        runs-on: x
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        steps:
+          - run: python triage.py
+    """
+    assert _rules(_wf(text)) == ["ai-workflow-privileged-trigger"]
+
+
+def test_a_local_action_in_any_folder_is_followed() -> None:
+    action = "runs:\n  using: composite\n  steps:\n    - run: codex exec hi\n"
+    text = "on: pull_request_target\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: ./tools/triage\n"
+    assert classify_path("tools/triage/action.yml") == "action"
+    files = (_wf(text), _wf(action, "tools/triage/action.yml", "action"))
+    assert _rules(*files) == ["ai-workflow-privileged-trigger"]

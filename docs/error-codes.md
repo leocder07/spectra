@@ -191,7 +191,8 @@ etc.) returned a violation against the final report.
 waiver via `spectra waive` (signed, with an expiry date), or relax the
 policy. The CLI prints every violation in one block before exiting.
 **On pull requests:** the policy and the approver list are read from the
-scanned checkout, which the pull request can edit. Set `SPECTRA_POLICY_FILE`
+scanned checkout, which the pull request can edit. The GitHub Action reads
+them from the base branch instead. In other CI systems, set `SPECTRA_POLICY_FILE`
 and `SPECTRA_APPROVERS_FILE` to copies outside it. A missing policy copy stops
 the run with SPEC-012; a missing approver copy means no waiver applies.
 **Retryable:** No — governance is intentional; rerun once the violations
