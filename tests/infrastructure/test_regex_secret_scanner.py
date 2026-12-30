@@ -181,3 +181,33 @@ class TestPerformance:
         elapsed = time.perf_counter() - start
         assert elapsed < 0.2, f"scan took {elapsed * 1000:.0f}ms, expected <200ms"
         assert len(findings) >= 2
+
+
+# ── Formats the first catalogue missed ───────────────────────
+
+# Assembled at run time so this file never holds a string shaped like a secret.
+_ALNUM_40 = "a1B2c3D4e5" * 4
+
+
+@pytest.mark.parametrize(
+    ("line", "pattern_name"),
+    [
+        ("-----BEGIN " + "PRIVATE KEY-----", "private_key"),
+        ("-----BEGIN " + "ENCRYPTED PRIVATE KEY-----", "private_key"),
+        ("-----BEGIN " + "PGP PRIVATE KEY BLOCK-----", "private_key"),
+        ("-----BEGIN " + "RSA PRIVATE KEY-----", "private_key"),
+        ("gho" + "_" + _ALNUM_40, "github_pat"),
+        ("ghs" + "_" + _ALNUM_40, "github_pat"),
+        ("github" + "_pat_" + _ALNUM_40, "github_pat"),
+        ("ASIA" + "IOSFODNN7EXAMPLE", "aws_access_key"),
+        ("sk-" + "proj-" + _ALNUM_40, "openai_key"),
+    ],
+)
+def test_detects(tmp_path: Path, scanner: RegexSecretScanner, line: str, pattern_name: str) -> None:
+    (tmp_path / "f.txt").write_text(f"{line}\n")
+    assert [f.pattern_name for f in scanner.scan(str(tmp_path), ["f.txt"])] == [pattern_name]
+
+
+def test_public_keys_and_certificates_are_not_secrets(tmp_path: Path, scanner: RegexSecretScanner) -> None:
+    (tmp_path / "f.pem").write_text("-----BEGIN PUBLIC KEY-----\n-----BEGIN CERTIFICATE-----\n")
+    assert scanner.scan(str(tmp_path), ["f.pem"]) == ()

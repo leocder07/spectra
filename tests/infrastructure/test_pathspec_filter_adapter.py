@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -168,3 +169,36 @@ class TestEdgeCases:
         files = ["zeta.py", "alpha.py", "beta.py"]
         kept = adapter.filter_files(str(tmp_path), files)
         assert kept == files
+
+
+# ── Nested .gitignore files, compared with git itself ────────
+
+
+@pytest.mark.parametrize("directory", ["packages/api", "app/[id]"])
+@pytest.mark.parametrize(
+    "patterns",
+    ["local_settings.py", "/local_settings.py", "config/local_settings.py", "config/", "*.py\n!keep.py"],
+)
+def test_nested_gitignore_matches_git(
+    tmp_path: Path, adapter: PathspecFilterAdapter, directory: str, patterns: str
+) -> None:
+    files = [
+        f"{directory}/local_settings.py",
+        f"{directory}/config/local_settings.py",
+        f"{directory}/config/deep/local_settings.py",
+        f"{directory}/config/deep/keep.py",
+        "app/i/local_settings.py",
+        "local_settings.py",
+    ]
+    for name in files:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("x")
+    (tmp_path / directory / ".gitignore").write_text(patterns + "\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)  # noqa: S603, S607
+    listed = subprocess.run(  # noqa: S603
+        ["git", "-C", str(tmp_path), "ls-files", "-z", "--others", "--exclude-standard"],  # noqa: S607
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.split("\0")
+    assert adapter.filter_files(str(tmp_path), files) == [f for f in files if f in listed]

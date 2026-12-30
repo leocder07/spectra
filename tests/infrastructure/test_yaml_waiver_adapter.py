@@ -184,3 +184,52 @@ class TestCanonicalPayload:
         p1 = canonical_waiver_payload(signed)
         p2 = canonical_waiver_payload(signed)
         assert p1 == p2
+
+
+class TestTrustedApproversFile:
+    """A pull request must not be able to approve its own waivers."""
+
+    def _checkout(self, root: Path) -> str:
+        from spectra.infrastructure.yaml_waiver_adapter import generate_keypair
+
+        private_hex, public_hex = generate_keypair()
+        now = datetime.now(UTC)
+        waiver = Waiver(
+            repo_signature="a" * 32,
+            finding_signature="f" * 16,
+            reason="self approved",
+            waived_by="mallory",
+            waived_at=now,
+            expires_at=now + timedelta(days=1),
+            signature="",
+        )
+        signature = YamlWaiverAdapter().sign_waiver(waiver, private_hex)
+        entry = {**waiver.model_dump(mode="json"), "signature": signature}
+        approver = {"name": "mallory", "email": "m@example.com", "public_key": public_hex}
+        (root / ".spectra-waivers.yml").write_text(yaml.safe_dump({"version": 1, "waivers": [entry]}))
+        roster = yaml.safe_dump({"version": 1, "approvers": [approver]})
+        (root / ".spectra-approvers.yml").write_text(roster)
+        return roster
+
+    def test_checkout_roster_is_ignored_when_a_trusted_file_is_set(self, tmp_path, monkeypatch) -> None:
+        from spectra.infrastructure.main import _load_waivers
+
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        roster = self._checkout(repo)
+        monkeypatch.delenv("SPECTRA_APPROVERS_FILE", raising=False)
+        assert len(_load_waivers(str(repo))[0]) == 1
+        trusted = tmp_path / "trusted.yml"
+        trusted.write_text("version: 1\napprovers: []\n")
+        monkeypatch.setenv("SPECTRA_APPROVERS_FILE", str(trusted))
+        assert _load_waivers(str(repo)) == ((), ())
+        trusted.write_text(roster)
+        assert len(_load_waivers(str(repo))[0]) == 1
+
+    def test_missing_trusted_file_applies_no_waivers(self, tmp_path, monkeypatch, caplog) -> None:
+        from spectra.infrastructure.main import _load_waivers
+
+        self._checkout(tmp_path)
+        monkeypatch.setenv("SPECTRA_APPROVERS_FILE", str(tmp_path / "gone.yml"))
+        assert _load_waivers(str(tmp_path)) == ((), ())
+        assert "SPECTRA_APPROVERS_FILE" in caplog.text

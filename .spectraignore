@@ -12,6 +12,8 @@
 
 .env.example
 tests/adapters/test_cli_notifier_flags.py
+tests/adapters/test_digest_cli.py
+tests/infrastructure/test_ingest_adrs_security.py
 tests/infrastructure/test_json_output.py
 tests/infrastructure/test_main.py
 tests/infrastructure/test_notifier_factory.py
