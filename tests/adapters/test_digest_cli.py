@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock, patch
 
+import pytest
 from typer.testing import CliRunner
 
 from spectra.adapters.cli_controller import (
@@ -151,3 +153,42 @@ def test_digest_command_since_flag_shrinks_window() -> None:
     # Only one in-window scan, so the previous_score equals the latest.
     # The repo still appears as a tracked entry — the digest never errors.
     assert "Spectra weekly digest" in result.output
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://hooks.slack.com/services/T0/B0/SECRET",
+        "https://acme.webhook.office.com/webhookb2/SECRET",
+    ],
+)
+def test_digest_notify_never_prints_webhook_url(url: str) -> None:
+    """A webhook URL is a credential, so the success line leaves it out."""
+    set_history_store_provider(lambda: _FakeStore([]))  # type: ignore[arg-type]
+    try:
+        with patch("spectra.infrastructure.notifiers._post_json_safe", AsyncMock()) as post:
+            result = CliRunner().invoke(app, ["digest", "--notify", url])
+    finally:
+        set_history_store_provider(None)
+    assert result.exit_code == 0
+    assert post.await_args is not None
+    assert post.await_args.kwargs["url"] == url
+    assert "digest posted" in result.output
+    assert "SECRET" not in result.output
+
+
+def test_digest_rejected_webhook_url_is_not_printed() -> None:
+    """The error for an unsupported host names the host, not the full URL."""
+    set_history_store_provider(lambda: _FakeStore([]))  # type: ignore[arg-type]
+    try:
+        result = CliRunner().invoke(app, ["digest", "--notify", "https://example.com/hook/SECRET"])
+    finally:
+        set_history_store_provider(None)
+    assert result.exit_code == 1
+    assert "example.com" in result.output
+    assert "SECRET" not in result.output
+
+
+def test_crash_output_leaves_out_local_variables() -> None:
+    """Typer must not print locals, which can hold webhook URLs and keys."""
+    assert app.pretty_exceptions_show_locals is False
