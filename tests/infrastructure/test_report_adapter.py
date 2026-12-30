@@ -622,6 +622,13 @@ class TestBuildSpectrumSegments:
         expected = ["Architecture", "Security", "Quality", "Documentation", "Maintainability", "Performance"]
         assert labels == expected
 
+    def test_segment_score_is_rounded_like_the_rest_of_the_report(self):
+        report = _minimal_report()
+        dims = tuple(d.model_copy(update={"score": 72.6}) for d in report.score_card.dimensions)
+        card = report.score_card.model_copy(update={"dimensions": dims})
+        segments = _build_spectrum_segments(report.model_copy(update={"score_card": card}))
+        assert {s["score"] for s in segments} == {73}
+
     def test_segment_scores_are_integers(self):
         report = _minimal_report()
         segments = _build_spectrum_segments(report)
@@ -966,7 +973,7 @@ class TestSoc2Mapping:
     def test_empty_findings(self):
         result = _soc2_mapping(())
         assert result["total_mapped"] == 0
-        assert result["coverage_pct"] == 0.0
+        assert result["affected_controls"] == 0
         assert len(result["criteria"]) == 5
 
     def test_criteria_have_correct_keys(self):
@@ -1021,15 +1028,11 @@ class TestSoc2Mapping:
         covered = [c for c in result["criteria"] if c["finding_count"] > 0]
         assert len(covered) >= 2
 
-    def test_coverage_pct_calculated_correctly(self):
-        finding = _make_finding(
-            dim="security",
-            desc="authentication vulnerability",
-            line=1,
-        )
-        result = _soc2_mapping((finding,))
-        assert result["coverage_pct"] >= 0.0
-        assert result["coverage_pct"] <= 100.0
+    def test_more_findings_never_look_like_readiness(self):
+        finding = _make_finding(dim="security", desc="authentication vulnerability", line=1)
+        clean, dirty = _soc2_mapping(()), _soc2_mapping((finding,))
+        assert (clean["affected_controls"], dirty["affected_controls"] >= 1) == (0, True)
+        assert not {key for key in dirty if "readiness" in key or "coverage" in key}
 
     def test_all_five_criteria_present(self):
         result = _soc2_mapping(())
@@ -1711,9 +1714,6 @@ class TestInvestmentReadinessScore:
     def _default_license(self) -> dict:
         return {"copyleft_risk": {"has_copyleft": False}}
 
-    def _default_soc2(self) -> dict:
-        return {"coverage_pct": 50.0}
-
     def test_returns_score(self):
         result = _investment_readiness_score(
             self._default_report(),
@@ -1721,7 +1721,6 @@ class TestInvestmentReadinessScore:
             self._default_dep_risk(),
             self._default_complexity(),
             self._default_license(),
-            self._default_soc2(),
         )
         assert "score" in result
         assert 0 <= result["score"] <= 100
@@ -1733,7 +1732,6 @@ class TestInvestmentReadinessScore:
             self._default_dep_risk(),
             self._default_complexity(),
             self._default_license(),
-            self._default_soc2(),
         )
         assert result["rating"] in {
             "investment-ready",
@@ -1750,7 +1748,6 @@ class TestInvestmentReadinessScore:
             self._default_dep_risk(),
             self._default_complexity(),
             self._default_license(),
-            self._default_soc2(),
         )
         assert "components" in result
         assert "overall_score" in result["components"]
@@ -1763,7 +1760,6 @@ class TestInvestmentReadinessScore:
             self._default_dep_risk(),
             self._default_complexity(),
             self._default_license(),
-            self._default_soc2(),
         )
         assert "weights" in result
         assert abs(sum(result["weights"].values()) - 1.0) < 0.01
@@ -1776,7 +1772,6 @@ class TestInvestmentReadinessScore:
             {"score": 5},
             {"risk_level": "low"},
             {"copyleft_risk": {"has_copyleft": False}},
-            {"coverage_pct": 80.0},
         )
         assert result["score"] >= 70
 
@@ -1788,7 +1783,6 @@ class TestInvestmentReadinessScore:
             {"score": 80},
             {"risk_level": "critical"},
             {"copyleft_risk": {"has_copyleft": True}},
-            {"coverage_pct": 10.0},
         )
         assert result["score"] <= 60
 
@@ -1799,7 +1793,6 @@ class TestInvestmentReadinessScore:
             self._default_dep_risk(),
             self._default_complexity(),
             {"copyleft_risk": {"has_copyleft": False}},
-            self._default_soc2(),
         )
         with_copyleft = _investment_readiness_score(
             self._default_report(),
@@ -1807,7 +1800,6 @@ class TestInvestmentReadinessScore:
             self._default_dep_risk(),
             self._default_complexity(),
             {"copyleft_risk": {"has_copyleft": True}},
-            self._default_soc2(),
         )
         assert no_copyleft["score"] > with_copyleft["score"]
 
@@ -2009,9 +2001,8 @@ class TestSoc2ZeroFindings:
             for v in c["severity_counts"].values():
                 assert v == 0
 
-    def test_coverage_pct_is_zero(self):
-        result = _soc2_mapping(())
-        assert result["coverage_pct"] == 0.0
+    def test_no_control_is_affected(self):
+        assert _soc2_mapping(())["affected_controls"] == 0
 
     def test_total_mapped_is_zero(self):
         result = _soc2_mapping(())
@@ -2052,7 +2043,6 @@ class TestInvestmentReadinessPerfect:
             {"score": 0},
             {"risk_level": "low"},
             {"copyleft_risk": {"has_copyleft": False}},
-            {"coverage_pct": 100.0},
         )
         assert result["rating"] == "investment-ready"
         assert result["score"] >= 85
@@ -2065,7 +2055,6 @@ class TestInvestmentReadinessPerfect:
             {"score": 0},
             {"risk_level": "low"},
             {"copyleft_risk": {"has_copyleft": False}},
-            {"coverage_pct": 100.0},
         )
         assert result["components"]["overall_score"] >= 90
         assert result["components"]["security_posture"] >= 70
@@ -2559,6 +2548,12 @@ class TestComplianceDisclaimers:
         html = self._render_html_with_findings()
         assert "Not a formal NIST assessment" in html
 
+    def test_compliance_sections_list_affected_controls_without_percentages(self):
+        html = self._render_html_with_findings()
+        assert "SOC 2 Controls Affected" in html
+        assert "SOC 2 Readiness" not in html
+        assert "control coverage" not in html
+
     def test_issue_concentration_disclaimer_in_html(self):
         html = self._render_html_with_findings()
         assert "git blame" in html
@@ -2571,7 +2566,7 @@ class TestPCIDSSMapping:
     def test_empty_findings(self):
         result = _pci_dss_mapping(())
         assert result["total_mapped"] == 0
-        assert result["coverage_pct"] == 0.0
+        assert result["affected_controls"] == 0
         assert result["total_controls"] > 0
 
     def test_has_cc_categories(self):
@@ -2588,10 +2583,6 @@ class TestPCIDSSMapping:
         result = _pci_dss_mapping((finding,))
         assert result["total_mapped"] >= 1
 
-    def test_gap_controls_collected(self):
-        result = _pci_dss_mapping(())
-        assert len(result["gap_controls"]) > 0
-
 
 # ── NIST CSF 2.0 Mapping ────────────────────────────────────
 
@@ -2600,7 +2591,7 @@ class TestNISTCSFMapping:
     def test_empty_findings(self):
         result = _nist_csf_mapping(())
         assert result["total_mapped"] == 0
-        assert result["coverage_pct"] == 0.0
+        assert result["affected_controls"] == 0
         assert result["total_controls"] > 0
 
     def test_has_six_functions(self):
@@ -2615,10 +2606,6 @@ class TestNISTCSFMapping:
         )
         result = _nist_csf_mapping((finding,))
         assert result["total_mapped"] >= 1
-
-    def test_gap_controls_collected(self):
-        result = _nist_csf_mapping(())
-        assert len(result["gap_controls"]) > 0
 
 
 # ── ROI Calculator ───────────────────────────────────────────

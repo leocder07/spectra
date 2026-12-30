@@ -38,6 +38,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from spectra.entities.rule_ids import SPECIALIST_RULE_IDS
+
 if TYPE_CHECKING:
     from spectra.entities.enums import AgentRole, Dimension
 
@@ -63,6 +65,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "string — concise issue name",
+      "rule_id": "string — one name from <rule_ids>, or empty if none fits",
       "severity": "critical|high|medium|low|info",
       "description": "string — what the issue is and why it matters",
       "file_path": "string — exact path from the provided code",
@@ -91,6 +94,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "Circular dependency between modules",
+      "rule_id": "circular-dependency",
       "severity": "high",
       "description": "auth/service.py imports from users/repository.py \
 which imports from auth/service.py, creating a circular dependency \
@@ -158,6 +162,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "string — concise vulnerability name",
+      "rule_id": "string — one name from <rule_ids>, or empty if none fits",
       "severity": "critical|high|medium|low|info",
       "description": "string — include CWE/OWASP references where applicable",
       "file_path": "string — exact path from the provided code",
@@ -187,6 +192,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "Hardcoded database credentials",
+      "rule_id": "hardcoded-secret",
       "severity": "critical",
       "description": "Database password is hardcoded as a string literal \
 instead of loaded from environment variables. CWE-798: Use of Hard-coded \
@@ -298,6 +304,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "string — concise quality issue name",
+      "rule_id": "string — one name from <rule_ids>, or empty if none fits",
       "severity": "critical|high|medium|low|info",
       "description": "string — what the issue is and why it matters",
       "file_path": "string — exact path from the provided code",
@@ -326,6 +333,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "Function exceeds 80 lines with high cyclomatic complexity",
+      "rule_id": "long-function",
       "severity": "medium",
       "description": "process_order() is 94 lines with 12 branches. \
 High cyclomatic complexity makes this function hard to test and maintain.",
@@ -403,6 +411,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "string — concise documentation issue name",
+      "rule_id": "string — one name from <rule_ids>, or empty if none fits",
       "severity": "critical|high|medium|low|info",
       "description": "string — what is missing or incorrect",
       "file_path": "string — exact path from the provided code",
@@ -431,6 +440,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "Public API module missing docstrings",
+      "rule_id": "missing-docstring",
       "severity": "medium",
       "description": "The client.py module exports 5 public functions \
 but none have docstrings. Users of this API have no inline reference \
@@ -510,6 +520,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "string — concise dependency issue name",
+      "rule_id": "string — one name from <rule_ids>, or empty if none fits",
       "severity": "critical|high|medium|low|info",
       "description": "string — what the issue is, include CVE IDs if applicable",
       "file_path": "string — exact path from the provided code",
@@ -538,6 +549,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "Outdated dependency with known CVE",
+      "rule_id": "vulnerable-dependency",
       "severity": "critical",
       "description": "requests 2.25.1 is pinned in requirements.txt. \
 This version is affected by CVE-2023-32681 (unintended credential leak \
@@ -615,6 +627,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "string — concise performance issue name",
+      "rule_id": "string — one name from <rule_ids>, or empty if none fits",
       "severity": "critical|high|medium|low|info",
       "description": "string — what the issue is and its performance impact",
       "file_path": "string — exact path from the provided code",
@@ -643,6 +656,7 @@ include preamble or explanation outside the JSON:
   "findings": [
     {
       "title": "N+1 query in user listing endpoint",
+      "rule_id": "n-plus-one-query",
       "severity": "high",
       "description": "get_users() fetches all users then calls \
 get_profile(user_id) in a loop, producing N+1 database queries. \
@@ -738,12 +752,19 @@ confirmed by code evidence, not theoretical concerns.
 
 _OPUS = "claude-opus-4-7"
 
+
+def _with_guidance(prompt: str, dimension: Dimension) -> str:
+    """Append the rule names of ``dimension`` and the shared guidance."""
+    names = "\n".join(f"- {name}" for name in SPECIALIST_RULE_IDS[dimension])
+    return f"{prompt}\n\n<rule_ids>\n{names}\n</rule_ids>{_SHARED_GUIDANCE}"
+
+
 # (dimension, id_prefix, prompt, model) — all Opus for maximum quality
 SPECIALIST_CONFIGS: dict[AgentRole, tuple[Dimension, str, str, str]] = {
-    "architecture": ("architecture", "arch", ARCHITECTURE_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "security": ("security", "sec", SECURITY_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "quality": ("quality", "qual", QUALITY_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "documentation": ("documentation", "doc", DOCUMENTATION_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "dependency": ("maintainability", "dep", DEPENDENCY_PROMPT + _SHARED_GUIDANCE, _OPUS),
-    "performance": ("performance", "perf", PERFORMANCE_PROMPT + _SHARED_GUIDANCE, _OPUS),
+    "architecture": ("architecture", "arch", _with_guidance(ARCHITECTURE_PROMPT, "architecture"), _OPUS),
+    "security": ("security", "sec", _with_guidance(SECURITY_PROMPT, "security"), _OPUS),
+    "quality": ("quality", "qual", _with_guidance(QUALITY_PROMPT, "quality"), _OPUS),
+    "documentation": ("documentation", "doc", _with_guidance(DOCUMENTATION_PROMPT, "documentation"), _OPUS),
+    "dependency": ("maintainability", "dep", _with_guidance(DEPENDENCY_PROMPT, "maintainability"), _OPUS),
+    "performance": ("performance", "perf", _with_guidance(PERFORMANCE_PROMPT, "performance"), _OPUS),
 }

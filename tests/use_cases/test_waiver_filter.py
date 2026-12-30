@@ -2,8 +2,8 @@
 
 Covers:
     - waiver matching by (file_path, rule_id, severity) signature
-    - inline ``# spectra: ignore-next-line RULE`` parsing → ephemeral
-      waiver applied to the next line for that file
+    - inline ``# spectra: ignore-next-line RULE`` parsing,
+      applied to that rule on the next line only
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from spectra.entities.models import (
+    INJECTION_RULE_ID,
     FileLocation,
     Finding,
     Waiver,
@@ -18,9 +19,9 @@ from spectra.entities.models import (
 )
 from spectra.use_cases.waiver_filter import (
     InlinePragma,
+    drop_ignored_findings,
     filter_findings_by_waivers,
     parse_inline_pragmas,
-    pragmas_to_ephemeral_waivers,
 )
 
 
@@ -112,21 +113,43 @@ class TestPragmaSuppression:
     def test_pragma_filters_matching_finding(self) -> None:
         f = _finding(file_path="src/x.py", line=42, rule_id="SEC-AUTH-101")
         pragma = InlinePragma(file_path="src/x.py", line=42, rule_id="SEC-AUTH-101")
-        ephemeral = pragmas_to_ephemeral_waivers((pragma,), (f,))
-        kept = filter_findings_by_waivers((f,), ephemeral)
+        kept = drop_ignored_findings((f,), (pragma,))
         assert kept == ()
 
     def test_pragma_does_not_filter_different_line(self) -> None:
         f = _finding(file_path="src/x.py", line=99, rule_id="SEC-AUTH-101")
         pragma = InlinePragma(file_path="src/x.py", line=42, rule_id="SEC-AUTH-101")
-        ephemeral = pragmas_to_ephemeral_waivers((pragma,), (f,))
-        # Different line — no suppression
-        kept = filter_findings_by_waivers((f,), ephemeral)
+        kept = drop_ignored_findings((f,), (pragma,))
         assert kept == (f,)
 
     def test_pragma_does_not_filter_different_rule(self) -> None:
         f = _finding(file_path="src/x.py", line=42, rule_id="SEC-XSS-204")
         pragma = InlinePragma(file_path="src/x.py", line=42, rule_id="SEC-AUTH-101")
-        ephemeral = pragmas_to_ephemeral_waivers((pragma,), (f,))
-        kept = filter_findings_by_waivers((f,), ephemeral)
+        kept = drop_ignored_findings((f,), (pragma,))
         assert kept == (f,)
+
+
+def test_pragma_cannot_hide_a_prompt_injection_finding() -> None:
+    """Whoever planted the injection can plant the pragma, so only a signed waiver counts."""
+    finding = _finding(rule_id=INJECTION_RULE_ID, severity="critical")
+    pragma = InlinePragma(file_path="src/x.py", line=10, rule_id=INJECTION_RULE_ID)
+    assert drop_ignored_findings((finding,), (pragma,)) == (finding,)
+    assert filter_findings_by_waivers((finding,), (_waiver_for(finding),)) == ()
+
+
+def test_pragma_drops_only_the_finding_on_its_line() -> None:
+    ignored, other = (_finding(file_path="src/x.py", line=n, rule_id="hardcoded-secret") for n in (4, 90))
+    pragma = InlinePragma(file_path="src/x.py", line=4, rule_id="hardcoded-secret")
+    assert drop_ignored_findings((ignored, other), (pragma,)) == (other,)
+
+
+def test_pragma_cannot_hide_a_rule_the_policy_forbids() -> None:
+    finding = _finding(rule_id="hardcoded-secret")
+    pragma = InlinePragma(file_path="src/x.py", line=10, rule_id="hardcoded-secret")
+    assert drop_ignored_findings((finding,), (pragma,)) == ()
+    assert drop_ignored_findings((finding,), (pragma,), ("hardcoded-secret",)) == (finding,)
+
+
+def test_slash_comments_are_parsed() -> None:
+    source = "// spectra: ignore-next-line n-plus-one-query\nload()\n"
+    assert parse_inline_pragmas("a.ts", source) == (InlinePragma("a.ts", 2, "n-plus-one-query"),)

@@ -127,6 +127,25 @@ async def test_analyze_reports_finding_without_changing_the_score(repo: Path, mo
     assert report.findings == ()
 
 
+async def test_secret_in_an_ignored_workflow_stays_out_of_the_report(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ai-lint reads files the pre-flight scan skips, so its evidence is redacted."""
+    secret = "ghp_" + "a1B2" * 9
+    prompt = f"          prompt: use {secret} on ${{{{ github.event.pull_request.title }}}}\n"
+    (repo / _WORKFLOW_PATH).write_text(_WORKFLOW + prompt, encoding="utf-8")
+    (repo / ".spectraignore").write_text(".github/\n", encoding="utf-8")
+    report = await _run(repo, monkeypatch)
+    assert report.ai_lint is not None
+    assert any("use [redacted] on" in f.evidence for f in report.ai_lint.findings)
+    written = Path(ReportAdapter().render(report, str(repo / "report.html")))
+    assert "[redacted]" in written.read_text(encoding="utf-8")
+    assert secret not in written.read_text(encoding="utf-8")
+    assert secret not in report.model_dump_json()
+    assert secret not in json.dumps(build_sarif(report))
+    assert secret not in render_pr_comment(report)
+
+
 async def test_signed_waiver_removes_finding_and_is_counted(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     report = await _run(repo, monkeypatch, (_waiver(_finding()),))
     assert report.ai_lint is not None

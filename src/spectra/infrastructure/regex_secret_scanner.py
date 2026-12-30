@@ -3,7 +3,7 @@
 A pure-Python regex scanner that runs once over the filtered file list
 *before* any LLM call so a leaked secret never lands in a prompt body.
 
-Pattern catalogue (intentionally curated, NOT exhaustive):
+Pattern catalogue (``entities/secret_patterns.py``; curated, NOT exhaustive):
     aws_access_key   AKIA[0-9A-Z]{16}                    ← format-locked
     github_pat       ghp_[A-Za-z0-9]{36}                 ← format-locked
     anthropic_key    sk-ant-[A-Za-z0-9_-]{32,}           ← format-locked
@@ -31,40 +31,12 @@ from pathlib import Path
 from typing import Final
 
 from spectra.entities.models import SecretFinding
+from spectra.entities.secret_patterns import SECRET_PATTERNS
 
 # 1 MB read cap matches GitAdapter's per-file ceiling — anything larger
 # is almost certainly a binary blob we don't want to scan anyway.
 _MAX_SCAN_BYTES: Final[int] = 1_048_576
 
-
-# ── Pattern catalogue ─────────────────────────────────────────
-
-
-_PATTERNS: Final[tuple[tuple[str, re.Pattern[str]], ...]] = (
-    # AWS access key, long-lived (AKIA) or temporary (ASIA): 4 prefix + 16.
-    ("aws_access_key", re.compile(r"\bA(?:KI|SI)A[0-9A-Z]{16}\b")),
-    # GitHub tokens: classic, OAuth, app and refresh (gh?_), fine-grained PAT.
-    (
-        "github_pat",
-        re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b"),
-    ),
-    # Anthropic API key — sk-ant-* with at least 32 chars of payload.
-    ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{32,}\b")),
-    # OpenAI API key: project, service-account and admin keys.
-    ("openai_key", re.compile(r"\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{32,}")),
-    # Bearer token — capital "Bearer " required to avoid false hits.
-    ("bearer_token", re.compile(r"\bBearer [A-Za-z0-9._-]{20,}\b")),
-    # Slack incoming webhook — URL prefix uniquely identifies it.
-    (
-        "slack_webhook",
-        re.compile(r"https://hooks\.slack\.com/services/[A-Za-z0-9/_-]+"),
-    ),
-    # Private key headers: PKCS#8 (plain or ENCRYPTED), RSA/EC/DSA/OPENSSH, PGP.
-    (
-        "private_key",
-        re.compile(r"-----BEGIN (?:[A-Z0-9]+ ){0,3}PRIVATE KEY(?: BLOCK)?-----"),
-    ),
-)
 
 # Heuristic: in a .env-style file, any ALL_CAPS=value with ≥12 chars
 # of value is suspicious. Only triggers for files matching ``.env*``.
@@ -106,7 +78,7 @@ def _scan_lines_for_patterns(
     """
     findings: list[SecretFinding] = []
     for lineno, line in enumerate(lines, start=1):
-        for name, pattern in _PATTERNS:
+        for name, pattern in SECRET_PATTERNS:
             if pattern.search(line):
                 findings.append(
                     SecretFinding(

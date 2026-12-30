@@ -786,7 +786,7 @@ class TestBuildSarif:
 
     def test_sarif_run_has_invocation_with_disclaimer_notification(self):
         """SARIF run carries the indicative-analysis disclaimer in
-        ``invocations[0].notifications`` so SAST consumers see it natively
+        ``invocations[0].toolExecutionNotifications`` so SAST consumers see it natively
         through the standard SARIF mechanism."""
         from spectra.entities.disclaimer import DISCLAIMER_TEXT, DISCLAIMER_URL
 
@@ -795,7 +795,7 @@ class TestBuildSarif:
         assert "invocations" in run
         assert len(run["invocations"]) >= 1
 
-        notifications = run["invocations"][0].get("notifications", [])
+        notifications = run["invocations"][0].get("toolExecutionNotifications", [])
         disclaimer_notes = [n for n in notifications if n.get("level") == "note"]
         assert disclaimer_notes, "disclaimer notification missing"
 
@@ -1107,12 +1107,34 @@ class TestBuildSarif:
         sarif = build_sarif(self._classified_report("confidential"))
         assert sarif["runs"][0]["properties"]["classification"] == "confidential"
 
+    def test_sarif_paths_are_valid_uris(self):
+        finding = Finding(
+            id="sec-001",
+            dimension="security",
+            severity="low",
+            title="t",
+            description="d",
+            location=FileLocation(file_path="src/a b#1.py", line_start=1),
+            recommendation="r",
+            agent_role="security",
+            confidence=0.9,
+        )
+        sarif = build_sarif(self._make_report(findings=(finding,)))
+        location = sarif["runs"][0]["results"][0]["locations"][0]["physicalLocation"]
+        assert location["artifactLocation"]["uri"] == "src/a%20b%231.py"
+
+    def test_sarif_says_when_the_scan_was_compromised(self):
+        report = self._make_report()
+        for compromised in (True, False):
+            sarif = build_sarif(report.model_copy(update={"is_compromised": compromised}))
+            assert sarif["runs"][0]["properties"]["isCompromised"] is compromised
+
     def test_sarif_public_keeps_disclaimer_notification(self):
         # Disclaimer rides along in both modes (capability #56 §6).
         from spectra.entities.disclaimer import DISCLAIMER_TEXT
 
         sarif = build_sarif(self._classified_report("public"))
-        notes = sarif["runs"][0]["invocations"][0]["notifications"]
+        notes = sarif["runs"][0]["invocations"][0]["toolExecutionNotifications"]
         assert any(n["message"]["text"] == DISCLAIMER_TEXT for n in notes)
 
     def test_sarif_public_no_sensitive_substring_leakage(self):

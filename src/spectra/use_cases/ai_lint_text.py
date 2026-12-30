@@ -4,7 +4,9 @@ Layer 2 — pure functions, no I/O.
 
 Everything the scanner reports comes from a repository the attacker may
 control, so every string that reaches a terminal, a SARIF file or a PR
-comment passes through :func:`sanitize_untrusted` first. It renders
+comment passes through :func:`sanitize_untrusted` first. It redacts
+anything shaped like a credential, because ai-lint also reads files that
+the pre-flight secret scan was told to skip. It then renders
 invisible and control characters as ``<U+XXXX>`` and neutralises GitHub
 Actions workflow commands: a leading ``::`` and a legacy ``##[`` anywhere.
 """
@@ -14,6 +16,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+
+from spectra.entities.secret_patterns import redact_secrets
 
 _EVIDENCE_LIMIT = 160
 _ESCAPED_CATEGORIES = frozenset({"Cc", "Cf", "Co", "Cs", "Zl", "Zp"})
@@ -46,8 +50,8 @@ class HiddenCharHit:
 
 
 def sanitize_untrusted(text: str, limit: int = _EVIDENCE_LIMIT) -> str:
-    """Return ``text`` safe to print anywhere: escaped, single-line, truncated."""
-    out = [_escape_char(ch) for ch in text]
+    """Return ``text`` safe to print anywhere: secrets redacted, escaped, single-line, truncated."""
+    out = [_escape_char(ch) for ch in redact_secrets(text)]
     cleaned = "".join(out).strip().replace("##[", "# #[")
     if cleaned.startswith("::"):
         cleaned = ": :" + cleaned[2:]

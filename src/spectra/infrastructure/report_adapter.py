@@ -29,6 +29,7 @@ import jinja2
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.adapters.brand import build_verdict, dim_label
+from spectra.adapters.safe_write import write_output
 from spectra.entities.disclaimer import disclaimer_payload
 from spectra.entities.enums import AgentRole, Dimension, Grade
 from spectra.entities.models import AnalysisReport, Finding
@@ -62,23 +63,22 @@ class _CcCategory(TypedDict):
 
 
 class _CcControlResult(TypedDict):
-    """Per-sub-control coverage result for a compliance category."""
+    """One control and how many findings affect it."""
 
     id: str
     desc: str
-    covered: bool
+    affected: bool
     finding_count: int
 
 
 class _CcCategoryResult(TypedDict):
-    """Aggregated coverage result for one compliance category."""
+    """One compliance category and the controls that findings affect."""
 
     id: str
     title: str
     controls: list[_CcControlResult]
-    covered_count: int
+    affected_count: int
     total_count: int
-    coverage_pct: float
     finding_count: int
     has_critical: bool
 
@@ -221,7 +221,7 @@ def _build_spectrum_segments(
         segments.append(
             {
                 "label": dim_label(dim),
-                "score": int(ds.score),
+                "score": round(ds.score),
                 "grade": ds.grade,
                 "weight_pct": ds.weight * 100,
                 "color": _SPECTRUM_COLOR.get(gc, "#EF4444"),
@@ -1205,7 +1205,7 @@ def _evaluate_cc_controls(
             {
                 "id": ctrl["id"],
                 "desc": ctrl["desc"],
-                "covered": matched > 0,
+                "affected": matched > 0,
                 "finding_count": matched,
             }
         )
@@ -1251,17 +1251,15 @@ def _build_cc_category(
     cc_id: str,
     cc_data: _CcCategory,
 ) -> _CcCategoryResult:
-    """Build coverage data for a single CC category."""
+    """Build the affected-controls data for a single category."""
     ctrl_results = _evaluate_cc_controls(findings, cc_data)
-    covered = sum(1 for c in ctrl_results if c["covered"])
     fc = _cc_category_finding_count(findings, cc_data)
     return {
         "id": cc_id,
         "title": cc_data["title"],
         "controls": ctrl_results,
-        "covered_count": covered,
+        "affected_count": sum(1 for c in ctrl_results if c["affected"]),
         "total_count": len(ctrl_results),
-        "coverage_pct": _safe_pct(covered, len(ctrl_results)),
         "finding_count": fc,
         "has_critical": _cc_has_critical(findings, cc_data),
     }
@@ -1287,75 +1285,37 @@ def _build_tsc_criteria(
     return results
 
 
-def _collect_cc_gaps(
-    cc_categories: list[_CcCategoryResult],
-) -> list[dict[str, str]]:
-    """Collect all uncovered CC controls as a gap list."""
-    gaps: list[dict[str, str]] = []
-    for cat in cc_categories:
-        gaps.extend(
-            {"id": ctrl["id"], "desc": ctrl["desc"], "cc": cat["id"]} for ctrl in cat["controls"] if not ctrl["covered"]
-        )
-    return gaps
-
-
-def _soc2_mapping(
+def _control_mapping(
     findings: tuple[Finding, ...],
+    categories: dict[str, _CcCategory],
 ) -> dict[str, object]:
+    """List the controls of one framework that findings affect.
+
+    No percentage: a scan can show problems that touch a control, but the
+    absence of findings does not show that a control is met.
+    """
+    results = [_build_cc_category(findings, key, data) for key, data in categories.items()]
+    return {
+        "cc_categories": results,
+        "total_mapped": sum(c["finding_count"] for c in results),
+        "total_controls": sum(c["total_count"] for c in results),
+        "affected_controls": sum(c["affected_count"] for c in results),
+    }
+
+
+def _soc2_mapping(findings: tuple[Finding, ...]) -> dict[str, object]:
     """Map findings to SOC 2 CC controls and TSC categories."""
-    tsc = _build_tsc_criteria(findings)
-    cc = [_build_cc_category(findings, k, v) for k, v in _SOC2_CONTROLS.items()]
-    total_ctrl = sum(c["total_count"] for c in cc)
-    covered_ctrl = sum(c["covered_count"] for c in cc)
-    total_mapped = sum(c["finding_count"] for c in cc)
-    return {
-        "criteria": tsc,
-        "cc_categories": cc,
-        "total_mapped": total_mapped,
-        "coverage_pct": _safe_pct(covered_ctrl, total_ctrl),
-        "readiness_score": _safe_pct(covered_ctrl, total_ctrl),
-        "total_controls": total_ctrl,
-        "covered_controls": covered_ctrl,
-        "gap_controls": _collect_cc_gaps(cc),
-    }
+    return {"criteria": _build_tsc_criteria(findings), **_control_mapping(findings, _SOC2_CONTROLS)}
 
 
-def _pci_dss_mapping(
-    findings: tuple[Finding, ...],
-) -> dict[str, object]:
+def _pci_dss_mapping(findings: tuple[Finding, ...]) -> dict[str, object]:
     """Map findings to PCI DSS 4.0 Requirement 6 controls."""
-    cc = [_build_cc_category(findings, k, v) for k, v in _PCI_DSS_CONTROLS.items()]
-    total_ctrl = sum(c["total_count"] for c in cc)
-    covered_ctrl = sum(c["covered_count"] for c in cc)
-    total_mapped = sum(c["finding_count"] for c in cc)
-    return {
-        "cc_categories": cc,
-        "total_mapped": total_mapped,
-        "coverage_pct": _safe_pct(covered_ctrl, total_ctrl),
-        "readiness_score": _safe_pct(covered_ctrl, total_ctrl),
-        "total_controls": total_ctrl,
-        "covered_controls": covered_ctrl,
-        "gap_controls": _collect_cc_gaps(cc),
-    }
+    return _control_mapping(findings, _PCI_DSS_CONTROLS)
 
 
-def _nist_csf_mapping(
-    findings: tuple[Finding, ...],
-) -> dict[str, object]:
+def _nist_csf_mapping(findings: tuple[Finding, ...]) -> dict[str, object]:
     """Map findings to NIST CSF 2.0 function controls."""
-    cc = [_build_cc_category(findings, k, v) for k, v in _NIST_CSF_CONTROLS.items()]
-    total_ctrl = sum(c["total_count"] for c in cc)
-    covered_ctrl = sum(c["covered_count"] for c in cc)
-    total_mapped = sum(c["finding_count"] for c in cc)
-    return {
-        "cc_categories": cc,
-        "total_mapped": total_mapped,
-        "coverage_pct": _safe_pct(covered_ctrl, total_ctrl),
-        "readiness_score": _safe_pct(covered_ctrl, total_ctrl),
-        "total_controls": total_ctrl,
-        "covered_controls": covered_ctrl,
-        "gap_controls": _collect_cc_gaps(cc),
-    }
+    return _control_mapping(findings, _NIST_CSF_CONTROLS)
 
 
 def _safe_pct(numerator: int, denominator: int) -> float:
@@ -1594,16 +1554,17 @@ def _dep_risk_rating(score: int) -> str:
 # ── Investment Readiness Score ───────────────────────────────
 
 # Weights for each DD metric contributing to investment readiness
-_IR_WEIGHTS: dict[str, float] = {
-    "overall_score": 0.25,
-    "security_posture": 0.20,
-    "issue_concentration": 0.10,
-    "dependency_risk": 0.10,
-    "complexity": 0.10,
-    "license_compliance": 0.10,
-    "soc2_readiness": 0.10,
-    "critical_findings": 0.05,
+# (relative shares, normalized below so they add up to 1).
+_IR_SHARES: dict[str, float] = {
+    "overall_score": 25,
+    "security_posture": 20,
+    "issue_concentration": 10,
+    "dependency_risk": 10,
+    "complexity": 10,
+    "license_compliance": 10,
+    "critical_findings": 5,
 }
+_IR_WEIGHTS: dict[str, float] = {key: share / sum(_IR_SHARES.values()) for key, share in _IR_SHARES.items()}
 
 
 def _investment_readiness_score(
@@ -1612,7 +1573,6 @@ def _investment_readiness_score(
     dep_risk: dict[str, object],
     complexity: dict[str, object],
     license_data: dict[str, object],
-    soc2: dict[str, object],
 ) -> dict[str, object]:
     """Compute investment readiness from all DD metrics (0-100)."""
     components = _ir_component_scores(
@@ -1621,7 +1581,6 @@ def _investment_readiness_score(
         dep_risk,
         complexity,
         license_data,
-        soc2,
     )
     weighted = sum(components[k] * _IR_WEIGHTS[k] for k in _IR_WEIGHTS)
     final = round(min(100, max(0, weighted)), 1)
@@ -1648,14 +1607,12 @@ def _ir_component_scores(
     dep_risk: dict[str, object],
     complexity: dict[str, object],
     license_data: dict[str, object],
-    soc2: dict[str, object],
 ) -> dict[str, float]:
     """Compute individual component scores for investment readiness."""
     sec_score = _security_posture_score(report)
     dep_score = max(0.0, 100 - _as_float(dep_risk.get("score", 0)))
     cmplx = _complexity_component_score(complexity)
     lic = _license_component_score(license_data)
-    soc2_pct = _as_float(soc2.get("coverage_pct", 0))
     crit_penalty = _critical_findings_score(report)
 
     return {
@@ -1665,7 +1622,6 @@ def _ir_component_scores(
         "dependency_risk": dep_score,
         "complexity": cmplx,
         "license_compliance": lic,
-        "soc2_readiness": min(100, soc2_pct),
         "critical_findings": crit_penalty,
     }
 
@@ -2080,7 +2036,7 @@ class ReportAdapter:
             disclaimer=disclaimer_payload(),
             watermark=watermark,
         )
-        Path(output_path).write_text(html, encoding="utf-8")
+        write_output(output_path, html)
         return output_path
 
     def _render_public(
@@ -2109,7 +2065,7 @@ class ReportAdapter:
             spectra_version=_SPECTRA_VERSION,
             dimension_summaries=_public_dimension_summaries(report),
         )
-        Path(output_path).write_text(html, encoding="utf-8")
+        write_output(output_path, html)
         return output_path
 
     def _build_dd_frameworks(
@@ -2131,7 +2087,6 @@ class ReportAdapter:
             dep_risk,
             complexity,
             license_data,
-            soc2,
         )
         return {
             "dd_compliance": dd_compliance,

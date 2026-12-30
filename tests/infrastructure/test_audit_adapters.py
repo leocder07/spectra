@@ -188,3 +188,17 @@ class TestOtlpAuditAdapter:
         )
         await adapter.flush()
         client.aclose.assert_awaited_once()
+
+
+async def test_rejected_event_raises_without_retrying() -> None:
+    calls: list[int] = []
+
+    def reject(_request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(401)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reject)) as client:
+        adapter = OtlpAuditAdapter(endpoint="http://collector.local", client=client, backoff_base=0.0)
+        with pytest.raises(httpx.HTTPStatusError):
+            await adapter.emit(_event())
+    assert len(calls) == 1

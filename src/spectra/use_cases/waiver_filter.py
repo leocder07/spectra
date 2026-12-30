@@ -16,16 +16,15 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from spectra.entities.models import Waiver, compute_finding_signature
+from spectra.entities.models import INJECTION_RULE_ID, Waiver, compute_finding_signature
 
 if TYPE_CHECKING:
     from spectra.entities.models import Finding
 
 
-_INLINE_PRAGMA_RE = re.compile(r"#\s*spectra:\s*ignore-next-line\s+([A-Za-z0-9_\-]+)")
+_INLINE_PRAGMA_RE = re.compile(r"(?:#|//)\s*spectra:\s*ignore-next-line\s+([A-Za-z0-9_\-]+)")
 
 
 @dataclass(frozen=True)
@@ -95,60 +94,33 @@ def parse_inline_pragmas(file_path: str, source: str) -> tuple[InlinePragma, ...
     return tuple(out)
 
 
-def pragmas_to_ephemeral_waivers(
-    pragmas: tuple[InlinePragma, ...],
+def drop_ignored_findings(
     findings: tuple[Finding, ...],
-) -> tuple[Waiver, ...]:
-    """Convert pragmas into one-shot waivers bound to actual findings.
+    pragmas: tuple[InlinePragma, ...],
+    protected_rules: tuple[str, ...] = (),
+) -> tuple[Finding, ...]:
+    """Drop findings that an ignore comment names at their exact line.
 
-    Each pragma is matched against the findings list — only when a finding
-    sits at exactly ``(pragma.file_path, pragma.line, pragma.rule_id)``
-    is an ephemeral waiver minted. Unmatched pragmas are no-ops, so a
-    pragma alone cannot suppress something that wasn't actually flagged.
+    Two kinds never match, because a pull request can add the comment itself:
+    a prompt-injection finding, and a rule the policy forbids. Only a signed
+    waiver suppresses those.
 
     Args:
-        pragmas: Parsed inline directives from ``parse_inline_pragmas``.
         findings: Findings to consider for suppression.
+        pragmas: Parsed inline directives from ``parse_inline_pragmas``.
+        protected_rules: ``forbidden_rule_ids`` of the active policy.
 
     Returns:
-        Tuple of unsigned, in-memory waivers ready for
-        ``filter_findings_by_waivers``.
+        Findings that survived, in input order.
     """
-    if not pragmas:
-        return ()
-    out: list[Waiver] = []
-    now = datetime.now(UTC)
-    for pragma in pragmas:
-        for f in findings:
-            if not _pragma_matches_finding(pragma, f):
-                continue
-            sig = compute_finding_signature(f.location.file_path, f.rule_id, f.severity)
-            out.append(
-                Waiver(
-                    repo_signature="0" * 32,
-                    finding_signature=sig,
-                    reason="inline-pragma suppression",
-                    waived_by="inline-pragma",
-                    waived_at=now,
-                    expires_at=now + timedelta(seconds=1),
-                    signature="",  # ephemeral; never written to disk
-                )
-            )
-    return tuple(out)
-
-
-def _pragma_matches_finding(pragma: InlinePragma, finding: Finding) -> bool:
-    """True when ``pragma`` targets the exact (file, line, rule) of ``finding``."""
-    return (
-        pragma.file_path == finding.location.file_path
-        and pragma.line == finding.location.line_start
-        and pragma.rule_id == finding.rule_id
-    )
+    protected = {INJECTION_RULE_ID, *protected_rules}
+    ignored = {(p.file_path, p.line, p.rule_id) for p in pragmas if p.rule_id not in protected}
+    return tuple(f for f in findings if (f.location.file_path, f.location.line_start, f.rule_id) not in ignored)
 
 
 __all__ = [
     "InlinePragma",
+    "drop_ignored_findings",
     "filter_findings_by_waivers",
     "parse_inline_pragmas",
-    "pragmas_to_ephemeral_waivers",
 ]

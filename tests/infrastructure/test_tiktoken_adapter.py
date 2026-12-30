@@ -65,3 +65,17 @@ class TestEncodingInit:
     def test_custom_encoding(self):
         adapter = TiktokenAdapter(encoding_name="cl100k_base")
         assert adapter.count("test") > 0
+
+
+def test_source_code_may_contain_special_token_markers() -> None:
+    import tiktoken
+
+    encoding = tiktoken.Encoding(
+        name="bytes",
+        pat_str=r"[\s\S]",
+        mergeable_ranks={bytes([i]): i for i in range(256)},
+        special_tokens={"<|endoftext|>": 256},
+    )
+    adapter = TiktokenAdapter()
+    adapter._encoder = encoding
+    assert adapter.count("<|endoftext|>") == len("<|endoftext|>")

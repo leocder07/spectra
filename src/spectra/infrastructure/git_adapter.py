@@ -50,9 +50,10 @@ import socket
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import git
+import httpx
 
 from spectra.entities.errors import ERRORS, GitError
 from spectra.use_cases.interfaces import is_local_path
@@ -70,6 +71,9 @@ _MAX_FILE_SIZE = 1_048_576  # 1 MB per file
 _CLONE_TIMEOUT = 60  # seconds
 _READ_TIMEOUT = 5.0  # seconds — prevent hanging on device files
 _MAX_URL_LENGTH = 2048  # prevent abuse via extremely long URLs
+_MAX_REDIRECTS = 5
+_REDIRECT_TIMEOUT = 10.0  # seconds per hop
+_GIT_PROBE = "/info/refs?service=git-upload-pack"
 _MAX_CLONES_PER_HOUR = 30  # rate-limiting advisory constant
 
 
@@ -80,10 +84,12 @@ def _is_blocked_address(addr: _IPAddress) -> bool:
     """Return True if ``addr`` is in any SSRF-sensitive range.
 
     Blocks: private (RFC 1918), loopback, link-local, multicast,
-    unspecified (``0.0.0.0``, ``::``), and IETF-reserved ranges.
+    unspecified (``0.0.0.0``, ``::``), IETF-reserved ranges, and anything
+    else that is not public, such as carrier-grade NAT (100.64.0.0/10).
     """
     return bool(
-        addr.is_private
+        not addr.is_global
+        or addr.is_private
         or addr.is_loopback
         or addr.is_link_local
         or addr.is_multicast
@@ -117,6 +123,52 @@ def _is_private_ip(hostname: str) -> bool:
         # Fail-closed: unresolvable host is treated as blocked.
         return True
     return any(_is_blocked_address(ipaddress.ip_address(info[4][0])) for info in resolved)
+
+
+def _require_public_https(url: str) -> None:
+    """Raise SPEC-001 unless ``url`` is https on a public address."""
+    parsed = urlparse(url)
+    if len(url) > _MAX_URL_LENGTH or parsed.scheme != "https":
+        raise GitError(ERRORS["SPEC-001"])
+    if not parsed.hostname or _is_private_ip(parsed.hostname):
+        raise GitError(ERRORS["SPEC-001"])
+
+
+def _redirect_location(url: str) -> str | None:
+    """Ask the server where a clone of ``url`` would go; None when it stays."""
+    try:
+        with httpx.stream("GET", url + _GIT_PROBE, follow_redirects=False, timeout=_REDIRECT_TIMEOUT) as response:
+            return response.headers.get("location") if response.is_redirect else None
+    except httpx.HTTPError:
+        # Git may still reach it (its own CA or proxy settings), and it is
+        # told not to follow redirects.
+        return None
+
+
+def _next_url(url: str, location: str) -> str:
+    """Repository URL behind one redirect, keeping the login on the same host."""
+    target = urljoin(url + _GIT_PROBE, location)
+    if not target.endswith(_GIT_PROBE):
+        raise GitError(ERRORS["SPEC-001"])
+    old, new = urlparse(url), urlparse(target.removesuffix(_GIT_PROBE))
+    if (old.hostname, old.port) == (new.hostname, new.port):
+        new = new._replace(netloc=old.netloc)
+    return new.geturl()
+
+
+def _resolve_redirects(url: str) -> str:
+    """Follow redirects (renamed repositories), checking every host.
+
+    Git would follow the first redirect on its own, including one to a
+    private address, so it gets the final URL and may not follow any.
+    """
+    for _ in range(_MAX_REDIRECTS):
+        _require_public_https(url)
+        location = _redirect_location(url)
+        if location is None:
+            return url
+        url = _next_url(url, location)
+    raise GitError(ERRORS["SPEC-001"])
 
 
 def _hardened_git_env() -> dict[str, str]:
@@ -267,22 +319,16 @@ class GitAdapter:
         Security checks applied (in order):
             1. URL length ≤ 2 048 characters.
             2. Protocol must be ``https://``.
-            3. Hostname resolved and checked against private/loopback IPs.
+            3. Hostname resolved and checked against private/loopback IPs,
+               again for every redirect.
             4. Shallow clone (``depth=1``), Git hooks disabled, no submodules.
             5. 60-second timeout via ``asyncio.wait_for``.
 
         Raises:
             GitError: SPEC-001 on any validation or clone failure.
         """
-        if len(repo_url) > _MAX_URL_LENGTH:
-            raise GitError(ERRORS["SPEC-001"])
-        if not repo_url.startswith("https://"):
-            raise GitError(ERRORS["SPEC-001"])
-        parsed = urlparse(repo_url)
-        hostname = parsed.hostname or ""
-        if not hostname or _is_private_ip(hostname):
-            raise GitError(ERRORS["SPEC-001"])
         loop = asyncio.get_running_loop()
+        clone_url = await loop.run_in_executor(None, _resolve_redirects, repo_url)
         env = _hardened_git_env()
         _warn_if_tls_disabled()
         try:
@@ -290,7 +336,7 @@ class GitAdapter:
                 loop.run_in_executor(
                     None,
                     lambda: git.Repo.clone_from(
-                        repo_url,
+                        clone_url,
                         target_dir,
                         depth=1,
                         env=env,
@@ -298,6 +344,7 @@ class GitAdapter:
                         multi_options=[
                             "--config core.hooksPath=/dev/null",
                             "--config http.sslVerify=true",
+                            "--config http.followRedirects=false",
                             "--no-recurse-submodules",
                         ],
                     ),

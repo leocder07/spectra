@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from spectra.entities.errors import GitError
+from spectra.infrastructure import git_adapter
 from spectra.infrastructure.git_adapter import (
     _MAX_FILE_COUNT,
     _MAX_FILE_SIZE,
@@ -22,6 +23,12 @@ from spectra.infrastructure.git_adapter import (
     GitAdapter,
     _is_private_ip,
 )
+
+
+@pytest.fixture(autouse=True)
+def _no_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Clones here are mocked, so do not ask the real host about redirects."""
+    monkeypatch.setattr(git_adapter, "_redirect_location", lambda _: None)
 
 
 @pytest.fixture
@@ -666,3 +673,63 @@ class TestCloneChecksTls:
         with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from"):
             await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
         assert "GIT_SSL_NO_VERIFY" in caplog.text
+
+
+# ── Redirects: every hop is checked before git runs ──────────
+
+
+@pytest.fixture
+def hops(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """Map of URL to redirect target; 10.0.0.1 is the only private host."""
+    targets: dict[str, str] = {}
+    monkeypatch.setattr(git_adapter, "_redirect_location", targets.get)
+    monkeypatch.setattr(git_adapter, "_is_private_ip", lambda host: host == "10.0.0.1")
+    return targets
+
+
+_PROBE = "/info/refs?service=git-upload-pack"
+
+
+@pytest.mark.parametrize(
+    ("start", "location", "final"),
+    [
+        ("https://h.example/old", f"https://h.example/new{_PROBE}", "https://h.example/new"),
+        ("https://h.example/old", f"/new.git{_PROBE}", "https://h.example/new.git"),
+        ("https://me:pw@h.example/old", f"https://h.example/new{_PROBE}", "https://me:pw@h.example/new"),
+        ("https://me:pw@h.example/old", f"https://other.example/new{_PROBE}", "https://other.example/new"),
+    ],
+)
+def test_a_renamed_repository_resolves(hops: dict[str, str], start: str, location: str, final: str) -> None:
+    hops[start] = location
+    assert git_adapter._resolve_redirects(start) == final
+
+
+@pytest.mark.parametrize(
+    "location",
+    [f"https://10.0.0.1/x{_PROBE}", f"http://h.example/x{_PROBE}", "https://h.example/login", f"/old{_PROBE}"],
+)
+def test_an_unsafe_redirect_stops_the_clone(hops: dict[str, str], location: str) -> None:
+    hops["https://h.example/old"] = location
+    with pytest.raises(GitError):
+        git_adapter._resolve_redirects("https://h.example/old")
+
+
+async def test_git_itself_may_not_follow_redirects(adapter: GitAdapter, tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from") as mock_clone:
+        await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
+    assert "--config http.followRedirects=false" in mock_clone.call_args.kwargs["multi_options"]
+
+
+def test_redirect_answer_is_read_without_following_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.undo()
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["service"] == "git-upload-pack"
+        return httpx.Response(301, headers={"location": "https://h.example/new"})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(git_adapter.httpx, "stream", client.stream)
+    assert git_adapter._redirect_location("https://h.example/old") == "https://h.example/new"
