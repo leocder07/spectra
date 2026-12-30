@@ -207,7 +207,7 @@ def present_scorecard(report: object, console: Console) -> None:
     if isinstance(ai_lint, AgentScanReport):
         render_unscored_summary(ai_lint, console)
 
-    if getattr(report, "is_degraded", False):
-        degraded = getattr(report, "degraded_dimensions", ())
+    degraded = getattr(report, "degraded_dimensions", ())
+    if degraded:
         dims = ", ".join(str(d) for d in degraded)
         console.print(f"[{AMBER}]\u26a0[/] Degraded analysis \u2014 missing dimensions: {dims}")

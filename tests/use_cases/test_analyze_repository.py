@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from spectra.entities.errors import AgentError
 from spectra.entities.models import (
     AgentOutput,
     AnalysisReport,
@@ -1790,6 +1791,57 @@ class TestPipelineCacheShortCircuit:
 
         await analyze_repository(ctx)
 
+        cache.put_full_report.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("cached", [True, False])
+    async def test_all_agents_failed_raises_spec007(
+        self, analysis_request, codebase, meta_prompter, critique_agent, make_agent, cached
+    ):
+        roles = ("architecture", "security", "quality", "documentation", "dependency", "performance")
+        cache = _make_cache_mock(hit=None)
+        observer = MagicMock()
+        ctx = PipelineContext(
+            request=analysis_request,
+            codebase=codebase,
+            meta_prompter=meta_prompter,
+            # asyncio.wait_for raises TimeoutError with no message.
+            specialists=[make_agent(r, error=TimeoutError()) for r in roles],
+            critique_agent=critique_agent,
+            observer=observer,
+            cache_port=cache if cached else None,
+            cache_key_factory=_build_cache_key if cached else None,
+        )
+
+        with pytest.raises(AgentError) as excinfo:
+            await analyze_repository(ctx)
+
+        assert excinfo.value.error.code == "SPEC-007"
+        assert "all 6" in excinfo.value.error.message
+        cache.put_full_report.assert_not_called()
+        failures = [c.args for c in observer.on_agent_failure.call_args_list]
+        assert failures == [(r, "TimeoutError") for r in roles]
+
+    @pytest.mark.asyncio
+    async def test_one_failed_agent_is_reported_but_not_cached(
+        self, analysis_request, codebase, meta_prompter, critique_agent, make_agent
+    ):
+        roles = ("architecture", "quality", "documentation", "dependency", "performance")
+        cache = _make_cache_mock(hit=None)
+        ctx = PipelineContext(
+            request=analysis_request,
+            codebase=codebase,
+            meta_prompter=meta_prompter,
+            specialists=[make_agent("security", error=RuntimeError("fail")), *(make_agent(r) for r in roles)],
+            critique_agent=critique_agent,
+            cache_port=cache,
+            cache_key_factory=_build_cache_key,
+        )
+
+        report = await analyze_repository(ctx)
+
+        assert report.is_degraded is False
+        assert report.degraded_dimensions == ("security",)
         cache.put_full_report.assert_not_called()
 
     @pytest.mark.asyncio
