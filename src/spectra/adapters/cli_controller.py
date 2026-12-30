@@ -937,6 +937,7 @@ def analyze(
         raise typer.Exit(code=1)
 
     _print_summary(report, suffixed_output, fmt)
+    _exit_if_degraded(report)
 
     # Quality gate: exit 1 if score is below --min-score threshold
     if min_score > 0:
@@ -957,6 +958,20 @@ def analyze(
             f"\n[{RED}]✗[/] --fail-on={fail_on}: {offending} finding(s) at or above the {fail_on} severity threshold"
         )
         raise typer.Exit(code=1)
+
+
+def _exit_if_degraded(report: object) -> None:
+    """Exit 1 (SPEC-007) when 2+ agents failed, whatever the gates say.
+
+    The partial report is already on disk. Without this the gates would pass
+    on dimensions nobody looked at.
+    """
+    if not getattr(report, "is_degraded", False):
+        return
+    failed = len(getattr(report, "degraded_dimensions", ()))
+    console.print(f"[{RED}]✗[/] SPEC-007: {failed} agents failed: the grade is partial, rerun the scan")
+    console.print(f"  [dim]docs: {_docs_link('SPEC-007')}[/]")
+    raise typer.Exit(code=1)
 
 
 def _print_policy_violations(violations: tuple[Violation, ...]) -> None:
@@ -1940,10 +1955,15 @@ async def _run_portfolio_scan(
     failed = 0
     for entry in plan.to_scan:
         try:
-            await analyzer(entry.repo_url)
+            report = await analyzer(entry.repo_url)
         except Exception as exc:
             failed += 1
             console.print(f"  [{RED}]✗[/] {entry.repo_url}: {type(exc).__name__}: {exc}")
+            continue
+        if getattr(report, "is_degraded", False):
+            # Not marked scanned, so the next scan retries it.
+            failed += 1
+            console.print(f"  [{RED}]✗[/] {entry.repo_url}: SPEC-007: 2+ agents failed")
             continue
         succeeded += 1
         registry.mark_scanned(entry.repo_url, scanned_at=datetime.now(UTC))
