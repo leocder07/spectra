@@ -404,12 +404,12 @@ async def _run_and_stamp(
     """
     report = await analyze_repository(ctx)
     report = _attach_ai_lint_safe(report, ctx)
-    report = _attach_receipt(report, run_id)
     # Capability #56 — stamp the chosen classification onto the frozen
     # report so every render path (HTML / JSON / SARIF) reads one field.
     if report.classification != classification:
         report = report.model_copy(update={"classification": classification})
-    return report
+    # Sign last: the receipt covers the whole report body.
+    return _attach_receipt(report, run_id)
 
 
 def _attach_ai_lint_safe(report: AnalysisReport, ctx: PipelineContext) -> AnalysisReport:
@@ -666,6 +666,7 @@ async def _run_analysis(
 _POLICY_FILENAME = ".spectra-policy.yml"
 _WAIVERS_FILENAME = ".spectra-waivers.yml"
 _APPROVERS_FILENAME = ".spectra-approvers.yml"
+_APPROVERS_ENV = "SPECTRA_APPROVERS_FILE"
 
 
 def _load_waivers(workspace_dir: str) -> tuple[tuple[Waiver, ...], tuple[Waiver, ...]]:
@@ -673,9 +674,16 @@ def _load_waivers(workspace_dir: str) -> tuple[tuple[Waiver, ...], tuple[Waiver,
 
     Returns ``((), ())`` for repos without a waivers file. Verification
     failures are logged + dropped by ``YamlWaiverAdapter``; never fatal.
+
+    The scanned checkout also holds the approver keys, so a pull request
+    could add its own. ``SPECTRA_APPROVERS_FILE`` points at a trusted copy
+    outside the checkout; when set, the copy in the checkout is ignored.
     """
     waivers_path = Path(workspace_dir) / _WAIVERS_FILENAME
-    approvers_path = Path(workspace_dir) / _APPROVERS_FILENAME
+    trusted = os.environ.get(_APPROVERS_ENV, "").strip()
+    approvers_path = Path(trusted) if trusted else Path(workspace_dir) / _APPROVERS_FILENAME
+    if trusted and not approvers_path.is_file():
+        logging.getLogger("spectra.waiver").warning("%s not found: no waivers applied", _APPROVERS_ENV)
     return YamlWaiverAdapter().load(waivers_path, approvers_path)
 
 
@@ -1333,7 +1341,7 @@ def _attach_receipt(report: AnalysisReport, run_id: str) -> AnalysisReport:
     """
     try:
         keystore = KeyringReceiptKeyStore(public_key_path=default_receipt_public_key_path())
-        signer = ReceiptSigner(keystore=keystore)
+        signer = ReceiptSigner(keystore=keystore, to_body=build_json_payload)
         receipt = signer.sign(report, scan_id=run_id)
     except _RECEIPT_DEGRADE_EXCEPTIONS as exc:
         logging.getLogger("spectra.receipt").debug(
