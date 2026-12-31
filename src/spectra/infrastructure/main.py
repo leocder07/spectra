@@ -312,6 +312,7 @@ def _assemble_context(
         report_url=options.output_path,
         memory_port=memory_port,
         agent_configs=agent_configs,
+        prompt_versions=_composite_prompt_versions(),
     )
 
 

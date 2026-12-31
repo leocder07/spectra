@@ -71,6 +71,8 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   `github.actor` as an access check.
 
 ### Fixed
+- **Scan history names the models and prompts each scan used.** Every row said
+  `unknown`. Rows saved before this keep `unknown`.
 - **A run that fails while starting up closes what it opened.** With a malformed
   `.spectra-policy.yml`, for example, the history database and the cost ledger
   stayed open, and one failed close skipped the ones after it. The Redis

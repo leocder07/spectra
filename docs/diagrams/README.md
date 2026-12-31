@@ -22,7 +22,7 @@ All architecture and design diagrams for the Spectra project. The Mermaid source
 
 | File | Format | Description |
 |------|--------|-------------|
-| [`class-domain-model.md`](class-domain-model.md) | Mermaid `classDiagram` | All Pydantic models, Protocol interfaces, agent class hierarchy. Includes `BatchPrompt`, `BatchCacheKey`, `RepoCacheKey`, `CacheEntry`, `CacheStats`, `PipelineContext`, `CacheVersions`, `SchemaVersion`, and the full `CachePort` Protocol surface |
+| [`class-domain-model.md`](class-domain-model.md) | Mermaid `classDiagram` | All Pydantic models, Protocol interfaces, agent class hierarchy. Includes `BatchPrompt`, `BatchCacheKey`, `RepoCacheKey`, `CacheEntry`, `CacheStats`, `PipelineContext`, `SchemaVersion`, and the full `CachePort` Protocol surface |
 | [`er-domain-entities.md`](er-domain-entities.md) | Mermaid `erDiagram` | ER diagram of all domain entities |
 | [`design-patterns-catalog.md`](design-patterns-catalog.md) | Mermaid (multiple) | All 11+ design patterns with diagrams + file:line refs |
 | [`lld-component-interaction.md`](lld-component-interaction.md) | Mermaid | DI wiring, factory dispatch, decorator chain detail |

@@ -118,21 +118,6 @@ _log = logging.getLogger("spectra.pipeline")
 
 
 @dataclass(frozen=True)
-class CacheVersions:
-    """Four-tuple of versions that compose every Phase 3 cache key.
-
-    Held on ``PipelineContext`` rather than read off the adapter so the
-    use case never introspects infrastructure state — preserving the
-    dependency rule. Built once by the composition root.
-    """
-
-    model_versions: str
-    prompt_versions: str
-    schema_version: str
-    spectra_version: str
-
-
-@dataclass(frozen=True)
 class PipelineContext:
     """Immutable config: request, codebase, agents, ports, and pre-read sources.
 
@@ -159,7 +144,8 @@ class PipelineContext:
     """Set with a remote cache tier; copies remote entries to ``cache_port``."""
     cache_key_factory: CacheKeyFactory | None = None
     force_cache_bypass: bool = False
-    cache_versions: CacheVersions | None = None
+    prompt_versions: str = "unknown"
+    """Digest of every prompt, saved with each scan in the history."""
     audit_port: AuditPort | None = None
     actor: Identity | None = None
     spectra_version: str = "0.0.0"
@@ -590,7 +576,7 @@ async def _safe_persist_history(
             repo_signature=repo_signature,
             timestamp=datetime.now(UTC),
             model_versions=_history_model_versions(ctx),
-            prompt_versions=_history_prompt_versions(ctx),
+            prompt_versions=ctx.prompt_versions,
             spectra_version=ctx.spectra_version,
         )
         await ctx.report_store.store(summary)
@@ -599,17 +585,10 @@ async def _safe_persist_history(
 
 
 def _history_model_versions(ctx: PipelineContext) -> str:
-    """Pull model versions from the cache run-context if bound, else default."""
-    if ctx.cache_versions is not None:
-        return ctx.cache_versions.model_versions
-    return "unknown"
-
-
-def _history_prompt_versions(ctx: PipelineContext) -> str:
-    """Pull prompt versions from the cache run-context if bound, else default."""
-    if ctx.cache_versions is not None:
-        return ctx.cache_versions.prompt_versions
-    return "unknown"
+    """List the models this run was set up with, each one once."""
+    configs = ctx.agent_configs or {}
+    skipped = {"critique"} if ctx.critique_agent is None else set()
+    return "|".join(sorted({c.model for role, c in configs.items() if role not in skipped})) or "unknown"
 
 
 # ── #27: post-scan drift alert ──────────────────────────────
