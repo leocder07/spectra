@@ -310,6 +310,7 @@ def _assemble_context(
         waivers=active_waivers,
         expired_waivers=expired_waivers,
         protected_rules=policy.forbidden_rule_ids,
+        weight_overrides=policy.dimension_overrides,
         cost_tracker=cost_tracker,
         max_cost_usd=max_cost_usd,
         max_cost_per_hour=max_cost_per_hour,

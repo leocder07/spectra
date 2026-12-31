@@ -42,6 +42,10 @@ MAX_HEURISTIC_TOKENS: int = 100_000
 # Slots kept for deploy and CI files, which would otherwise come after all code
 # and never be read on a large repository.
 MAX_OPS_FILES: int = 5
+# Files the plan may add on top of the ranking. They push out the lowest-ranked.
+MAX_PLANNED_FILES: int = 10
+# A low estimate for code, so a swap never grows the prompt past the token cap.
+_CHARS_PER_TOKEN: int = 3
 # About 10K tokens. A longer README must not crowd out the source code.
 MAX_README_CHARS: int = 40_000
 
@@ -178,6 +182,27 @@ def prioritize_source_files(file_tree: list[str]) -> list[str]:
     return _with_ops_files(head, tiers[2] + tiers[3], _pick_ops_files(file_tree))
 
 
+def add_planned_files(ranked: dict[str, str], planned: dict[str, str]) -> dict[str, str]:
+    """Add the files the plan asked for, dropping the lowest-ranked to make room.
+
+    The result keeps to ``MAX_HEURISTIC_FILES`` and to the size ``ranked``
+    already had. Planned files get at most half of that size.
+    """
+    budget = max(_total_chars(ranked), MAX_HEURISTIC_TOKENS * _CHARS_PER_TOKEN)
+    extra: dict[str, str] = {}
+    for path, text in planned.items():
+        if len(extra) < MAX_PLANNED_FILES and _total_chars(extra) + len(text) <= budget // 2:
+            extra[path] = text
+    kept = dict(ranked)
+    while kept and (len(kept) + len(extra) > MAX_HEURISTIC_FILES or _total_chars(kept) + _total_chars(extra) > budget):
+        kept.popitem()
+    return kept | extra
+
+
+def _total_chars(files: dict[str, str]) -> int:
+    return sum(map(len, files.values()))
+
+
 def _with_ops_files(head: list[str], source: list[str], ops: list[str]) -> list[str]:
     """Put ``ops`` after ``head``, but always inside the files that get read."""
     ranked = head + source
@@ -189,7 +214,9 @@ __all__ = [
     "MAX_HEURISTIC_FILES",
     "MAX_HEURISTIC_TOKENS",
     "MAX_OPS_FILES",
+    "MAX_PLANNED_FILES",
     "MAX_README_CHARS",
+    "add_planned_files",
     "is_ops_file",
     "is_root_readme",
     "prioritize_source_files",

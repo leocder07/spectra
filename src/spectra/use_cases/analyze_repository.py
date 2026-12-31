@@ -54,6 +54,7 @@ from spectra.entities.models import (
     estimate_cost,
     score_to_grade,
 )
+from spectra.use_cases.ai_lint_text import sanitize_untrusted
 from spectra.use_cases.alerts import alert_text, finding_message, new_critical_findings
 from spectra.use_cases.audit import safe_emit, safe_flush
 from spectra.use_cases.cache_identity import (
@@ -101,7 +102,12 @@ from spectra.use_cases.orchestrate_agents import (
 )
 from spectra.use_cases.policy_evaluation import SEVERITY_RANK
 from spectra.use_cases.repo_identity import repo_identity
-from spectra.use_cases.source_file_selection import is_ops_file, is_root_readme
+from spectra.use_cases.source_file_selection import (
+    MAX_PLANNED_FILES,
+    add_planned_files,
+    is_ops_file,
+    is_root_readme,
+)
 from spectra.use_cases.tracing import public_repo_label, safe_span
 from spectra.use_cases.waiver_filter import (
     InlinePragma,
@@ -179,6 +185,9 @@ class PipelineContext:
     protected_rules: tuple[str, ...] = ()
     """``forbidden_rule_ids`` of the active policy: an ignore comment cannot
     hide them, because a pull request can add one."""
+    weight_overrides: Mapping[Dimension, float] = field(default_factory=dict)
+    """``dimension_overrides`` of the active policy: they replace the default
+    weight of the dimensions they name."""
     cost_tracker: CostTrackerPort | None = None
     """SPEC-014: ledger behind the two caps below. ``None`` (the default)
     disables both."""
@@ -823,6 +832,7 @@ async def _collect_report_inputs(ctx: PipelineContext) -> ReportInputs:
         waived=tuple(w.finding_signature for w in ctx.waivers),
         expired=tuple(w.finding_signature for w in ctx.expired_waivers),
         protected_rules=ctx.protected_rules,
+        weights=ctx.weight_overrides,
     )
 
 
@@ -935,16 +945,16 @@ async def _resolve_source_files(
     plan_output: AgentOutput,
     state: _PipelineState,
 ) -> None:
-    """Read source files via git_port if not already provided."""
-    if state.source_files:
-        return
+    """Read the files the plan names, and put them ahead of the preloaded ones."""
     if ctx.git_port is None:
         return
-    state.source_files = await _read_planned_files(
-        ctx.git_port,
-        ctx.codebase,
-        plan_output.raw_response,
-    )
+    preloaded = state.source_files or {}
+    wanted = _extract_plan_files(plan_output.raw_response) & set(ctx.codebase.file_tree)
+    paths = sorted(wanted - set(preloaded))
+    if preloaded:
+        paths = paths[:MAX_PLANNED_FILES]
+    planned = await _read_planned_files(ctx.git_port, ctx.codebase, paths)
+    state.source_files = add_planned_files(preloaded, planned) if preloaded else planned
 
 
 # ── Stage 3: ANALYZE ─────────────────────────────────────────
@@ -1561,11 +1571,8 @@ def _build_report(
         waived_count: How many findings were suppressed by waivers/pragmas.
         expired_count: How many waivers were past ``expires_at``.
     """
-    score_card = _compute_scorecard(
-        output.findings,
-        _require_analysis(state).failed_roles,
-        state.agent_outputs,
-    )
+    weights = _compute_active_weights(_require_analysis(state).failed_roles, ctx.weight_overrides)
+    score_card = _compute_scorecard(output.findings, weights, state.agent_outputs)
     meta = _report_metadata(ctx, state)
     return AnalysisReport(
         repo_url=ctx.request.repo_url,
@@ -1801,13 +1808,11 @@ def _extract_token_allocations(
 async def _read_planned_files(
     git_port: GitPort,
     codebase: Codebase,
-    raw_plan: str,
+    paths: list[str],
 ) -> dict[str, str]:
-    """Read source files recommended by the MetaPrompter plan."""
-    plan_files = _extract_plan_files(raw_plan)
-    tree_set = set(codebase.file_tree)
+    """Read the files the MetaPrompter plan recommends, skipping unreadable ones."""
     source: dict[str, str] = {}
-    for path in sorted(plan_files & tree_set):
+    for path in paths:
         try:
             source[path] = await git_port.read_file(
                 codebase.local_path,
@@ -1889,11 +1894,7 @@ def _is_valid_path(finding: Finding, file_set: set[str]) -> bool:
     suffix = f"/{path}"
     if any(ft.endswith(suffix) for ft in file_set):
         return True
-    _log.warning(
-        "Hallucinated path removed: %s (finding: %s)",
-        path,
-        finding.id,
-    )
+    _log.warning("Finding dropped: it names a file that does not exist: %s", sanitize_untrusted(path, limit=200))
     return False
 
 
@@ -2185,11 +2186,10 @@ def _extract_plan_files(raw_plan: str) -> set[str]:
 
 def _compute_scorecard(
     findings: tuple[Finding, ...],
-    failed_roles: list[AgentRole],
+    active_weights: dict[Dimension, float],
     agent_outputs: list[AgentOutput] | None = None,
 ) -> ScoreCard:
     """Build ScoreCard from findings + LLM scores."""
-    active_weights = _compute_active_weights(failed_roles)
     llm_scores = _build_llm_score_map(agent_outputs)
     dimensions = _score_dimensions(
         findings,
@@ -2218,9 +2218,11 @@ def _finalize_scorecard(
 
 def _compute_active_weights(
     failed_roles: list[AgentRole],
+    overrides: Mapping[Dimension, float] | None = None,
 ) -> dict[Dimension, float]:
-    """Filter dimension weights to exclude failed agents."""
-    return {dim: w for dim, w in DIMENSION_WEIGHTS.items() if _dimension_to_role(dim) not in failed_roles}
+    """Return the weight of every dimension whose agent finished."""
+    weights = DIMENSION_WEIGHTS | dict(overrides or {})
+    return {dim: w for dim, w in weights.items() if _dimension_to_role(dim) not in failed_roles}
 
 
 def _build_llm_score_map(

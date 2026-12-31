@@ -1,19 +1,16 @@
 #!/bin/bash
-# no-any-types.sh — Blocks Any type usage in src/ files
-# PreToolUse hook for Write/Edit operations
+# no-any-types.sh: blocks Any and "type: ignore" in src/.
+# PreToolUse hook for Write/Edit. It reads the event as JSON on stdin and
+# checks the proposed text, because the file on disk is still the old one.
 
-FILE="$1"
+EVENT=$(cat)
+FILE=$(jq -r '.tool_input.file_path // empty' <<<"$EVENT")
+TEXT=$(jq -r '.tool_input | .content // .new_string // empty' <<<"$EVENT")
 
-# Only check src/spectra/ files
-if [[ ! "$FILE" =~ src/spectra/ ]]; then
-    exit 0
+[[ "$FILE" == *src/spectra/* ]] || exit 0
+
+if grep -qE "from typing import.*\bAny\b|(:|->)[[:space:]]*Any\b|\[(.*[^[:alnum:]_])?Any\b|# type: ignore" <<<"$TEXT"; then
+    echo "BLOCKED: Any and '# type: ignore' are not allowed in src/. Use a specific type, a Protocol or a Generic" >&2
+    exit 2 # 2 blocks the edit; any other code only shows a warning
 fi
-
-# Check for Any type usage
-if grep -qE "(from typing import.*\bAny\b|: Any\b|# type: ignore)" "$FILE" 2>/dev/null; then
-    echo "BLOCKED: Any type and # type: ignore are forbidden in src/"
-    echo "Use specific types, Protocol, or Generic instead"
-    exit 1
-fi
-
 exit 0
