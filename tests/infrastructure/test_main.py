@@ -821,7 +821,10 @@ class TestBuildSarif:
             return_value=tmp_path / "cache.db",
         ):
             cache = _provision_cache_only()
-        assert isinstance(cache, SqliteCacheAdapter)
+        try:
+            assert isinstance(cache, SqliteCacheAdapter)
+        finally:
+            cache.close()
 
     def test_provision_cache_only_does_not_require_anthropic_api_key(
         self,
@@ -839,7 +842,10 @@ class TestBuildSarif:
         ):
             # Must not raise — the cache subcommands have no LLM dependency.
             cache = _provision_cache_only()
-        assert cache is not None
+        try:
+            assert cache is not None
+        finally:
+            cache.close()
 
     def test_resolve_cache_secret_returns_none_on_keyring_failure(self):
         """When keyring is unavailable the composition root returns None.
@@ -892,9 +898,13 @@ class TestBuildSarif:
             ),
         ):
             cache = _build_cache_adapter()
-        assert cache is not None
-        # Legacy file must be gone.
-        assert not legacy.exists()
+        try:
+            assert cache is not None
+            # Legacy file must be gone.
+            assert not legacy.exists()
+        finally:
+            if cache is not None:
+                cache.close()
 
     @pytest.mark.asyncio
     async def test_run_analysis_passes_resolved_configs_to_factory(self):

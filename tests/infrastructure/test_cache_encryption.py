@@ -251,8 +251,11 @@ class TestSqlcipherAvailability:
     def test_encryption_status_helper_is_present(self) -> None:
         """The adapter exposes an ``encryption_status`` property for doctor."""
         adapter = SqliteCacheAdapter(db_path=Path(":memory:"), secret=None, _force_plaintext=True)
-        # When plaintext is forced, status indicates fallback.
-        assert adapter.encryption_status in {"sqlcipher", "plain"}
+        try:
+            # When plaintext is forced, status indicates fallback.
+            assert adapter.encryption_status in {"sqlcipher", "plain"}
+        finally:
+            adapter.close()
 
 
 class TestSqlcipherFallback:
@@ -293,10 +296,10 @@ class TestSqlcipherFallback:
         monkeypatch.setattr(ca_mod, "_sqlcipher", None)
         monkeypatch.setattr(ca_mod, "_SQLCIPHER_FALLBACK_LOGGED", False)
         with caplog.at_level(_logging.WARNING, logger="spectra.cache"):
-            SqliteCacheAdapter(db_path=cache_path, secret=_secret(b"\x08" * 32))
+            SqliteCacheAdapter(db_path=cache_path, secret=_secret(b"\x08" * 32)).close()
             # Second open must NOT log again.
             another = cache_path.parent / "second.db"
-            SqliteCacheAdapter(db_path=another, secret=_secret(b"\x09" * 32))
+            SqliteCacheAdapter(db_path=another, secret=_secret(b"\x09" * 32)).close()
         sqlcipher_warns = [r for r in caplog.records if "pysqlcipher3 unavailable" in r.getMessage()]
         assert len(sqlcipher_warns) == 1, "WARN must surface exactly once"
 

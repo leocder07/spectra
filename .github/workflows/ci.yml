@@ -17,28 +17,36 @@ permissions:
 
 jobs:
   # ──────────────────────────────────────────────
-  # Job 1: Test & Lint (runs on every push and PR)
+  # Job 1: Test matrix (runs on every push and PR)
   # ──────────────────────────────────────────────
   test:
-    name: Test & Lint
+    name: Test (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: "3.12"
+            extras: dev,encryption
+          - python-version: "3.13"
+            extras: dev
     steps:
       - uses: actions/checkout@v5
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
 
       - name: Install system deps (libsqlcipher for cache encryption)
         run: sudo apt-get update && sudo apt-get install -y libsqlcipher-dev
 
       - name: Install dependencies
-        # ``[encryption]`` opt-in extra installs pysqlcipher3 so the
-        # encryption test path still runs in CI (the apt step above
-        # provides the libsqlcipher headers it source-builds against).
-        # End users get plain SQLite + HMAC by default — see pyproject.toml.
-        run: pip install -e ".[dev,encryption]"
+        # ``[encryption]`` installs pysqlcipher3, which does not compile on
+        # Python 3.13 (it uses C APIs removed in 3.13), so only the 3.12 leg
+        # installs it and the encryption test path runs there. End users get
+        # plain SQLite + HMAC by default — see pyproject.toml.
+        run: pip install -e ".[${{ matrix.extras }}]"
 
       - name: Lint — ruff check
         run: ruff check src/ tests/ evals/
@@ -55,4 +63,20 @@ jobs:
             --cov=spectra \
             --cov-report=term-missing \
             --cov-fail-under=70
+
+  # ──────────────────────────────────────────────
+  # Job 2: Test & Lint — the required status check.
+  # Branch protection requires this exact name, so it
+  # passes only when every matrix leg succeeded.
+  # ──────────────────────────────────────────────
+  test-gate:
+    name: Test & Lint
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless the test matrix succeeded
+        env:
+          MATRIX_RESULT: ${{ needs.test.result }}
+        run: test "$MATRIX_RESULT" = "success"
 
