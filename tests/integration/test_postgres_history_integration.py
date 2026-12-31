@@ -148,3 +148,15 @@ async def test_postgres_migration_refiles_old_scans(pg_store: PostgresReportStor
 
     latest = await pg_store.latest(repo_identity(url))
     assert latest == old.model_copy(update={"repo_signature": repo_identity(url)})
+
+
+@pytest.mark.asyncio
+async def test_postgres_stores_utc_whatever_the_server_zone(pg_store: PostgresReportStoreAdapter) -> None:
+    """The columns have no time zone, so the session must be UTC."""
+    import psycopg
+
+    saved = _summary(uuid.uuid4().hex * 2, ts=datetime(2026, 4, 30, 12, tzinfo=UTC))
+    await pg_store.store(saved)
+    with psycopg.connect(POSTGRES_URL) as conn:
+        row = conn.execute("SELECT ts FROM reports WHERE scan_id = %s", (saved.scan_id,)).fetchone()
+    assert row == (datetime(2026, 4, 30, 12),)  # noqa: DTZ001

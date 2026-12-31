@@ -6,7 +6,7 @@
 -- Compatible with both Postgres and SQLite — we use TEXT in place of
 -- VARCHAR(N) (SQLite ignores the length anyway, Postgres treats them
 -- as TEXT internally), REAL for floats, and TIMESTAMP for timestamps
--- (Postgres widens to TIMESTAMPTZ on its own, SQLite stores as text
+-- (UTC: the Postgres session is set to it. SQLite stores as text
 -- via the connector's adapter). Both backends accept this DDL verbatim.
 
 CREATE TABLE IF NOT EXISTS reports (

@@ -11,6 +11,7 @@ shelling out to ``yq`` so they run anywhere ``pyyaml`` is installed
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -275,3 +276,55 @@ def test_run_step_discards_a_committed_report(action_manifest, tmp_path):
 def test_pr_comment_only_reuses_bot_comments(action_manifest):
     script = _step(action_manifest, "Post or update PR comment")["with"]["script"]
     assert "c.user?.type === 'Bot'" in script
+
+
+@pytest.mark.parametrize(
+    ("run", "complete"),
+    [
+        ('{"invocations": [{"executionSuccessful": true}]}', "True"),
+        ('{"invocations": [{"executionSuccessful": false}]}', "False"),
+        ("{}", "True"),
+    ],
+)
+def test_unfinished_sarif_is_not_uploaded(action_manifest, tmp_path, run, complete):
+    (tmp_path / "r.sarif").write_text(f'{{"runs": [{run}]}}', encoding="utf-8")
+    output = tmp_path / "out"
+    step = _step(action_manifest, "Check that the SARIF file covers every dimension")
+    result = _run_script(step["run"], tmp_path, {"REPORT": "r.sarif", "GITHUB_OUTPUT": str(output)})
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8") == f"complete={complete}\n"
+    assert _step(action_manifest, "Upload SARIF to the Security tab")["if"].count("steps.sarif.outputs.complete") == 1
+
+
+_FAKE_GITHUB = """
+const updates = [];
+const comments = JSON.parse(process.argv[2]);
+const github = {
+  paginate: async () => comments,
+  rest: { issues: { listComments: null, updateComment: async (u) => updates.push(u) } },
+};
+const context = { repo: { owner: "o", repo: "r" }, issue: { number: 1 }, serverUrl: "https://github.com", runId: 7 };
+(async () => { SCRIPT })().then(() => console.log(JSON.stringify(updates)));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_failed_run_marks_the_old_comment_once(action_manifest, tmp_path):
+    script = _step(action_manifest, "Mark an older PR comment as out of date")["with"]["script"]
+    (tmp_path / "s.cjs").write_text(_FAKE_GITHUB.replace("SCRIPT", script), encoding="utf-8")
+
+    def updates(kind: str, body: str) -> list[dict]:
+        comments = json.dumps([{"id": 5, "user": {"type": kind}, "body": body}])
+        done = subprocess.run(  # noqa: S603
+            ["node", str(tmp_path / "s.cjs"), comments],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return json.loads(done.stdout)
+
+    (update,) = updates("Bot", "<!-- SPECTRA -->\nGrade A")
+    assert "actions/runs/7" in update["body"]
+    assert update["body"].endswith("\n\n<!-- SPECTRA -->\nGrade A")
+    assert updates("Bot", update["body"]) == []
+    assert updates("User", "<!-- SPECTRA -->") == []

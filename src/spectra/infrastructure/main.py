@@ -85,6 +85,7 @@ from spectra.entities.models import (
 from spectra.entities.rule_ids import SPECIALIST_RULE_IDS
 from spectra.infrastructure.agents.agent_factory import AgentFactory
 from spectra.infrastructure.agents.critique_agent import _SYSTEM_PROMPT as _CRITIQUE_PROMPT
+from spectra.infrastructure.agents.meta_prompter import _SYSTEM_PROMPT as _PLANNER_PROMPT
 from spectra.infrastructure.agents.specialist_prompts import (
     _SHARED_GUIDANCE,
     SPECIALIST_CONFIGS,
@@ -1149,6 +1150,7 @@ def _composite_prompt_versions() -> str:
         digest.update(role.encode("utf-8"))
         digest.update(SPECIALIST_CONFIGS[role][2].encode("utf-8"))
     digest.update(_CRITIQUE_PROMPT.encode("utf-8"))
+    digest.update(_PLANNER_PROMPT.encode("utf-8"))
     return digest.hexdigest()
 
 

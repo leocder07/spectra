@@ -42,6 +42,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from contextlib import AbstractContextManager
 
+    from psycopg import Connection
+
 _LOG = logging.getLogger("spectra.history.postgres")
 
 
@@ -114,7 +116,17 @@ def build_pool(
             "Install via: pip install 'psycopg[pool]>=3.1,<4.0'"
         )
         raise RuntimeError(msg) from exc
-    return ConnectionPool(conninfo=url, min_size=min_size, max_size=max_size, open=True)
+    return ConnectionPool(conninfo=url, min_size=min_size, max_size=max_size, configure=_use_utc, open=True)
+
+
+def _use_utc(conn: Connection[tuple[object, ...]]) -> None:
+    """Make the session store UTC: the columns hold no time zone.
+
+    Postgres turns an aware time into the session's local time, which is the
+    server's own zone unless the client sets one.
+    """
+    conn.execute("SET TIME ZONE 'UTC'")
+    conn.commit()
 
 
 def apply_postgres_migrations(*, pool: _PoolLike) -> tuple[str, ...]:
