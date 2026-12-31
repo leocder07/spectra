@@ -126,4 +126,4 @@ def test_unreadable_folder_exits_two(tmp_path: Path) -> None:
     ai_lint_cli.set_ai_lint_runner(fail)
     result = CliRunner().invoke(app, ["ai-lint", str(tmp_path)])
     assert result.exit_code == 2
-    assert "Permission denied" in result.output
+    assert "Permission denied" in " ".join(result.output.split())
