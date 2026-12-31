@@ -71,6 +71,10 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   `github.actor` as an access check.
 
 ### Fixed
+- **A run that fails while starting up closes what it opened.** With a malformed
+  `.spectra-policy.yml`, for example, the history database and the cost ledger
+  stayed open, and one failed close skipped the ones after it. The Redis
+  connection behind `--rate-coordinator` was never closed.
 - **`spectra history` finds scans by URL.** `history latest`, `history trend`,
   `trend` and the portfolio dashboard looked under a different key than the one
   scans were saved with, so a URL found nothing. Adding a file to a repo also
