@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Sub-processor notice: OpenAI, L.L.C. and Google LLC (OSV.dev)
+
+Two optional features planned for a later release would each send data to a
+company that receives none today. This is the 30 days' notice promised in
+[`docs/legal/DPA.md`](docs/legal/DPA.md) §5. **This release contains neither
+feature, and no existing data flow changes.**
+
+- **Takes effect:** no earlier than 30 days after the release that carries this
+  notice. No release with either feature is published before then.
+- **OpenAI, L.L.C.**, only when a user passes `--provider openai` or sets
+  `SPECTRA_PROVIDER=openai`. OpenAI would then receive what Anthropic receives
+  today, under the user's own `OPENAI_API_KEY` and with `store: false`. Spectra's
+  `--zdr` flag will not cover OpenAI. Anthropic stays the default.
+- **Google LLC (OSV.dev)**, only when a user passes `--check-deps`. OSV.dev would
+  receive the ecosystem, name and version of locked dependencies, and the ids of
+  matching advisories. No source code, paths or repository identity.
+- **Objections:** customers with a signed DPA can object under DPA §5 within the
+  30 days by opening an issue at github.com/leocder07/spectra.
+
+Regions and retention are in
+[`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md).
+
 **A scan can now fail where it used to pass.** Until now, `spectra analyze`
 exited 0 when agents failed, so CI gates passed on code nobody had checked.
 
