@@ -599,7 +599,7 @@ async def _run_analysis(
         raise RuntimeError(msg)
 
     deps = _wire_dependencies(api_key)
-    git = GitAdapter()
+    git = GitAdapter(refuse_secrets=not allow_secrets)
     report_renderer = ReportAdapter()
     cache = _provision_cache(no_cache=no_cache, cache_remote=cache_remote)
     tracer = _build_tracer(otel_endpoint, team)

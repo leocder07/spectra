@@ -42,7 +42,7 @@ from pydantic import ValidationError
 
 from spectra.entities.errors import ERRORS, AgentError
 from spectra.entities.models import Approver, Waiver
-from spectra.infrastructure.config_reader import read_config_text
+from spectra.infrastructure.config_reader import parse_config_yaml, read_config_text
 from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
 from spectra.use_cases.waiver_signing import canonical_waiver_payload, sign_waiver
 
@@ -214,7 +214,7 @@ class YamlWaiverAdapter:
     @staticmethod
     def _parse(path: Path, raw: str) -> dict[str, object] | None:
         try:
-            data = yaml.safe_load(raw)
+            data = parse_config_yaml(raw)
         except yaml.YAMLError as exc:
             raise _spec_012(f"invalid YAML in {path}: {exc}", exc) from exc
         if data is None:

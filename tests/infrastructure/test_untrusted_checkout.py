@@ -131,7 +131,7 @@ def test_unreadable_ignore_file_stops_the_scan(tmp_path: Path, monkeypatch: pyte
     def refuse(*_args: object, **_kwargs: object) -> str:
         raise PermissionError
 
-    monkeypatch.setattr(Path, "read_text", refuse)
+    monkeypatch.setattr("spectra.infrastructure.pathspec_filter_adapter.read_config_text", refuse)
     with pytest.raises(AgentError, match=r"\.gitignore"):
         PathspecFilterAdapter().filter_files(str(tmp_path), ["private/a"])
 

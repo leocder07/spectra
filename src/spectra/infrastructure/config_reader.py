@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import os
 import stat
+from collections import Counter
 from typing import TYPE_CHECKING, Final
+
+import yaml
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -12,17 +15,27 @@ if TYPE_CHECKING:
 _MAX_CONFIG_BYTES: Final[int] = 1_048_576
 
 
-def read_config_text(path: Path) -> str:
+def read_config_text(path: Path, *, follow_link: bool = True, errors: str = "strict") -> str:
     """Return the UTF-8 text of a regular file of at most 1 MB.
 
     The repository can commit its policy file as a link to ``/dev/zero`` or a
-    named pipe, and an ordinary read would then never return.
+    named pipe, and an ordinary read would then never return. The checks run
+    on the open file, so swapping it after a check changes nothing.
+
+    Args:
+        path: File to read.
+        follow_link: Pass False for files the repository controls and that may
+            not be links.
+        errors: What to do with bytes that are not UTF-8, as in ``bytes.decode``.
 
     Raises:
         OSError: not a regular file, too large, or unreadable.
         UnicodeDecodeError: not UTF-8.
     """
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+    if not follow_link:
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as handle:
         info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode):
@@ -32,7 +45,38 @@ def read_config_text(path: Path) -> str:
     if len(raw) > _MAX_CONFIG_BYTES:
         msg = f"larger than {_MAX_CONFIG_BYTES} bytes"
         raise OSError(msg)
-    return raw.decode("utf-8")
+    return raw.decode("utf-8", errors)
 
 
-__all__ = ["read_config_text"]
+def _refuse_repeated_keys(node: yaml.Node | None, seen: set[int]) -> None:
+    """Walk the document; ``seen`` keeps an alias from being walked again."""
+    if node is None or id(node) in seen:
+        return
+    seen.add(id(node))
+    if isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            _refuse_repeated_keys(item, seen)
+    if isinstance(node, yaml.MappingNode):
+        names = Counter(key.value for key, _ in node.value if isinstance(key, yaml.ScalarNode))
+        repeated = [name for name, count in names.items() if count > 1]
+        if repeated:
+            msg = f"key {repeated[0]!r} is given twice, line {node.start_mark.line + 1} on"
+            raise yaml.YAMLError(msg)
+        for _, value in node.value:
+            _refuse_repeated_keys(value, seen)
+
+
+def parse_config_yaml(text: str) -> object:
+    """Parse YAML, refusing a repeated key.
+
+    YAML parsers keep the last value, so a second ``severity_gate`` further
+    down would silently turn off the first.
+
+    Raises:
+        yaml.YAMLError: invalid YAML or a repeated key.
+    """
+    _refuse_repeated_keys(yaml.compose(text, Loader=yaml.SafeLoader), set())
+    return yaml.safe_load(text)
+
+
+__all__ = ["parse_config_yaml", "read_config_text"]

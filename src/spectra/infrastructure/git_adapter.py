@@ -56,6 +56,8 @@ import git
 import httpx
 
 from spectra.entities.errors import ERRORS, GitError
+from spectra.entities.secret_patterns import SECRET_PATTERNS
+from spectra.infrastructure.config_reader import read_config_text
 from spectra.use_cases.interfaces import is_local_path
 
 __all__ = ["GitAdapter", "GitError"]
@@ -67,7 +69,6 @@ _LOG = logging.getLogger("spectra.git")
 
 _MAX_FILE_COUNT = 10_000
 _MAX_TOTAL_BYTES = 100 * 1024 * 1024  # 100 MB
-_MAX_FILE_SIZE = 1_048_576  # 1 MB per file
 _CLONE_TIMEOUT = 60  # seconds
 _READ_TIMEOUT = 5.0  # seconds — prevent hanging on device files
 _MAX_URL_LENGTH = 2048  # prevent abuse via extremely long URLs
@@ -233,6 +234,11 @@ def _reject_symlinks_in_path(target: Path, root: Path, requested: str) -> None:
         current = current.parent
 
 
+def _warn_unlisted(exc: OSError) -> None:
+    """Say which folder the review will not cover."""
+    _LOG.warning("Folder not readable, so it is not reviewed: %s", exc.filename)
+
+
 def _iter_real_files(root: Path) -> Iterator[Path]:
     """Yield every real file under ``root`` without following symlinked dirs.
 
@@ -246,7 +252,7 @@ def _iter_real_files(root: Path) -> Iterator[Path]:
     Yields:
         ``Path`` objects for each non-symlink file outside ``.git/``.
     """
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=_warn_unlisted):
         dirnames[:] = [d for d in dirnames if d != ".git"]
         for name in filenames:
             candidate = Path(dirpath) / name
@@ -291,6 +297,16 @@ class GitAdapter:
     All public methods are hardened against untrusted input — see the
     module docstring for the full security model.
     """
+
+    def __init__(self, *, refuse_secrets: bool = False) -> None:
+        """Create the adapter.
+
+        Args:
+            refuse_secrets: Refuse to read a file that holds a credential. The
+                pre-flight scan reads each file earlier, and an editor or another
+                process can change it in between.
+        """
+        self._refuse_secrets = refuse_secrets
 
     async def prepare_workspace(self, source: str, target_dir: str) -> str:
         """Resolve ``source`` to a usable repo dir (clone or local).
@@ -375,11 +391,14 @@ class GitAdapter:
             1. Reject null bytes and absolute paths.
             2. Reject if any path component (leaf OR intermediate) is a symlink.
             3. Verify the resolved path stays within ``repo_dir``.
-            4. Reject files larger than 1 MB.
+            4. Reject git's own files, and anything but a regular file of at
+               most 1 MB, checked on the open file.
             5. 5-second read timeout.
+            6. With ``refuse_secrets``, reject text that holds a credential.
 
         Raises:
-            ValueError: On any security violation or size limit breach.
+            ValueError: On any path or secret check.
+            OSError: Not a regular file, too large, or unreadable.
         """
         if "\0" in file_path or file_path.startswith("/"):
             msg = f"Invalid file path: {file_path!r}"
@@ -391,14 +410,22 @@ class GitAdapter:
         if not full.is_relative_to(root):
             msg = f"Path traversal blocked: {file_path}"
             raise ValueError(msg)
-        if full.stat().st_size > _MAX_FILE_SIZE:
-            msg = f"File exceeds {_MAX_FILE_SIZE} byte limit: {file_path}"
+        if ".git" in full.relative_to(root).parts:
+            msg = f"Git's own files are not read: {file_path}"
             raise ValueError(msg)
-        loop = asyncio.get_running_loop()
-        return await asyncio.wait_for(
-            loop.run_in_executor(None, full.read_text, "utf-8"),
+        text = await asyncio.wait_for(
+            asyncio.to_thread(read_config_text, full, follow_link=False),
             timeout=_READ_TIMEOUT,
         )
+        self._check_for_secrets(text, file_path)
+        return text
+
+    def _check_for_secrets(self, text: str, file_path: str) -> None:
+        """Raise when ``text`` gained a credential after the pre-flight scan."""
+        if self._refuse_secrets and any(pattern.search(text) for _name, pattern in SECRET_PATTERNS):
+            _LOG.warning("Skipped %s: it holds a credential the secret scan did not see", file_path)
+            msg = f"Credential found after the secret scan: {file_path}"
+            raise ValueError(msg)
 
     async def validate_repo_size(self, repo_dir: str) -> None:
         """Reject repos exceeding file count or total size limits.

@@ -29,6 +29,8 @@ from spectra.entities.ai_lint import AgentFile, AgentFileBundle, AgentFileKind, 
 from spectra.use_cases.ai_lint_paths import classify_path, unanalysed_label
 
 _MAX_BYTES: Final[int] = 1_048_576
+# Links to one large file could otherwise be loaded thousands of times.
+_MAX_TOTAL_CHARS: Final[int] = 32 * _MAX_BYTES
 _MAX_NODES: Final[int] = 20_000
 _MAX_DEPTH: Final[int] = 64
 _PRUNED_DIRS: Final[frozenset[str]] = frozenset(
@@ -49,13 +51,15 @@ class FileAgentSource:
         base = Path(root).resolve()
         files: list[AgentFile] = []
         unanalysed: set[str] = set()
+        budget = _MAX_TOTAL_CHARS
         for rel, problem in _walk(base):
             if problem:
                 files.append(AgentFile(path=rel, kind="instructions", problem=problem))
                 continue
             kind = classify_path(rel)
             if kind is not None:
-                files.append(_load(base, rel, kind))
+                files.append(_load(base, rel, kind) if budget > 0 else _over_budget(rel, kind))
+                budget -= len(files[-1].text or "")
             elif label := unanalysed_label(rel):
                 unanalysed.add(label)
         return AgentFileBundle(files=tuple(files), unanalysed=tuple(sorted(unanalysed)))
@@ -89,6 +93,10 @@ def _symlinked_agent_dirs(dirpath: Path, rel_dir: Path, dirnames: list[str]) -> 
     return [(rel, "symlinked directory; not followed") for rel in rels if rel.startswith(_AGENT_DIR_PREFIXES)]
 
 
+def _over_budget(rel: str, kind: AgentFileKind) -> AgentFile:
+    return AgentFile(path=rel, kind=kind, problem="not read: the agent files are too large in total")
+
+
 def _load(base: Path, rel: str, kind: AgentFileKind) -> AgentFile:
     raw, problem = _read_bytes(base, base / rel)
     if problem:
@@ -111,7 +119,7 @@ def _read_bytes(base: Path, path: Path) -> tuple[bytes, str]:
     try:
         target = path.resolve(strict=True)
         info = target.stat()
-    except OSError:
+    except (OSError, RuntimeError):  # Python 3.12 raises RuntimeError for a link loop
         return b"", "broken symlink or unreadable path"
     if not target.is_relative_to(base):
         return b"", "symlink points outside the repository; not read"
