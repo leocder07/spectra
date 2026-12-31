@@ -74,6 +74,7 @@ If you set `comment-on-pr: "false"` you can drop `pull-requests: write`.
 | `spectra-version`   | no       | (latest) | Pin a specific `spectra-ai` version (e.g. `0.1.0`).                                                              |
 | `fail-on`           | no       | `critical` | Severity gate. Exit 1 when any finding sits at or above this level. One of `critical`, `high`, `medium`, `low`, `none`. |
 | `min-score`         | no       | `0`      | Quality gate. Exit 1 when the overall weighted score (0-100) is below this floor. `0` disables it.              |
+| `attest`            | no       | `false`  | When `true`, GitHub signs a statement of who made the report. See [Prove where a report came from](#prove-where-a-report-came-from). |
 
 If two or more agents fail, the job fails whatever `fail-on` and `min-score`
 say. If all of them fail, there is no report, grade or new PR comment. See
@@ -86,6 +87,7 @@ say. If all of them fail, there is no report, grade or new PR comment. See
 | `grade`         | Letter grade — one of `A+` through `F`.                           |
 | `score`         | Numeric score from 0 to 100.                                      |
 | `findings-json` | Path on the runner to the report (use as artifact path).          |
+| `attestation-url` | Page of the signed statement. Empty unless `attest` is `true`.  |
 
 In `ai-lint` mode `grade` and `score` are empty.
 
@@ -194,6 +196,69 @@ jobs:
     name: spectra-report
     path: ${{ steps.spectra.outputs.findings-json }}
 ```
+
+### Prove where a report came from
+
+Spectra signs reports with a key from the system keyring. CI runners rarely have
+one, so their reports carry no receipt. With `attest: "true"`, GitHub signs a
+statement about the report file instead: which repository, commit and workflow
+made it.
+
+```yaml
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write       # lets the job prove its identity
+  attestations: write   # stores the signed statement
+
+jobs:
+  spectra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: leocder07/spectra@v1
+        id: spectra
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          attest: "true"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spectra-report
+          path: ${{ steps.spectra.outputs.findings-json }}
+```
+
+Anyone who has the file and can read the repository can check it with the
+[GitHub CLI](https://cli.github.com/):
+
+```bash
+gh attestation verify spectra-report-confidential.json \
+  --repo acme/api \
+  --signer-workflow acme/api/.github/workflows/spectra.yml \
+  --source-ref refs/heads/main
+```
+
+Name the workflow and the branch. With `--repo` alone, a statement from any
+workflow on any branch of that repository passes. Changing one byte of the file
+makes the check fail.
+
+Know before you turn it on:
+
+- **Public repositories:** the statement goes into a public log that cannot be
+  deleted from. It holds the file name, the file's hash, and the repository,
+  commit and workflow. It does not hold the report.
+- **Private and internal repositories** need GitHub Enterprise Cloud. Elsewhere
+  the step fails.
+- **Pull requests:** jobs for pull requests from forks don't get the permissions,
+  so the step fails there. If your workflow also runs on pull requests, use
+  `attest: ${{ github.event_name != 'pull_request' }}`.
+- It proves where the file was made, not that the findings are right. People who
+  can edit the workflow can also make it sign another file.
+
+`spectra verify` checks Spectra's own receipts, not these statements.
 
 ## Cost
 

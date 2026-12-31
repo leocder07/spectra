@@ -216,6 +216,42 @@ class TestAiLintMode:
         assert _run_script(_step(action_manifest, "Run ai-lint")["run"], workspace, env).returncode == 2
 
 
+# ── Signed statement about the report ────────────────────────
+
+ATTEST_STEP = "Sign the report with GitHub"
+
+
+def test_attest_is_off_by_default(action_manifest):
+    # It needs extra permissions, so existing workflows would start to fail.
+    assert action_manifest["inputs"]["attest"]["default"] == "false"
+    assert "inputs.attest == 'true'" in _step(action_manifest, ATTEST_STEP)["if"]
+
+
+def test_attest_covers_the_report_of_either_mode(action_manifest):
+    subject = _step(action_manifest, ATTEST_STEP)["with"]["subject-path"]
+    assert subject == action_manifest["outputs"]["findings-json"]["value"]
+
+
+def test_report_is_signed_after_it_is_written_and_before_the_gates(action_manifest):
+    names = [step["name"] for step in action_manifest["runs"]["steps"]]
+    position = names.index(ATTEST_STEP)
+    assert max(names.index("Run Spectra"), names.index("Run ai-lint")) < position
+    assert position < min(names.index("Enforce gate"), names.index("Enforce ai-lint gate"))
+
+
+@pytest.mark.parametrize(("attest", "code"), [("true", 0), ("false", 0), ("", 0), ("True", 2), ("yes", 2)])
+def test_misspelt_attest_fails_instead_of_skipping_the_signature(action_manifest, workspace, attest, code):
+    script = _step(action_manifest, "Check mode")["run"]
+    assert _run_script(script, workspace, {"MODE": "analyze", "ATTEST": attest}).returncode == code
+
+
+def test_third_party_actions_are_pinned_to_a_commit(action_manifest):
+    for step in action_manifest["runs"]["steps"]:
+        if "uses" in step:
+            _, _, ref = step["uses"].partition("@")
+            assert len(ref) == 40, step["uses"]
+
+
 # ── Untrusted checkouts ──────────────────────────────────────
 
 
