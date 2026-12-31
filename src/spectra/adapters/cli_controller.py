@@ -1539,15 +1539,18 @@ def cache_shred(
 
     This is the recovery primitive when a cache is suspected to be
     compromised, when re-keying is required after a teammate's machine
-    is lost, or when cleaning up before disposal. Re-running ``spectra
-    analyze`` after a shred will cold-start a fresh encrypted cache
-    under freshly minted keys.
+    is lost, or when cleaning up before disposal. It also removes the
+    repositories added with ``spectra portfolio add`` and the hourly cost
+    log, which share the file. The next ``spectra analyze`` starts an empty
+    cache with new keys, encrypted when the ``[encryption]`` extra is
+    installed.
     """
     if _shred_executor is None:
         console.print(f"[{RED}]✗[/] Not initialized: run via spectra entry point")
         raise typer.Exit(code=1)
     if not yes and not typer.confirm(
-        "Permanently overwrite + delete cache.db AND drop keyring secrets?",
+        "Permanently overwrite + delete cache.db AND drop keyring secrets? "
+        "Repositories added with 'spectra portfolio add' are in that file too",
         default=False,
     ):
         console.print(f"[{AMBER}]⚠[/] Aborted")

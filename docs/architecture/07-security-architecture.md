@@ -120,7 +120,7 @@ See [10 — Deployment & Release](./10-deployment-and-release.md) for the publis
 
 `AuditPort` with three adapter implementations: `JsonLinesAuditAdapter` (file with daily rotation, default sink for file-mode), `OtlpAuditAdapter` (OpenTelemetry Logs HTTP exporter), `StdoutAuditAdapter` (default for CI). All emits go through `safe_emit` so audit failures never abort the pipeline. New `--audit-sink stdout|file:<path>|otlp:<url>` flag.
 
-Identity resolution precedence: env `SPECTRA_ACTOR` > git config > OIDC > `getpass@hostname` (hashed to a 16-char ID for privacy). We deliberately do not require OIDC — Spectra is CLI-only.
+Identity resolution precedence: env `SPECTRA_ACTOR` > GitHub Actions variables > git config > `getpass@hostname` (hashed to a 16-char ID for privacy). We deliberately do not require OIDC — Spectra is CLI-only.
 
 Every state transition emits a structured `AuditEvent`. Privacy boundary enforced at the entity: `FORBIDDEN_PAYLOAD_KEYS` validator rejects `code`/`content`/`secret`/`key`/`token`/`body`/`raw`/`snippet`/`source`; string values capped at 500 chars. Tests verify the refusal.
 
@@ -160,7 +160,7 @@ Legal pack, not engineering. Signable Data Processing Agreement; named sub-proce
 
 - **API key** never logged, never serialised. Validated at adapter construction; rejected if empty / placeholder.
 - **Cache HMAC secret** lives in the OS keyring; loaded once per process; never written to disk; never appears in error messages. The wrapping `CacheSecret` value object exists to keep the use case layer free of raw `bytes` plumbing.
-- **OIDC token** (v0.6.0) is fetched once at startup for identity resolution and discarded.
+- **No OIDC token** is fetched. In GitHub Actions the actor comes from environment variables, with medium confidence.
 - **Ed25519 receipt signing key** (v0.6.0) is generated lazily, stored in the OS keyring (`spectra-receipt-key`) — never serialised in plaintext on disk; the public PEM at `~/.config/spectra/receipt.pub` is the only on-disk material.
 - **Ed25519 waiver-approver key** (v0.6.0) is registered via `spectra approver register`; private key stays in the approver's environment, public key recorded in the policy.
 

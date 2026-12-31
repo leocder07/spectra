@@ -102,7 +102,9 @@ class KeyringSecretAdapter:
             self._backend.set_password(_SERVICE, self._uid, value.hex())
         except Exception as exc:
             raise _spec_010_keyring(exc) from exc
-        return CacheSecret(value=value)
+        # Another first run may have stored its own secret meanwhile. Use what
+        # the keyring kept, or this run's rows would look tampered with later.
+        return self._read_existing() or CacheSecret(value=value)
 
     @property
     def backend_name(self) -> str:

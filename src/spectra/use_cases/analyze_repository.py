@@ -2111,9 +2111,18 @@ def _apply_severity_adjustments(
 ) -> tuple[Finding, ...]:
     """Apply severity overrides from critique agent."""
     adj_map = _build_severity_map(critique)
-    if not adj_map:
-        return findings
-    return tuple(_adjust_finding(f, adj_map) for f in findings)
+    confirmed = _collect_confirmed_ids(critique)
+    adjusted = (_adjust_finding(f, adj_map) for f in findings)
+    return tuple(f.model_copy(update={"validated_by_critique": True}) if f.id in confirmed else f for f in adjusted)
+
+
+def _collect_confirmed_ids(critique: dict[str, object]) -> set[str]:
+    """Return the findings the critique checked and kept as they were."""
+    return {
+        str(entry["id"])
+        for entry in _as_list(critique.get("validated_findings"))
+        if isinstance(entry, dict) and "id" in entry and entry.get("validated") is not False
+    }
 
 
 def _build_severity_map(critique: dict[str, object]) -> dict[str, str]:

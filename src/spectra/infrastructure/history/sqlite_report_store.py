@@ -36,6 +36,7 @@ from spectra.infrastructure.history.migrations_runner import (
     list_migrations,
     read_migration_sql,
 )
+from spectra.infrastructure.private_file import prepare_private_file
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -61,7 +62,6 @@ def apply_migrations(db_path: Path) -> tuple[str, ...]:
     Each migration runs inside a transaction; failure rolls back so a
     half-applied schema cannot persist.
     """
-    db_path.parent.mkdir(parents=True, exist_ok=True)
     applied: list[str] = []
     with closing(_connect(db_path)) as conn, conn:
         conn.execute(_CREATE_SCHEMA_MIGRATIONS)
@@ -106,6 +106,7 @@ def _connect(db_path: Path) -> _sqlite.Connection:
     ``self._lock`` so concurrent ``store`` / ``latest`` invocations are
     serialised at the Python level.
     """
+    prepare_private_file(db_path)
     conn = _sqlite.connect(str(db_path), isolation_level=None, check_same_thread=False)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -137,7 +138,6 @@ class SqliteReportStoreAdapter:
     def __init__(self, db_path: Path) -> None:
         """Open ``db_path`` (auto-create parent dirs); migrations must be applied first."""
         self._db_path = db_path
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = _connect(db_path)
         self._lock = threading.Lock()
 

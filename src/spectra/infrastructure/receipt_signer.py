@@ -162,13 +162,24 @@ class ReceiptSigner:
 
     def _ensure_keypair(self) -> Ed25519PrivateKey:
         """Load the stored keypair or mint a fresh one."""
-        existing = self._keystore.load_private_key()
-        if existing is not None:
-            return existing
-        fresh = Ed25519PrivateKey.generate()
-        self._keystore.save_private_key(fresh)
-        self._keystore.write_public_key(fresh.public_key())
-        return fresh
+        key = self._keystore.load_private_key()
+        if key is None:
+            fresh = Ed25519PrivateKey.generate()
+            self._keystore.save_private_key(fresh)
+            # Another first run may have stored its key meanwhile; use the kept one.
+            key = self._keystore.load_private_key() or fresh
+        self._publish(key.public_key())
+        return key
+
+    def _publish(self, public_key: Ed25519PublicKey) -> None:
+        """Write the public key when the file is missing or holds another key.
+
+        Without it nobody can check the receipts this run signs.
+        """
+        stored = self._keystore.public_key_pem()
+        written = _load_public_key(stored) if stored else None
+        if written is None or _fingerprint(written) != _fingerprint(public_key):
+            self._keystore.write_public_key(public_key)
 
 
 def _dump_report(report: AnalysisReport) -> Mapping[str, object]:

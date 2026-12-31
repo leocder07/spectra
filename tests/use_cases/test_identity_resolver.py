@@ -46,7 +46,7 @@ class TestResolveActorPrecedence:
         assert ident.actor == "ci@build"
         assert ident.source == "env"
 
-    def test_oidc_takes_precedence_over_git_when_in_ci(
+    def test_ci_run_takes_precedence_over_git(
         self,
         monkeypatch: pytest.MonkeyPatch,
         clean_env: None,
@@ -56,10 +56,19 @@ class TestResolveActorPrecedence:
         monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
         with patch("spectra.use_cases.identity_resolver._git_email", return_value="bob@laptop"):
             ident = resolve_actor()
-        assert ident.source == "oidc"
-        assert ident.confidence == "high"
+        assert ident.source == "env"
+        assert ident.confidence == "medium"
         assert "leocder07/spectra" in ident.actor
         assert "main" in ident.actor
+
+    def test_blank_name_falls_through(self, monkeypatch: pytest.MonkeyPatch, clean_env: None) -> None:
+        monkeypatch.setenv("SPECTRA_ACTOR", "  ")
+        with patch("spectra.use_cases.identity_resolver._git_email", return_value="dev@laptop"):
+            assert resolve_actor().actor == "dev@laptop"
+
+    def test_long_name_is_cut(self, monkeypatch: pytest.MonkeyPatch, clean_env: None) -> None:
+        monkeypatch.setenv("SPECTRA_ACTOR", "a" * 500)
+        assert resolve_actor().actor == "a" * 200
 
     def test_git_email_fallback(self, monkeypatch: pytest.MonkeyPatch, clean_env: None) -> None:
         with patch("spectra.use_cases.identity_resolver._git_email", return_value="dev@laptop"):
