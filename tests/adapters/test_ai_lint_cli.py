@@ -117,3 +117,13 @@ def test_wrapping_cannot_create_a_workflow_command(tmp_path: Path) -> None:
     assert "::stop-commands" in result.output
     assert not any(line.lstrip().startswith("::") for line in result.output.splitlines())
     assert "##[" not in result.output
+
+
+def test_unreadable_folder_exits_two(tmp_path: Path) -> None:
+    def fail(_root: str) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    ai_lint_cli.set_ai_lint_runner(fail)
+    result = CliRunner().invoke(app, ["ai-lint", str(tmp_path)])
+    assert result.exit_code == 2
+    assert "Permission denied" in result.output

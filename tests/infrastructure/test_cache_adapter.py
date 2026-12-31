@@ -40,12 +40,12 @@ def _peek_connect(path: Path, secret: bytes | None = None):
     """Open ``path`` for direct inspection with the right backend.
 
     Roadmap #13 — when the cache adapter is constructed with a secret AND
-    pysqlcipher3 is available, the on-disk file is encrypted. Tests that
+    sqlcipher3 is available, the on-disk file is encrypted. Tests that
     poke at the file directly (tamper, schema inspection) need to use the
     same backend with the same key to read it back.
     """
     if secret is not None and is_sqlcipher_available():
-        from pysqlcipher3 import dbapi2 as _cipher  # type: ignore[import-untyped]
+        from sqlcipher3 import dbapi2 as _cipher  # type: ignore[import-untyped]
 
         from spectra.entities.models import CacheSecret
         from spectra.infrastructure.cache_adapter import _derive_encryption_key
