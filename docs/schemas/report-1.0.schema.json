@@ -2,6 +2,44 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/leocder07/spectra/main/docs/schemas/report-1.0.schema.json",
   "$defs": {
+    "AgentRecord": {
+      "properties": {
+        "role": {
+          "enum": [
+            "meta_prompter",
+            "architecture",
+            "security",
+            "quality",
+            "documentation",
+            "dependency",
+            "performance",
+            "critique"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "title": "Effort",
+          "type": "string"
+        },
+        "prompt_hash": {
+          "title": "Prompt Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "model",
+        "effort",
+        "prompt_hash"
+      ],
+      "title": "AgentRecord",
+      "type": "object"
+    },
     "AgentScanFinding": {
       "properties": {
         "rule_id": {
@@ -282,6 +320,51 @@
         "public_key_fingerprint"
       ],
       "title": "ScanReceipt",
+      "type": "object"
+    },
+    "ScanRecord": {
+      "properties": {
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit"
+        },
+        "files_match_commit": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Files Match Commit"
+        },
+        "spectra_version": {
+          "title": "Spectra Version",
+          "type": "string"
+        },
+        "agents": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AgentRecord"
+          },
+          "title": "Agents",
+          "type": "array"
+        }
+      },
+      "required": [
+        "spectra_version"
+      ],
+      "title": "ScanRecord",
       "type": "object"
     },
     "ScoreCard": {
@@ -603,6 +686,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/CostLimitStop"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "scan_record": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ScanRecord"
         },
         {
           "type": "null"

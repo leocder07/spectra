@@ -57,6 +57,7 @@ Fields to rely on:
 | `is_compromised` | `true` when a prompt injection was reported. Do not trust the grade |
 | `cost_stop` | Set when a cost limit left agents out |
 | `ai_lint` | Findings of the fixed AI-workflow rules. They do not change the score. `null` means the check did not run, or the report is public |
+| `scan_record` | What was scanned, and by what. See [below](#the-scan-record) |
 | `receipt` | The signature, or `null` when none could be made |
 
 In a finding:
@@ -67,10 +68,27 @@ In a finding:
   severity in one file share it.
 - `validated_by_critique` says that the critique agent reviewed the finding.
 
+### The scan record
+
+| Field | Meaning |
+|---|---|
+| `commit` | The commit that was checked out when the scan started. `null` when git could not name it |
+| `files_match_commit` | `true`: every scanned file is the committed one (line endings aside), and none is missing. `false`: something differs, so the commit alone does not describe the scan. `null`: Spectra could not tell, for example with Git LFS files or submodules |
+| `spectra_version` | The version that wrote the report |
+| `agents` | For each agent whose answer is part of the report: `role`, `model`, `effort` and `prompt_hash`, a hash of its fixed instructions |
+
+On a GitHub pull request the commit is usually the temporary merge commit that
+`actions/checkout` creates, not the last commit of the branch.
+
+An answer can come from the cache of an earlier scan. That only happens when the
+files, models, effort levels and Spectra version are the same, so the record holds
+for it too.
+
 ### Reading a report safely
 
 1. Check that `format_version` starts with `1.`, and ignore fields you don't know.
 2. Check `is_compromised`, `is_degraded` and `validation_status` before the grade.
+   To tie the grade to a commit, `files_match_commit` must be `true`.
 3. If the report came from someone else, run `spectra verify`.
 
 ### Changing the report format
@@ -104,7 +122,8 @@ changed it since. It does not prove:
 
 - **who holds the key.** Each machine makes its own key, so get the public key from
   the signer in a way you trust.
-- **which commit was scanned.** The report does not record it yet.
+- **that the commit is real.** The scan record says which commit the signer's machine
+  had checked out. Compare it with the repository yourself.
 - **that the findings are right.**
 
 A machine without a system keyring, such as most CI runners, writes a report without
