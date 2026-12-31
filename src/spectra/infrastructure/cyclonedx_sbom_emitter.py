@@ -12,26 +12,31 @@ The emitter targets the load-bearing fields auditors and SCA tools
 read first:
 
 - ``bomFormat`` + ``specVersion`` + ``serialNumber`` + ``version`` —
-  document identity. ``serialNumber`` is a stable URN (uuid4) per
-  emission so consumers can dedupe.
-- ``metadata.tools`` — Spectra's own provenance (version, vendor).
+  document identity. ``serialNumber`` is a new random URN for
+  each file written, as the schema asks.
+- ``metadata.tools`` — the Spectra version that wrote the file.
 - ``metadata.component`` — root component representing the analysed
   repo (so the SBOM is self-describing).
-- ``components[]`` — the dependency rows, each with a ``purl``
-  (canonical identity) and ``evidence.identity`` proving where in
-  the source we found the declaration.
+- ``components[]`` — one row per ``purl``, because ``bom-ref`` must be
+  unique. ``evidence.identity`` lists every manifest that declares it.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from typing import TYPE_CHECKING
+from urllib.parse import quote
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from spectra.entities.sbom import SbomComponent, SbomManifest
+
+_GITHUB_REPO = re.compile(
+    r"^(?:https://(?:[^/@]*@)?|ssh://git@|git@)github\.com[:/]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", re.IGNORECASE
+)
 
 
 class CycloneDxSbomEmitter:
@@ -44,7 +49,7 @@ class CycloneDxSbomEmitter:
         choosing a sibling-of-report path (``<report>.cdx.json``).
         """
         doc = self._build_document(manifest)
-        out_path.write_text(json.dumps(doc, indent=2, sort_keys=False))
+        out_path.write_text(json.dumps(doc, indent=2, sort_keys=False), encoding="utf-8")
 
     def _build_document(self, manifest: SbomManifest) -> dict[str, object]:
         return {
@@ -53,19 +58,17 @@ class CycloneDxSbomEmitter:
             "serialNumber": f"urn:uuid:{uuid.uuid4()}",
             "version": 1,
             "metadata": self._build_metadata(manifest),
-            "components": [self._build_component(c) for c in manifest.components],
+            "components": self._build_components(manifest.components),
         }
 
     def _build_metadata(self, manifest: SbomManifest) -> dict[str, object]:
         return {
             "timestamp": manifest.generated_at.isoformat(),
-            "tools": [
-                {
-                    "vendor": "Anthropic",
-                    "name": "spectra-ai",
-                    "version": manifest.spectra_version,
-                },
-            ],
+            "tools": {
+                "components": [
+                    {"type": "application", "name": "spectra-ai", "version": manifest.spectra_version},
+                ],
+            },
             "component": {
                 "type": "application",
                 "name": manifest.repo_name,
@@ -76,15 +79,23 @@ class CycloneDxSbomEmitter:
     @staticmethod
     def _root_purl(manifest: SbomManifest) -> str:
         # The analysed repo is itself a "component" in CycloneDX terms.
-        # We synthesise a purl from the repo URL when it's a git URL,
-        # otherwise fall back to a generic local-source purl.
-        if manifest.repo_url.startswith(("https://github.com/", "git@github.com:")):
-            slug = manifest.repo_name.replace(" ", "-").lower()
-            return f"pkg:github/{slug}"
-        return f"pkg:generic/{manifest.repo_name}"
+        # GitHub URLs have their own purl type; anything else is generic.
+        github = _GITHUB_REPO.match(manifest.repo_url)
+        if github:
+            return f"pkg:github/{github[1]}/{github[2]}".lower()
+        return f"pkg:generic/{quote(manifest.repo_name, safe='')}"
+
+    def _build_components(self, components: tuple[SbomComponent, ...]) -> list[dict[str, object]]:
+        """Join the components that share a purl, keeping every manifest path."""
+        paths: dict[str, dict[str, None]] = {}
+        first: dict[str, SbomComponent] = {}
+        for component in components:
+            first.setdefault(component.purl, component)
+            paths.setdefault(component.purl, {})[component.evidence_path] = None
+        return [self._build_component(c, tuple(paths[purl])) for purl, c in first.items()]
 
     @staticmethod
-    def _build_component(component: SbomComponent) -> dict[str, object]:
+    def _build_component(component: SbomComponent, paths: tuple[str, ...]) -> dict[str, object]:
         row: dict[str, object] = {
             "type": "library",
             "bom-ref": component.purl,
@@ -94,13 +105,7 @@ class CycloneDxSbomEmitter:
                 "identity": {
                     "field": "purl",
                     "confidence": 1.0,
-                    "methods": [
-                        {
-                            "technique": "manifest-analysis",
-                            "confidence": 1.0,
-                            "value": component.evidence_path,
-                        },
-                    ],
+                    "methods": [{"technique": "manifest-analysis", "confidence": 1.0, "value": path} for path in paths],
                 },
             },
         }
