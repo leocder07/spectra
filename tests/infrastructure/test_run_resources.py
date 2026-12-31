@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from spectra.adapters.analyze_options import AnalyzeOptions
 from spectra.entities.errors import AgentError
 from spectra.infrastructure.main import _run_analysis
 from spectra.infrastructure.run_resources import RunResources
@@ -108,7 +109,7 @@ class TestRunAnalysisCleanup:
             patch(f"{main}._build_cost_tracker", return_value=tracker),
             pytest.raises(AgentError, match="SPEC-012"),
         ):
-            await _run_analysis(str(repo), str(repo.parent / "out.html"), no_memory=True)
+            await _run_analysis(AnalyzeOptions(str(repo), str(repo.parent / "out.html"), no_memory=True))
 
         for closable in (store, tracker, cache, adapter):
             closable.close.assert_called_once_with()
@@ -122,6 +123,6 @@ class TestRunAnalysisCleanup:
             patch(f"{main}._provision_cache", side_effect=RuntimeError("cannot open")),
             pytest.raises(RuntimeError, match="cannot open"),
         ):
-            await _run_analysis(str(repo), str(repo.parent / "out.html"))
+            await _run_analysis(AnalyzeOptions(str(repo), str(repo.parent / "out.html")))
 
         adapter.close.assert_awaited_once_with()
