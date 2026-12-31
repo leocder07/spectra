@@ -264,8 +264,13 @@ def _sanitize_summary(description: str) -> str | None:
 
 
 def _keep_in_code_span(text: str) -> str:
-    """Swap backticks and line breaks, which would end an inline code span."""
-    return re.sub(r"[\r\n]+", " ", text).replace("`", _BACKTICK_REPLACEMENT)
+    """Swap backticks and line breaks, which would end an inline code span.
+
+    Invisible characters are spelled out: one of them can make ``gpj.exe``
+    read as another file name.
+    """
+    visible = _INVISIBLE_CHARS.sub(lambda m: f"<U+{ord(m.group()):04X}>", text)
+    return re.sub(r"[\r\n]+", " ", visible).replace("`", _BACKTICK_REPLACEMENT)
 
 
 def _sanitize_file_path(path: str) -> str:
@@ -397,10 +402,13 @@ def _render_ai_lint_finding(finding: AgentScanFinding) -> str:
 def _render_empty(report: AnalysisReport) -> str:
     """Render the comment body for a report with zero scored findings."""
     ai_lint = _render_ai_lint_block(report)
-    label = "No scored findings" if ai_lint else "No findings"
+    withheld = report.score_card.total_findings
+    label = "✓ No scored findings" if ai_lint else "✓ No findings"
+    if withheld:
+        label = f"⚠ {withheld} findings are left out, because this is a public report"
     body = [
         *_render_header(report),
-        f"✓ {label} — Spectra v{__version__}",
+        f"{label} — Spectra v{__version__}",
         *ai_lint,
     ]
     return "\n".join(body) + "\n"

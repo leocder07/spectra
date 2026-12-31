@@ -1,0 +1,83 @@
+"""What the report concludes from the text of a finding."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from spectra.entities.models import DimensionScore, FileLocation, Finding
+from spectra.infrastructure import report_adapter
+from spectra.infrastructure.report_adapter import _dd_compliance_mapping, _license_compliance, _separate_strengths
+from spectra.use_cases.analyze_repository import _finalize_scorecard
+
+_TEMPLATES = Path(report_adapter.__file__).parent.parent / "templates"
+
+
+def _finding(description: str, severity: str = "high") -> Finding:
+    return Finding(
+        id="F-1",
+        dimension="security",
+        severity=severity,
+        title="t",
+        description=description,
+        location=FileLocation(file_path="a.py", line_start=1),
+        recommendation="r",
+        agent_role="security",
+        confidence=0.9,
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "in_2021", "in_2025"),
+    [("A03:2021 Injection", 1, 0), ("A03:2025 Supply chain", 0, 1), ("A03 Injection", 1, 0), ("model BA033", 0, 0)],
+)
+def test_owasp_code_counts_for_its_own_edition(text: str, in_2021: int, in_2025: int) -> None:
+    result = _dd_compliance_mapping((_finding(text),))
+
+    assert result["owasp_covered_count"] == in_2021
+    assert result["owasp_2025_covered_count"] == in_2025
+
+
+@pytest.mark.parametrize("text", ["the committee limits access", "permit missing", "submits a form"])
+def test_a_word_that_contains_a_license_name_is_not_a_license(text: str) -> None:
+    assert _license_compliance((_finding(text),))["total_mentions"] == 0
+
+
+def test_a_license_name_is_found() -> None:
+    assert _license_compliance((_finding("ships under MIT."),))["licenses_found"] == {"MIT": 1}
+
+
+def test_a_denied_strength_is_an_issue() -> None:
+    praise = _finding("Input handling is properly validated", severity="info")
+    problem = _finding("Input handling is not properly validated", severity="info")
+
+    strengths, issues = _separate_strengths((praise, problem))
+
+    assert (strengths, issues) == ([praise], [problem])
+
+
+def test_huge_numbers_in_text_are_ignored() -> None:
+    assert not report_adapter._CWE_RE.findall("CWE-" + "9" * 5000)
+
+
+def test_grade_matches_the_score_that_is_shown() -> None:
+    dimension = DimensionScore(dimension="security", score=94.97, grade="A", findings_count=0, weight=1.0)
+
+    card = _finalize_scorecard([dimension], [])
+
+    assert (card.overall_score, card.overall_grade) == (95.0, "A+")
+
+
+def test_public_page_says_when_nothing_checked_the_findings() -> None:
+    page = (_TEMPLATES / "report_public.html.j2").read_text()
+
+    assert 'report.validation_status != "validated"' in page
+
+
+def test_report_loads_no_script_from_elsewhere_and_prints_final_numbers() -> None:
+    page = (_TEMPLATES / "report_confidential.html.j2").read_text()
+
+    assert not re.search(r"<script[^>]+src=", page)
+    assert not re.search(r'class="counter-animate"[^>]*>0<', page)

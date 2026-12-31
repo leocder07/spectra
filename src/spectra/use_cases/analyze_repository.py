@@ -2225,9 +2225,10 @@ def _finalize_scorecard(
     """Compute overall score and build the ScoreCard."""
     # Weights are rounded, so after an agent failure they can sum to just over 1.
     total_weight = sum(d.weight for d in dimensions) or 1.0
-    overall = sum(d.score * d.weight for d in dimensions) / total_weight
+    # Grade the score that is shown: 94.97 is printed as 95.0, which is an A+.
+    overall = round(sum(d.score * d.weight for d in dimensions) / total_weight, 1)
     return ScoreCard(
-        overall_score=round(overall, 1),
+        overall_score=overall,
         overall_grade=score_to_grade(overall),
         dimensions=tuple(dimensions),
         total_findings=len(findings),

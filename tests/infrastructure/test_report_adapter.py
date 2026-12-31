@@ -33,6 +33,7 @@ from spectra.infrastructure.report_adapter import (
     _compute_file_concentration,
     _compute_issue_concentration,
     _compute_roi,
+    _concentration,
     _concentration_rating,
     _critical_count,
     _critical_findings_score,
@@ -45,7 +46,6 @@ from spectra.infrastructure.report_adapter import (
     _dimension_hours,
     _format_duration,
     _format_token_count,
-    _gini_coefficient,
     _grade_class,
     _investment_readiness_score,
     _ir_rating,
@@ -1184,39 +1184,23 @@ class TestComputeIssueConcentration:
         assert len(result["hotspots"]) <= 10
 
 
-# ── Gini Coefficient ─────────────────────────────────────────
+# ── Concentration ────────────────────────────────────────────
 
 
-class TestGiniCoefficient:
-    def test_empty_list(self):
-        assert _gini_coefficient([]) == 0.0
-
-    def test_all_zeros(self):
-        assert _gini_coefficient([0, 0, 0]) == 0.0
-
-    def test_equal_distribution(self):
-        result = _gini_coefficient([5, 5, 5, 5])
-        assert abs(result) < 0.01
-
-    def test_maximum_inequality(self):
-        result = _gini_coefficient([0, 0, 0, 100])
-        assert result > 0.5
-
-    def test_single_value(self):
-        result = _gini_coefficient([10])
-        assert abs(result) < 0.01
-
-    def test_two_equal_values(self):
-        result = _gini_coefficient([5, 5])
-        assert abs(result) < 0.01
-
-    def test_two_unequal_values(self):
-        result = _gini_coefficient([1, 99])
-        assert result > 0.3
-
-    def test_returns_float(self):
-        result = _gini_coefficient([1, 2, 3])
-        assert isinstance(result, float)
+class TestConcentration:
+    @pytest.mark.parametrize(
+        ("counts", "expected"),
+        [
+            ([], 0.0),
+            ([1], 0.0),
+            ([1, 1, 1, 1], 0.0),
+            ([10], 1.0),
+            ([5, 5], 4 / 9),
+            ([1, 99], 0.98),
+        ],
+    )
+    def test_is_the_chance_that_two_findings_share_a_file(self, counts, expected):
+        assert _concentration(counts) == pytest.approx(expected)
 
 
 # ── Concentration Rating ────────────────────────────────────────
@@ -1950,43 +1934,10 @@ class TestOWASP2025Coverage:
         result = _dd_compliance_mapping(())
         assert result["owasp_2025_covered_count"] == 0
 
-    def test_2024_category_detected(self):
-        finding = _make_finding(desc="A03 injection vulnerability", line=1)
+    def test_2025_category_detected(self):
+        finding = _make_finding(desc="A03:2025 supply chain failure", line=1)
         result = _dd_compliance_mapping((finding,))
         assert result["owasp_2025_covered_count"] >= 1
-
-
-# ── Parametrized Gini Coefficient ────────────────────────────
-
-
-class TestGiniCoefficientParametrized:
-    @pytest.mark.parametrize(
-        ("values", "expected_min", "expected_max"),
-        [
-            ([], 0.0, 0.0),
-            ([1], -0.01, 0.01),
-            ([1, 1], -0.01, 0.01),
-            ([1, 100], 0.3, 1.0),
-            ([50, 50, 50], -0.01, 0.01),
-            ([0, 0, 0, 100], 0.5, 1.0),
-            ([10, 10, 10, 10, 10], -0.01, 0.01),
-            ([1, 2, 3, 4, 5], 0.1, 0.5),
-        ],
-    )
-    def test_gini_range(self, values, expected_min, expected_max):
-        result = _gini_coefficient(values)
-        assert expected_min <= result <= expected_max
-
-    def test_gini_returns_float(self):
-        assert isinstance(_gini_coefficient([1, 2, 3]), float)
-
-    def test_gini_all_same_large(self):
-        result = _gini_coefficient([42] * 100)
-        assert abs(result) < 0.01
-
-    def test_gini_extreme_inequality(self):
-        result = _gini_coefficient([0] * 99 + [1000])
-        assert result > 0.9
 
 
 # ── SOC2 with all zero findings ─────────────────────────────
