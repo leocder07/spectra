@@ -301,7 +301,7 @@ class LLMGateway(Protocol):
 
 ### `GitPort`
 
-Port for repository operations. Implemented by `GitAdapter` using GitPython.
+Port for repository operations. Implemented by `GitAdapter` with the `git` command.
 
 ```python
 class GitPort(Protocol):
