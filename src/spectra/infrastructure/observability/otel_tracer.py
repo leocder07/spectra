@@ -31,6 +31,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import StatusCode
 
 from spectra.use_cases.interfaces import Span
 
@@ -149,8 +150,13 @@ class _RedactingSpan:
         self._span.add_event(name, cast("Attributes", cleaned))
 
     def record_exception(self, exc: BaseException) -> None:
-        """Record an exception under the standard OTel ``exception`` event."""
-        self._span.record_exception(exc)
+        """Record the type of an exception and mark the span as failed.
+
+        The message and the stack trace stay here: they can quote source
+        code, a file path or a login.
+        """
+        self._span.add_event("exception", {"exception.type": type(exc).__qualname__})
+        self._span.set_status(StatusCode.ERROR, type(exc).__qualname__)
 
 
 # ── Tracer adapters ──────────────────────────────────────────
@@ -178,13 +184,19 @@ class _BaseOtelTracerAdapter:
 
         Initial attributes pass through ``drop_sensitive_attributes`` so
         a careless caller cannot leak code/secrets at construction time.
-        Exceptions inside the body are auto-recorded by OTel via
-        ``set_status(StatusCode.ERROR)`` — the wrapper does not need to
-        re-implement it.
+        OTel's own exception recording is off because it exports the message
+        and the stack trace; the wrapper records the type.
         """
         cleaned = drop_sensitive_attributes(attributes) if attributes else None
-        with self._tracer.start_as_current_span(name, attributes=cleaned) as otel_span:
-            yield _RedactingSpan(otel_span)
+        with self._tracer.start_as_current_span(
+            name, attributes=cleaned, record_exception=False, set_status_on_exception=False
+        ) as otel_span:
+            span = _RedactingSpan(otel_span)
+            try:
+                yield span
+            except Exception as exc:
+                span.record_exception(exc)
+                raise
 
 
 class OtelTracerAdapter(_BaseOtelTracerAdapter):

@@ -58,7 +58,7 @@ class Store:
         """Write one run's responses in the format ``responses`` reads."""
         payload = {role: r.model_dump(exclude_defaults=True) for role, r in responses.items()}
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        write_result(path, json.dumps(payload, indent=2) + "\n")
 
     def responses_path(self, name: str, case: Case, variant: Variant) -> Path:
         """Path of one run's responses."""
@@ -75,8 +75,17 @@ class Store:
         return case
 
 
+def write_result(path: Path, text: str) -> None:
+    """Write ``text``, but never through a link to a file somewhere else."""
+    if path.is_symlink():
+        raise EvalError(f"{path} is a symbolic link; remove it first")
+    path.write_text(text, encoding="utf-8")
+
+
 def _read(path: Path) -> str:
     try:
         return path.read_text("utf-8")
     except FileNotFoundError as exc:
         raise EvalError(f"missing file: {path}") from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise EvalError(f"cannot read {path}: {exc}") from exc

@@ -52,7 +52,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from spectra.entities.enums import AgentRole, PipelineState
-from spectra.entities.models import AgentOutput, BatchPrompt
+from spectra.entities.models import AgentOutput, BatchPrompt, CacheUsage
 from spectra.use_cases.cost_gate import CostGate, MeteredAgent
 from spectra.use_cases.interfaces import RateCoordinatorPort
 
@@ -118,7 +118,7 @@ async def run_specialists(
         # gate; it must precede the agent.run so we never burn the slot
         # on a request that would have queued behind the cap anyway.
         async with semaphore:
-            await _gate_rate(rate_coordinator)
+            await gate_rate(rate_coordinator)
             return await asyncio.wait_for(
                 agent.run(prompt),
                 timeout=timeout_seconds,
@@ -151,7 +151,7 @@ def _to_exception_results(
     return results
 
 
-async def _gate_rate(rate_coordinator: RateCoordinatorPort | None) -> None:
+async def gate_rate(rate_coordinator: RateCoordinatorPort | None) -> None:
     """Await one token from the coordinator, or return immediately when unwired.
 
     Centralised so every runner has one canonical seam for the
@@ -211,7 +211,7 @@ async def _run_one_batch(
 ) -> AgentOutput:
     """Acquire the semaphore + rate token, then run a batched call with timeout."""
     async with config.semaphore:
-        await _gate_rate(config.rate_coordinator)
+        await gate_rate(config.rate_coordinator)
         return await asyncio.wait_for(agent.run(prompt), timeout=config.timeout_seconds)
 
 
@@ -270,6 +270,10 @@ def merge_batches(
         tokens_used=sum(o.tokens_used for o in outputs),
         duration_seconds=sum(o.duration_seconds for o in outputs),
         raw_response="{}",
+        cache_usage=CacheUsage(
+            read_tokens=sum(o.cache_usage.read_tokens for o in outputs),
+            creation_tokens=sum(o.cache_usage.creation_tokens for o in outputs),
+        ),
     )
 
 

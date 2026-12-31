@@ -13,7 +13,7 @@ from collections.abc import Callable, Coroutine
 
 from spectra.entities.errors import SpectraRetryError
 from spectra.entities.models import CacheUsage
-from spectra.use_cases.interfaces import LLMGateway
+from spectra.use_cases.interfaces import LLMGateway, RateCoordinatorPort
 
 __all__ = ["RetryDecorator", "SpectraRetryError"]
 
@@ -33,6 +33,7 @@ class RetryDecorator:
         inner: LLMGateway,
         max_retries: int = 3,
         backoff_base: float = 1.0,
+        rate_coordinator: RateCoordinatorPort | None = None,
     ) -> None:
         """Initialize the retry wrapper.
 
@@ -40,10 +41,13 @@ class RetryDecorator:
             inner: Underlying LLM gateway to wrap.
             max_retries: Maximum number of retry attempts.
             backoff_base: Base delay in seconds (doubles each attempt).
+            rate_coordinator: Request limit to respect before each retry. The
+                pipeline already took a token for the first attempt.
         """
         self._inner = inner
         self._max_retries = max_retries
         self._backoff_base = backoff_base
+        self._rate_coordinator = rate_coordinator
 
     @property
     def last_usage(self) -> tuple[int, int]:
@@ -114,4 +118,6 @@ class RetryDecorator:
                     delay = self._backoff_base * (2**attempt)
                     jitter = random.uniform(0, delay * 0.5)  # noqa: S311
                     await asyncio.sleep(delay + jitter)
+                    if self._rate_coordinator is not None:
+                        await self._rate_coordinator.acquire(1)
         raise last_error

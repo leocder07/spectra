@@ -11,7 +11,6 @@ adapter's ``INSERT OR IGNORE`` makes replays a free no-op (ADR-025).
 
 from __future__ import annotations
 
-import hashlib
 from datetime import UTC
 
 import pytest
@@ -198,40 +197,24 @@ class TestBuildWaiverAddedEvent:
 
 
 class TestBuildAdrIngestedEvent:
-    def test_id_is_sha256_of_adr_path(self) -> None:
-        path = "docs/architecture/adr/ADR-025-memory-port.md"
-        event = build_adr_ingested_event(
-            adr_path=path,
-            title="ADR-025: Memory Port",
-            status="Proposed",
-            date="2026-05-04",
-            body_excerpt="...",
-            repo_url="r",
-            actor="x",
-        )
-        expected = f"adr:{hashlib.sha256(path.encode('utf-8')).hexdigest()[:16]}"
-        assert event.id == expected
-
-    def test_id_stable_across_calls_with_same_path(self) -> None:
-        a = build_adr_ingested_event(
-            adr_path="docs/architecture/adr/ADR-001.md",
+    @staticmethod
+    def _event(status: str) -> MemoryEvent:
+        return build_adr_ingested_event(
+            adr_path="docs/adr/ADR-001.md",
             title="A",
-            status="Accepted",
+            status=status,
             date="2026-01-01",
             body_excerpt="",
             repo_url="r",
             actor="x",
         )
-        b = build_adr_ingested_event(
-            adr_path="docs/architecture/adr/ADR-001.md",
-            title="A different title",  # title change does NOT change id
-            status="Superseded",
-            date="2026-02-02",
-            body_excerpt="...",
-            repo_url="r",
-            actor="x",
-        )
-        assert a.id == b.id
+
+    def test_unchanged_file_keeps_its_id(self) -> None:
+        assert self._event("Accepted").id == self._event("Accepted").id
+
+    def test_edited_file_gets_a_new_id(self) -> None:
+        """Memory ignores an id it already has, so the edit would be lost."""
+        assert self._event("Accepted").id != self._event("Superseded").id
 
     def test_payload_carries_path_title_status_date_excerpt(self) -> None:
         event = build_adr_ingested_event(

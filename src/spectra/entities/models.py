@@ -16,6 +16,7 @@ from __future__ import annotations
 import bisect
 import secrets
 from datetime import UTC, datetime, timedelta
+from hashlib import blake2b
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -504,6 +505,16 @@ class AnalysisReport(BaseModel, frozen=True):
         return sum(1 for f in self.findings if f.is_critical())
 
 
+def alert_key(finding: Finding) -> str:
+    """Return a hash that names ``finding`` across scans, without its text.
+
+    Line numbers are left out because they move with every edit.
+    """
+    name = finding.rule_id or finding.title.strip().lower()
+    text = "\0".join((finding.dimension, finding.location.file_path, name))
+    return blake2b(text.encode("utf-8", "replace"), digest_size=8).hexdigest()
+
+
 class ReportSummary(BaseModel, frozen=True):
     """Per-scan summary persisted in the history store (ADR-022 §1, #25).
 
@@ -536,6 +547,9 @@ class ReportSummary(BaseModel, frozen=True):
         validation_status: Trust stamp (validated / quick-mode / etc).
         duration_seconds: Wall-clock pipeline duration.
         cost_usd: Estimated USD cost.
+        alert_keys: One hash per critical or high finding, so the next scan
+            only alerts about new ones. ``None`` in rows from v0.9.7 and
+            earlier.
     """
 
     model_config = ConfigDict(frozen=True, protected_namespaces=())
@@ -558,6 +572,7 @@ class ReportSummary(BaseModel, frozen=True):
     validation_status: ValidationStatus = "validated"
     duration_seconds: float = Field(ge=0.0)
     cost_usd: float = Field(ge=0.0)
+    alert_keys: tuple[str, ...] | None = None
 
     @classmethod
     def from_report(
@@ -609,6 +624,7 @@ class ReportSummary(BaseModel, frozen=True):
             validation_status=report.validation_status,
             duration_seconds=report.analysis_duration_seconds,
             cost_usd=report.total_cost_usd,
+            alert_keys=tuple(sorted({alert_key(f) for f in report.findings if f.severity in ("critical", "high")})),
         )
 
 
@@ -740,7 +756,7 @@ class CacheStats(BaseModel, frozen=True):
     """Aggregate cache metrics surfaced by ``CachePort.stats``.
 
     Attributes:
-        total_entries: Row count in ``findings_cache``.
+        total_entries: Rows of saved results in all three caches.
         total_repos: Distinct ``repo_signature`` values present.
         db_size_bytes: On-disk size of ``cache.db``.
         hit_rate_last_100: Rolling cache hit rate over the last 100 lookups.

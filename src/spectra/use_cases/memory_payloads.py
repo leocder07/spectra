@@ -174,8 +174,13 @@ def build_adr_ingested_event(
     repo_url: str,
     actor: str,
 ) -> MemoryEvent:
-    """Build an ``adr_ingested`` event. ``id = f"adr:{sha256(adr_path)[:16]}"``."""
-    digest = hashlib.sha256(adr_path.encode("utf-8")).hexdigest()[:16]
+    """Build an ``adr_ingested`` event. one per version of the file.
+
+    The hash covers the content too: memory ignores an ``id`` it already has,
+    so an edited ADR would otherwise keep its first title and status.
+    """
+    version = "\0".join((adr_path, title, status, date or "", body_excerpt))
+    digest = hashlib.sha256(version.encode("utf-8", "replace")).hexdigest()[:16]
     payload: AdrIngestedPayload = {
         "adr_path": adr_path,
         "title": title,

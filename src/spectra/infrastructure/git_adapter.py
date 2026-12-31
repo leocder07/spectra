@@ -210,6 +210,16 @@ def _warn_unlisted(exc: OSError) -> None:
     _LOG.warning("Folder not readable, so it is not reviewed: %s", exc.filename)
 
 
+def _is_text_name(path: Path) -> bool:
+    """Return False for a name that is not UTF-8: no request or report can hold it."""
+    try:
+        str(path).encode("utf-8")
+    except UnicodeEncodeError:
+        _LOG.warning("File name is not UTF-8, so the file is not reviewed: %r", path.name)
+        return False
+    return True
+
+
 def _iter_real_files(root: Path) -> Iterator[Path]:
     """Yield every real file under ``root`` without following symlinked dirs.
 
@@ -227,7 +237,7 @@ def _iter_real_files(root: Path) -> Iterator[Path]:
         dirnames[:] = [d for d in dirnames if d != ".git"]
         for name in filenames:
             candidate = Path(dirpath) / name
-            if candidate.is_symlink() or not candidate.is_file():
+            if candidate.is_symlink() or not candidate.is_file() or not _is_text_name(candidate):
                 continue
             yield candidate
 

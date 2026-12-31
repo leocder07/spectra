@@ -77,7 +77,7 @@ def build_prior_context_paragraph(
         parts.append(_render_waivers(waivers))
 
     if adrs:
-        parts.append(_render_adrs(adrs))
+        parts.append(_render_adrs(_latest_versions(adrs)))
 
     body = " ".join(parts)
     out = f"{_PREFIX} {body}"
@@ -117,6 +117,14 @@ def _render_adrs(events: Sequence[MemoryEvent]) -> str:
     latest = events[0]
     title = _scrub(str(latest.payload.get("title", "?")))
     return f"{count} {word} recorded; latest: '{title}'."
+
+
+def _latest_versions(events: Sequence[MemoryEvent]) -> list[MemoryEvent]:
+    """Keep the newest event per ADR file; ``events`` comes newest first."""
+    latest: dict[str, MemoryEvent] = {}
+    for event in events:
+        latest.setdefault(str(event.payload.get("adr_path", event.id)), event)
+    return list(latest.values())
 
 
 def _scrub(value: str) -> str:

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import TYPE_CHECKING, Any
 
 from spectra.infrastructure.inmemory_rate_adapter import InMemoryRateAdapter
@@ -42,12 +43,18 @@ _DEFAULT_BUCKET_PREFIX = "spectra:rpm:"
 """All adapter keys share this namespace so a future v2 layout can
 co-exist on the same Redis without collision."""
 
+_MAX_QUEUE_SECONDS = 600.0
+"""Longest wait for one token before the run falls back to its own limit. A
+damaged bucket could otherwise hold every scan that shares it."""
+
 _LUA_SCRIPT = """
 -- KEYS[1] = bucket hash key
 -- ARGV[1] = capacity (max tokens)
 -- ARGV[2] = refill_per_second (float)
--- ARGV[3] = now_milliseconds (integer)
--- ARGV[4] = n_tokens to consume
+-- ARGV[3] = n_tokens to consume
+--
+-- The time comes from the Redis server: runners whose clocks differ would
+-- otherwise refill the shared bucket too often.
 --
 -- Returns: { granted (0/1), wait_ms (integer) }
 -- - granted=1 + wait_ms=0:    tokens deducted; caller proceeds
@@ -56,8 +63,9 @@ _LUA_SCRIPT = """
 local bucket = redis.call('HMGET', KEYS[1], 'tokens', 'last_refill_ms')
 local capacity = tonumber(ARGV[1])
 local refill_per_sec = tonumber(ARGV[2])
-local now_ms = tonumber(ARGV[3])
-local need = tonumber(ARGV[4])
+local need = tonumber(ARGV[3])
+local clock = redis.call('TIME')
+local now_ms = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
 
 local tokens = tonumber(bucket[1])
 local last_refill_ms = tonumber(bucket[2])
@@ -67,8 +75,9 @@ if tokens == nil then
 end
 
 -- Refill: accrued = elapsed_seconds * refill_per_second, capped at capacity.
+-- After a failover to a server with a slower clock, keep the saved time.
+if now_ms < last_refill_ms then now_ms = last_refill_ms end
 local elapsed_ms = now_ms - last_refill_ms
-if elapsed_ms < 0 then elapsed_ms = 0 end
 local accrued = (elapsed_ms / 1000.0) * refill_per_sec
 tokens = math.min(capacity, tokens + accrued)
 last_refill_ms = now_ms
@@ -118,6 +127,9 @@ class RedisRateAdapter:
         fallback: SPEC-010 in-process companion. Defaults to a fresh
             ``InMemoryRateAdapter(rate_per_minute=rpm)`` so degraded
             mode still enforces the same per-process limit.
+        allow_emulation: Emulate the script with separate commands when the
+            server has no scripting. Two runners can then race, so only
+            tests set it.
 
     Raises:
         ValueError: ``rate_per_minute`` is non-positive (config bug).
@@ -132,6 +144,7 @@ class RedisRateAdapter:
         capacity: int | None = None,
         fallback: RateCoordinatorPort | None = None,
         url: str | None = None,
+        allow_emulation: bool = False,
     ) -> None:
         if rate_per_minute <= 0:
             msg = f"rate_per_minute must be positive, got {rate_per_minute}"
@@ -146,10 +159,7 @@ class RedisRateAdapter:
         self._fallback: RateCoordinatorPort = fallback or InMemoryRateAdapter(rate_per_minute=rate_per_minute)
         self._fallback_active = False
         self._url = url
-        # Production Redis supports EVAL; some test backends (fakeredis
-        # without the optional ``[lua]`` extra) do not. We optimistically
-        # try Lua and downgrade to the primitive emulation on the first
-        # "no scripting" error — see ``_eval``.
+        self._allow_emulation = allow_emulation
         self._scripting_supported = True
 
     @classmethod
@@ -220,9 +230,8 @@ class RedisRateAdapter:
 
         Implementation: in a loop, run the Lua script once per attempt.
         ``granted=1`` deducts the tokens and returns. ``granted=0``
-        sleeps ``wait_ms`` ms then retries. The loop terminates because
-        the deficit shrinks every refill tick — there is no starvation
-        path under steady state.
+        sleeps ``wait_ms`` ms then retries, for at most
+        ``_MAX_QUEUE_SECONDS`` in total.
 
         Once the adapter has fallen back to its in-process companion
         (SPEC-010), every subsequent ``acquire`` flows through the
@@ -246,32 +255,26 @@ class RedisRateAdapter:
     async def _acquire_via_redis(self, n_tokens: int) -> None:
         """Run the refill/deduct loop until ``granted=1`` is observed.
 
-        Production path is the Lua script (atomic refill+deduct in one
-        round-trip). Servers without scripting support (fakeredis without
-        the optional ``[lua]`` extra) auto-route through the primitive-
-        based fallback (HMGET + HMSET, single round-trip per attempt).
-        Both paths return the same (granted, wait_ms) shape, so the
-        caller is path-agnostic.
+        Raises:
+            TimeoutError: No token within ``_MAX_QUEUE_SECONDS``.
         """
-        import time as _time
-
-        while True:
-            now_ms = int(_time.time() * 1000)
-            granted, wait_ms = await self._eval(now_ms, n_tokens)
+        # An empty bucket needs this long; a longer answer means bad data.
+        longest_wait = n_tokens / self._refill_per_second + 1.0
+        waited = 0.0
+        while waited < _MAX_QUEUE_SECONDS:
+            granted, wait_ms = await self._eval(n_tokens)
             if granted == 1:
                 return
-            await asyncio.sleep(wait_ms / 1000.0)
+            pause = min(max(wait_ms, 1) / 1000.0, longest_wait)
+            await asyncio.sleep(pause)
+            waited += pause
+        msg = f"no token after {_MAX_QUEUE_SECONDS:.0f}s in the queue"
+        raise TimeoutError(msg)
 
-    async def _eval(self, now_ms: int, n_tokens: int) -> tuple[int, int]:
-        """Execute the Lua script and unpack the ``(granted, wait_ms)`` reply.
-
-        On servers without Lua scripting (fakeredis without ``[lua]``)
-        we degrade to a primitive-based emulation that issues the same
-        refill+deduct logic over HMGET+HMSET. Real Redis always takes
-        the Lua path; the emulation is hermetic-test infrastructure.
-        """
+    async def _eval(self, n_tokens: int) -> tuple[int, int]:
+        """Execute the Lua script and unpack the ``(granted, wait_ms)`` reply."""
         if not self._scripting_supported:
-            return await self._eval_via_primitives(now_ms, n_tokens)
+            return await self._eval_via_primitives(_now_ms(), n_tokens)
         try:
             raw = await self._client.eval(
                 _LUA_SCRIPT,
@@ -279,13 +282,12 @@ class RedisRateAdapter:
                 self._bucket_key,
                 str(self._capacity),
                 f"{self._refill_per_second:.6f}",
-                str(now_ms),
                 str(n_tokens),
             )
         except Exception as exc:
-            if _is_no_scripting_error(exc):
+            if self._allow_emulation and _is_no_scripting_error(exc):
                 self._scripting_supported = False
-                return await self._eval_via_primitives(now_ms, n_tokens)
+                return await self._eval_via_primitives(_now_ms(), n_tokens)
             raise
         # redis-py returns a list of ints (or bytes/strs depending on
         # decode_responses). Coerce defensively.
@@ -306,6 +308,7 @@ class RedisRateAdapter:
         tokens = float(_to_str(bucket[0])) if bucket[0] is not None else float(self._capacity)
         last_refill_ms = float(_to_str(bucket[1])) if bucket[1] is not None else float(now_ms)
 
+        now_ms = max(now_ms, int(last_refill_ms))
         elapsed_ms = max(0.0, now_ms - last_refill_ms)
         accrued = (elapsed_ms / 1000.0) * self._refill_per_second
         tokens = min(float(self._capacity), tokens + accrued)
@@ -355,6 +358,11 @@ class RedisRateAdapter:
                     await result
         except Exception as exc:
             _LOG.debug("redis client close failed: %s", exc)
+
+
+def _now_ms() -> int:
+    """Return this machine's clock in milliseconds."""
+    return int(time.time() * 1000)
 
 
 def _ceil_div(numerator: int, denominator: int) -> int:

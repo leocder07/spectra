@@ -1310,8 +1310,19 @@ WHERE file_hash = ?
 """
 
 _STATS_SQL = """
-SELECT COUNT(*), COUNT(DISTINCT repo_signature), MIN(computed_at)
-FROM findings_cache
+SELECT
+    (SELECT COUNT(*) FROM findings_cache)
+        + (SELECT COUNT(*) FROM full_report_cache)
+        + (SELECT COUNT(*) FROM findings_batches),
+    (SELECT COUNT(DISTINCT repo) FROM (
+        SELECT repo_signature AS repo FROM findings_cache
+        UNION SELECT substr(repo_signature, 1, instr(repo_signature || ':', ':') - 1) FROM full_report_cache
+    )),
+    (SELECT MIN(computed_at) FROM (
+        SELECT computed_at FROM findings_cache
+        UNION ALL SELECT computed_at FROM full_report_cache
+        UNION ALL SELECT computed_at FROM findings_batches
+    ))
 """
 
 _HIT_LOG_SQL = "SELECT hit FROM hit_log ORDER BY ts DESC LIMIT 100"
