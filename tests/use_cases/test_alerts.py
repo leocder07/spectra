@@ -170,7 +170,9 @@ class TestHistory:
         rows: list[ReportSummary] = [
             _summary(overall=90.0, when=now, repo_signature=name, repo_name=name) for name in ("one", "two")
         ]
-        digest = await compose_weekly_digest(history=_FakeStore(rows), repo_urls=frozenset({"https://example.com/two"}))
+        digest = await compose_weekly_digest(
+            history=_FakeStore(rows), repo_urls=frozenset({"https://example.com/two.git"})
+        )
         assert [r.repo_name for r in digest.repos] == ["two"]
 
     def test_digest_line_has_no_markup_from_the_name(self) -> None:

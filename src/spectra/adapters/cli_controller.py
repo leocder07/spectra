@@ -1650,7 +1650,7 @@ def digest_command(
 
     store = _get_history_store()
     duration = _parse_duration_or_exit(since)
-    window_days = max(1, duration.days)
+    window_days = duration / timedelta(days=1)
     repo_urls = None if tag is None else frozenset(e.repo_url for e in _get_portfolio_registry().list(tag=tag))
     digest = asyncio.run(compose_weekly_digest(history=store, window_days=window_days, repo_urls=repo_urls))  # type: ignore[arg-type]
     body = render_digest_markdown(digest)
