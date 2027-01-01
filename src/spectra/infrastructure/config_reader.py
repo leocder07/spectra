@@ -35,10 +35,37 @@ def read_config_text(path: Path, *, follow_link: bool = True, errors: str = "str
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
     if not follow_link:
         flags |= getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags)
+    return _read_open_file(os.open(path, flags), errors)
+
+
+def read_repo_text(root: Path, relative: Path) -> str:
+    """Return the text of a file under ``root``, following no link on the way.
+
+    Each folder is opened from the one before it. A folder that is swapped for
+    a link after the path was checked therefore can't lead out of ``root``.
+
+    Raises:
+        OSError: a link, not a regular file, too large, or unreadable.
+        UnicodeDecodeError: not UTF-8.
+    """
+    if os.open not in os.supports_dir_fd:  # Windows
+        return read_config_text(root / relative, follow_link=False)
+    folder = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for name in relative.parts[:-1]:
+            inner = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+            os.close(folder)
+            folder = inner
+        fd = os.open(relative.name or ".", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
+    finally:
+        os.close(folder)
+    return _read_open_file(fd, "strict")
+
+
+def _read_open_file(fd: int, errors: str) -> str:
+    """Check and read the open file, then close it."""
     with os.fdopen(fd, "rb") as handle:
-        info = os.fstat(handle.fileno())
-        if not stat.S_ISREG(info.st_mode):
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
             msg = "not a regular file"
             raise OSError(msg)
         raw = handle.read(_MAX_CONFIG_BYTES + 1)
@@ -79,4 +106,4 @@ def parse_config_yaml(text: str) -> object:
     return yaml.safe_load(text)
 
 
-__all__ = ["parse_config_yaml", "read_config_text"]
+__all__ = ["parse_config_yaml", "read_config_text", "read_repo_text"]
