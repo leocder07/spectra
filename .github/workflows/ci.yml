@@ -30,13 +30,8 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install system deps (libsqlcipher for cache encryption)
-        run: sudo apt-get update && sudo apt-get install -y libsqlcipher-dev
-
       - name: Install dependencies
-        # ``[encryption]`` opt-in extra installs pysqlcipher3 so the
-        # encryption test path still runs in CI (the apt step above
-        # provides the libsqlcipher headers it source-builds against).
+        # The opt-in ``[encryption]`` extra makes the encryption tests run.
         # End users get plain SQLite + HMAC by default — see pyproject.toml.
         run: pip install -e ".[dev,encryption]"
 
