@@ -17,7 +17,7 @@ protocols. Tests verify:
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -354,3 +354,11 @@ async def test_local_read_failure_does_not_stop_the_scan(
     monkeypatch.setattr(local, "get_full_report", Mock(side_effect=OSError("disk")))
     await tiered.warm_batch(_batch_key())
     await tiered.warm_report(_repo_key())
+
+
+async def test_remote_is_closed_when_the_local_close_fails() -> None:
+    local = Mock(close=Mock(side_effect=OSError("disk")))
+    remote = Mock(aclose=AsyncMock())
+    with pytest.raises(OSError, match="disk"):
+        await TieredCacheAdapter(local=local, remote=remote).aclose()
+    remote.aclose.assert_awaited_once_with()

@@ -16,6 +16,7 @@ import pytest
 from rich.console import Console
 
 from spectra.adapters.analysis_presenter import present_scorecard
+from spectra.adapters.analyze_options import AnalyzeOptions
 from spectra.adapters.pr_comment_renderer import render_pr_comment
 from spectra.adapters.sarif_report import build_sarif
 from spectra.entities.audit import AuditEvent, Identity
@@ -125,7 +126,7 @@ async def test_run_analysis_only_checks_when_asked(
     monkeypatch.setattr(main, "_ingest_workspace", AsyncMock(return_value=(str(repo), ["requirements.txt"], {})))
     output = tmp_path / "out.json"
     report = await main._run_analysis(
-        str(repo), str(output), output_format="json", no_cache=True, no_memory=True, check_deps=enabled
+        AnalyzeOptions(str(repo), str(output), output_format="json", no_cache=True, no_memory=True, check_deps=enabled)
     )
     assert check.await_count == int(enabled)
     assert report.score_card == _report().score_card
@@ -144,7 +145,7 @@ async def test_receipt_covers_the_dependency_section(
     monkeypatch.setattr(main, "_ingest_workspace", AsyncMock(return_value=(str(repo), ["requirements.txt"], {})))
     output = tmp_path / "out.json"
     await main._run_analysis(
-        str(repo), str(output), output_format="json", no_cache=True, no_memory=True, check_deps=True
+        AnalyzeOptions(str(repo), str(output), output_format="json", no_cache=True, no_memory=True, check_deps=True)
     )
     written = json.loads(output.read_text())
     assert compute_report_hash(written) == written["receipt"]["report_hash"]

@@ -25,8 +25,8 @@ def test_cli_flag_is_off_by_default(
     monkeypatch.setattr(cli_controller, "_analyzer_factory", analyzer)
     result = CliRunner().invoke(cli_controller.app, ["analyze", str(tmp_path), *args])
     assert result.exit_code == 0, result.output
-    kwargs = analyzer.call_args.kwargs
-    assert (kwargs["check_deps"], kwargs["check_deps_exclude"]) == expected
+    options = analyzer.call_args.args[0]
+    assert (options.check_deps, options.check_deps_exclude) == expected
 
 
 def test_cli_rejects_exclude_without_the_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

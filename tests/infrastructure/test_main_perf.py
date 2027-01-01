@@ -20,6 +20,7 @@ from unittest.mock import patch
 
 import pytest
 
+from spectra.adapters.analyze_options import AnalyzeOptions
 from spectra.infrastructure.main import (
     _read_key_source_files,
     _run_analysis,
@@ -187,9 +188,11 @@ class TestWorkspaceCleanupOffloaded:
             mock_git.get_file_tree = _make_async_return([])
             with pytest.raises(RuntimeError, match="stop here"):
                 await _run_analysis(
-                    "https://github.com/test/repo",
-                    "/tmp/out.html",  # noqa: S108
-                    no_cache=True,
+                    AnalyzeOptions(
+                        "https://github.com/test/repo",
+                        "/tmp/out.html",  # noqa: S108
+                        no_cache=True,
+                    )
                 )
 
         assert observed["to_thread_rmtree"] >= 1, (

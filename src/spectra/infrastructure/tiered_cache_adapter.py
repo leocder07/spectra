@@ -109,12 +109,14 @@ class TieredCacheAdapter:
         The composition root builds both tiers for this adapter alone.
         """
         await self.drain()
-        close_local = getattr(self._local, "close", None)
-        if close_local is not None:
-            close_local()
-        close_remote = getattr(self._remote, "aclose", None)
-        if close_remote is not None:
-            await close_remote()
+        try:
+            close_local = getattr(self._local, "close", None)
+            if close_local is not None:
+                close_local()
+        finally:
+            close_remote = getattr(self._remote, "aclose", None)
+            if close_remote is not None:
+                await close_remote()
 
     async def drain(self) -> None:
         """Wait for every outstanding L2 write task to settle.
