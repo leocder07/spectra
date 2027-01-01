@@ -60,7 +60,7 @@ The Phase 2 `RepoCacheKey` and Phase 3 `BatchCacheKey` ([`entities/models.py`](.
 
 The use case adds the inputs that vary per run ([`use_cases/cache_identity.py`](../../src/spectra/use_cases/cache_identity.py)):
 
-- **`RepoCacheKey.repo_signature`** is `<repo>:<inputs>`. The first part is the path-only signature that history and audit use, so `cache clear <repo_sig>` finds the row. The second digests every path with its content hash, quick mode, and active and expired waivers. It is computed once, before any agent runs, from the text the agents are given.
+- **`RepoCacheKey.repo_signature`** is `<repo>:<inputs>`. The first part is [`repo_identity`](../../src/spectra/use_cases/repo_identity.py), a digest of the repo's URL that scan history uses too. `cache clear <url>` therefore finds the row, and two repos with the same files never share a report. The second digests every path with its content hash, quick mode, and active and expired waivers. It is computed once, before any agent runs, from the text the agents are given.
 - **`RepoCacheKey.model_versions`** adds every agent's resolved `role=model@effort`; **`BatchCacheKey.model_version`** adds only that specialist's, so changing one role's effort reruns one role's batches.
 - **`batch_id`** digests `(path, content hash)` pairs. A plan without focus areas digests the full prompt instead.
 - A finding is stored only under the batch that contains its file. If one belongs to no batch, the role's batches are not cached, because a later all-hit run would lose it.
@@ -110,7 +110,7 @@ Source: [`diagrams/06-cache-state-machine.puml`](./diagrams/06-cache-state-machi
 |---------|--------|
 | `spectra cache stats` | `CacheStats` summary: total entries, per-table counts, hit rate last 100, per-dimension breakdown, on-disk size |
 | `spectra cache clear` | `clear_all()` — wipe every cache table including `hit_log` |
-| `spectra cache clear <repo_sig>` | `clear_by_repo(repo_sig)` — wipe rows tagged with the given repo signature |
+| `spectra cache clear <url>` | `clear_by_repo(identity)` — wipe the cached reports of that repo. Per-file results are shared between repos, so they stay |
 | `spectra cache prune --older-than 7d` | `prune_older_than(cutoff)` — GC by `computed_at`; per-table delete counts returned |
 | `spectra cache doctor` | Verify per-row MAC across every table; print verified/failed counts + keyring backend label |
 

@@ -60,6 +60,7 @@ from spectra.use_cases.manage_portfolio import (
     plan_portfolio_scan,
     select_run_mode,
 )
+from spectra.use_cases.repo_identity import resolve_repo_identity
 from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
 
 if TYPE_CHECKING:
@@ -1299,7 +1300,6 @@ cache_app = typer.Typer(help="Manage the analysis cache")
 app.add_typer(cache_app, name="cache")
 
 _DEFAULT_PRUNE_AGE = "30d"
-_REPO_SIGNATURE_HEX_LEN = 32
 # Duration suffixes accepted by --older-than
 _DURATION_SUFFIXES: dict[str, int] = {
     "d": 86_400,
@@ -1314,14 +1314,6 @@ def _get_cache() -> CachePort:
         console.print(f"[{RED}]✗[/] Not initialized: run via spectra entry point")
         raise typer.Exit(code=1)
     return _cache_provider()
-
-
-def _resolve_repo_signature(repo: str, cache: CachePort) -> str:
-    """Resolve a URL or already-hashed signature to a 32-hex repo_signature."""
-    if len(repo) == _REPO_SIGNATURE_HEX_LEN and all(c in "0123456789abcdef" for c in repo):
-        return repo
-    # URL or path: hash the singleton "file tree" containing just the repo string.
-    return cache.compute_repo_signature((repo,))
 
 
 def _parse_duration(spec: str) -> timedelta:
@@ -1364,7 +1356,11 @@ def cache_clear(
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirm prompt"),
 ) -> None:
-    """Purge cache rows; prints the count deleted."""
+    """Purge cached reports of one repo, or every cache row.
+
+    Per-file results are shared between repos, so clearing one repo keeps
+    them. Use ``spectra analyze --force`` to scan again without the cache.
+    """
     cache = _get_cache()
     if repo is None:
         _do_clear_all(cache, yes=yes)
@@ -1416,7 +1412,7 @@ def _do_clear_all(cache: CachePort, *, yes: bool) -> None:
 
 def _do_clear_by_repo(cache: CachePort, repo: str, *, yes: bool) -> None:
     """Confirm (unless --yes) and clear one repo's rows."""
-    sig = _resolve_repo_signature(repo, cache)
+    sig = resolve_repo_identity(repo)
     if not yes and not typer.confirm(f"Clear cache for repo {sig[:8]}?", default=False):
         console.print(f"[{AMBER}]⚠[/] Aborted")
         return
@@ -1653,7 +1649,7 @@ def history_latest(
 ) -> None:
     """Print the most recent scan summary for ``repo``."""
     store = _get_history_store()
-    repo_signature = _resolve_history_signature(repo)
+    repo_signature = resolve_repo_identity(repo)
     summary = asyncio.run(store.latest(repo_signature))
     if summary is None:
         console.print(f"  [{AMBER}]▸[/] No scans recorded for {repo}")
@@ -1672,7 +1668,7 @@ def history_trend(
 ) -> None:
     """Print scans for ``repo`` within the lookback window as a table."""
     store = _get_history_store()
-    repo_signature = _resolve_history_signature(repo)
+    repo_signature = resolve_repo_identity(repo)
     duration = _parse_duration_or_exit(since)
     until = datetime.now(UTC)
     rows = asyncio.run(store.history(repo_signature, since=until - duration, until=until))
@@ -1767,7 +1763,7 @@ def trend_command(
     from spectra.use_cases.drift_detection import detect_drift
 
     store = _get_history_store()
-    repo_signature = _resolve_history_signature(repo)
+    repo_signature = resolve_repo_identity(repo)
     duration = _parse_duration_or_exit(since)
     until = datetime.now(UTC)
     rows = asyncio.run(store.history(repo_signature, since=until - duration, until=until))
@@ -1813,22 +1809,6 @@ def history_migrate() -> None:
     console.print(f"  [{GREEN}]✓[/] applied {len(applied)} migration(s):")
     for version in applied:
         console.print(f"    [dim]·[/] {version}")
-
-
-def _resolve_history_signature(repo: str) -> str:
-    """Resolve a URL or already-hashed signature to the canonical signature.
-
-    Mirrors the cache CLI helper so users can pass either form.
-    """
-    if len(repo) == _REPO_SIGNATURE_HEX_LEN and all(c in "0123456789abcdef" for c in repo):
-        return repo
-    # Same shape as the cache helper: blake2b of singleton file tree of the URL.
-    from hashlib import blake2b
-
-    digest = blake2b(digest_size=16)
-    digest.update(repo.encode("utf-8"))
-    digest.update(b"\x00")
-    return digest.hexdigest()
 
 
 def _render_trend_table(rows: tuple[ReportSummary, ...], since: str) -> None:
@@ -2088,7 +2068,7 @@ async def _collect_dashboard_rows(
     window_start = now - timedelta(days=30)
     rows: list[_DashboardRow] = []
     for entry in entries:
-        repo_signature = _resolve_history_signature(entry.repo_url)
+        repo_signature = resolve_repo_identity(entry.repo_url)
         recent = await store.history(repo_signature, since=window_start, until=now)
         latest = recent[0] if recent else None
         rows.append(
