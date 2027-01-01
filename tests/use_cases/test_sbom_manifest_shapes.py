@@ -41,13 +41,16 @@ def test_python_optional_dependencies() -> None:
 @pytest.mark.parametrize(
     ("spec", "expected"),
     [
-        ("~1.2.3", ("pkg:npm/a@1.2.3", "1.2.3")),
+        ("=1.2.3", ("pkg:npm/a@1.2.3", "1.2.3")),
+        ("~1.2.3", ("pkg:npm/a", None)),
+        ("^1.2.3", ("pkg:npm/a", None)),
         (">=1.0.0 <2.0.0", ("pkg:npm/a", None)),
         ("1.x", ("pkg:npm/a", None)),
         ("^1.0.0 || ^2.0.0", ("pkg:npm/a", None)),
         ("workspace:*", ("pkg:npm/a", None)),
         ("owner/repo", ("pkg:npm/a", None)),
-        ("npm:@real/b@^2.0.0", ("pkg:npm/%40real/b@2.0.0", "2.0.0")),
+        ("npm:@real/b@2.0.0", ("pkg:npm/%40real/b@2.0.0", "2.0.0")),
+        ("npm:@real/b@^2.0.0", ("pkg:npm/%40real/b", None)),
     ],
 )
 def test_npm_specs(spec: str, expected: tuple[str, str | None]) -> None:

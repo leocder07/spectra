@@ -11,7 +11,7 @@ parsing land in follow-up PRs. A manifest that cannot be read or parsed is
 skipped; every other manifest is still listed.
 
 A component carries a version only when the manifest names one. A range such
-as ``>=1,<2`` or ``1.x`` names none, so its version is ``None``.
+as ``>=1,<2``, ``^1.2.3`` or ``1.x`` names none, so its version is ``None``.
 
 Detectors are pure functions taking ``(file_paths, file_reader)`` —
 no I/O of their own; the caller (use case or pipeline stage) threads
@@ -40,7 +40,7 @@ _Declared = tuple[str, str | None]
 # Name, optional extras, then the version part. Markers are cut off before.
 _PEP508 = re.compile(r"^([A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?)\s*(?:\[[^\]]*\])?\s*(.*)$")
 _PEP440_PIN = re.compile(r"^\(?\s*={2,3}\s*([^\s,;*()]+)\s*\)?$")
-_NPM_VERSION = re.compile(r"^[\^~=]?\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$")
+_NPM_VERSION = re.compile(r"^=?\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$")
 _NPM_ALIAS = re.compile(r"^npm:(@?[^@]+)(?:@(.*))?$")
 _NPM_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies")
 _GO_BLOCK = re.compile(r"^(\w+)\s*\($")
@@ -137,7 +137,7 @@ def detect_npm_components(file_paths: tuple[str, ...], file_reader: FileReader) 
 
 
 def _parse_npm(name: str, spec: str) -> _Declared:
-    """Return the package that gets installed, and its version for ``1.2.3``, ``^1.2.3`` or ``~1.2.3``."""
+    """Return the package that gets installed, and its version when ``spec`` names exactly one."""
     alias = _NPM_ALIAS.match(spec.strip())
     if alias:
         name, spec = alias.group(1), alias.group(2) or ""
@@ -155,6 +155,7 @@ def detect_go_components(file_paths: tuple[str, ...], file_reader: FileReader) -
         matches = filter(None, map(_GO_MODULE.match, _go_requirements(file_reader(path))))
         return tuple(
             SbomComponent(
+                # The package URL spec lowercases Go names; ``name`` keeps the real one.
                 purl=_purl("golang", match[1].lower(), match[2]),
                 name=match[1],
                 version=match[2],
