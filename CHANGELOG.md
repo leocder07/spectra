@@ -32,6 +32,9 @@ Regions and retention are in
 ### Changed
 - The `[encryption]` extra uses `sqlcipher3` instead of `pysqlcipher3`. There is
   nothing to compile any more. Lowest accepted versions: Jinja2 3.1.6, Typer 0.16.
+- **SARIF rule names now stay the same between runs** (`spectra/<dimension>/<rule>`).
+  On the first upload after this release, existing code-scanning alerts close
+  and open again once. Alerts you dismissed by hand may need dismissing again.
 
 ### Fixed
 - **`spectra history` finds scans by URL.** `history latest`, `history trend`,
@@ -50,6 +53,8 @@ Regions and retention are in
   one broken manifest no longer hides the others.
 - Scans read up to 5 shell scripts, Dockerfiles and CI files. `forbidden_rule_ids`
   also blocks `ai-lint` rules, and a file that `ai-lint` could not read.
+- Files are checked and read in one step, so a file swapped in between cannot be read.
+- Reports, PR comments and terminal output escape text from the scanned repository.
 
 ## [0.9.7] - 2027-01-01
 

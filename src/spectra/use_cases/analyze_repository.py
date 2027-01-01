@@ -1171,7 +1171,8 @@ async def _hash_planned_files(
     """Hash every file mentioned in the MetaPrompter plan."""
     if ctx.git_port is None:
         return {}
-    paths = sorted(_extract_plan_files(plan_output.raw_response))
+    # The plan is model output: a path outside the filtered tree is never read.
+    paths = sorted(_extract_plan_files(plan_output.raw_response) & set(ctx.codebase.file_tree))
     return await compute_file_hashes(ctx.git_port, ctx.codebase, paths)
 
 
@@ -2224,9 +2225,10 @@ def _finalize_scorecard(
     """Compute overall score and build the ScoreCard."""
     # Weights are rounded, so after an agent failure they can sum to just over 1.
     total_weight = sum(d.weight for d in dimensions) or 1.0
-    overall = sum(d.score * d.weight for d in dimensions) / total_weight
+    # Grade the score that is shown: 94.97 is printed as 95.0, which is an A+.
+    overall = round(sum(d.score * d.weight for d in dimensions) / total_weight, 1)
     return ScoreCard(
-        overall_score=round(overall, 1),
+        overall_score=overall,
         overall_grade=score_to_grade(overall),
         dimensions=tuple(dimensions),
         total_findings=len(findings),

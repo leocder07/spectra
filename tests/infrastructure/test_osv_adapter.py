@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -212,5 +213,14 @@ def test_reader_blocks_symlinks_traversal_and_huge_files(tmp_path: Path, monkeyp
         with pytest.raises(ValueError, match=r"Symlink|outside"):
             reader(path)
     monkeypatch.setattr("spectra.infrastructure.lockfile_reader._MAX_BYTES", 3)
-    with pytest.raises(ValueError, match="larger"):
+    with pytest.raises(OSError, match="larger"):
         reader("go.mod")
+
+
+def test_reader_refuses_a_named_pipe_and_drops_a_byte_order_mark(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "uv.lock")
+    (tmp_path / "go.mod").write_bytes(b"\xef\xbb\xbfmodule x")
+    reader = LockfileReader(str(tmp_path))
+    with pytest.raises(OSError, match="not a regular file"):
+        reader("uv.lock")
+    assert reader("go.mod") == "module x"

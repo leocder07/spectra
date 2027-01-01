@@ -54,9 +54,12 @@ def render_dependency_summary(audit: DependencyAuditReport, console: Console) ->
     console.print(f"  {mark} deps: no known vulnerabilities found; {escape(note)}")
 
 
-def dependency_sarif_results(audit: DependencyAuditReport | None) -> list[dict[str, object]]:
-    """Return the SARIF results ``analyze`` adds for vulnerable dependencies."""
-    return [_sarif_result(f) for f in audit.findings] if audit else []
+def dependency_sarif(audit: DependencyAuditReport | None) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Return the SARIF ``(rules, results)`` that ``analyze`` adds for vulnerable dependencies."""
+    if audit is None:
+        return [], []
+    results = [_sarif_result(f) for f in audit.findings]
+    return [{"id": rule_id} for rule_id in dict.fromkeys(r["ruleId"] for r in results)], results
 
 
 def _sarif_result(finding: DependencyFinding) -> dict[str, object]:
@@ -111,7 +114,7 @@ def _code(text: str) -> str:
 __all__ = [
     "coverage_note",
     "dependency_pr_comment_block",
-    "dependency_sarif_results",
+    "dependency_sarif",
     "render_dependency_summary",
     "severity_label",
 ]

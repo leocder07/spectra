@@ -802,7 +802,9 @@ class TestBuildSarif:
         note = disclaimer_notes[0]
         assert note["message"]["text"] == DISCLAIMER_TEXT
         # Help URI surfaces the docs link to consumers that respect it.
-        assert note.get("descriptor", {}).get("helpUri") == DISCLAIMER_URL
+        declared = run["tool"]["driver"]["notifications"]
+        assert note["descriptor"] == {"id": declared[0]["id"]}
+        assert declared[0]["helpUri"] == DISCLAIMER_URL
 
     def test_sarif_invocation_marks_execution_successful(self):
         """The synthetic invocation must report executionSuccessful=True

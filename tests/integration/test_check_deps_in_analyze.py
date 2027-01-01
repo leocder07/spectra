@@ -154,6 +154,12 @@ def test_policy_gate_ignores_dependency_findings() -> None:
     assert evaluate_policy(Policy(severity_gate="low"), _report(_audit())) == ()
 
 
+def test_sarif_declares_the_rule_of_each_dependency_result() -> None:
+    (run,) = build_sarif(_report(_audit()))["runs"]  # type: ignore[misc]
+    declared = [rule["id"] for rule in run["tool"]["driver"]["rules"]]
+    assert [r["ruleId"] for r in run["results"]] == [i for i in declared if "vulnerable-dependency" in i]
+
+
 def test_sarif_marks_results_as_unscored() -> None:
     (result,) = build_sarif(_report(_audit()))["runs"][0]["results"]  # type: ignore[index]
     assert result["ruleId"] == "spectra/vulnerable-dependency/GHSA-1"

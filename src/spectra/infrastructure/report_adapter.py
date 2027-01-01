@@ -160,6 +160,17 @@ _STRENGTH_KEYWORDS: tuple[str, ...] = (
     "clean",
 )
 
+# "Logging is not properly configured" is a problem, not a strength.
+_NEGATION_RE = re.compile(
+    r"\b(?:not|no|never|without|missing|lacks?|lacking|cannot|should|could|however|but|except|improve)\b|n't\b"
+)
+# "so bad requests cannot pass" and "no hardcoded secrets" say that something bad is
+# kept out. These parts are left out before the search for a negation.
+_KEPT_OUT_RE = re.compile(
+    r"\b(?:so|thus|therefore|ensuring|which means|preventing|prevents?)\b[^.;]*"
+    r"|\b(?:no|without|never)\s+(?:\w+\s+){0,3}?(?:secrets?|credentials|vulnerabilit(?:y|ies)|injections?|leaks?|duplication)\b"
+)
+
 _SPECTRUM_COLOR: dict[str, str] = {
     "grade-a": "#22C55E",
     "grade-b": "#06B6D4",
@@ -313,8 +324,9 @@ _OWASP_CATEGORIES: dict[str, str] = {
     **{f"{k}_2024": v for k, v in _OWASP_2025_CATEGORIES.items()},
 }
 
-_OWASP_RE = re.compile(r"A0[1-9]|A10", re.IGNORECASE)
-_CWE_RE = re.compile(r"CWE-(\d+)")
+# The prompts ask for the 2021 list, so a code without a year means that one.
+_OWASP_RE = re.compile(r"\b(A0[1-9]|A10)(?::(20\d\d))?\b", re.IGNORECASE)
+_CWE_RE = re.compile(r"CWE-(\d{1,5})\b")
 
 # ── SOC 2 Trust Service Criteria ─────────────────────────────
 
@@ -1037,16 +1049,18 @@ _NIST_CSF_CONTROLS: dict[str, _CcCategory] = {
 # ── License Detection ────────────────────────────────────────
 
 _LICENSE_RE = re.compile(
-    r"(?:MIT|Apache[- ]2\.0|GPL[- ]?[23](?:\.\d)?|BSD[- ]?[23]|ISC|"
+    r"(?<![\w-])(?:MIT|Apache[- ]2\.0|GPL[- ]?[23](?:\.\d)?|BSD[- ]?[23]|ISC|"
     r"LGPL[- ]?[23](?:\.\d)?|MPL[- ]?2\.0|AGPL[- ]?3(?:\.\d)?|"
-    r"Unlicense|WTFPL|CC0|Proprietary|BSL[- ]?1\.\d)",
+    r"Unlicense|WTFPL|CC0|Proprietary|BSL[- ]?1\.\d)"
+    # No further letters, except the endings that full license names have.
+    r"(?!(?!-(?:Clause|only|or-later|licensed|1\.0)\b)[\w-])",
     re.IGNORECASE,
 )
 
 # ── Complexity Detection ─────────────────────────────────────
 
 _COMPLEXITY_RE = re.compile(
-    r"(?:cyclomatic|cognitive)\s+complexity[\s:]*(\d+)",
+    r"(?:cyclomatic|cognitive)\s+complexity[\s:]*(\d{1,4})\b",
     re.IGNORECASE,
 )
 _HIGH_COMPLEXITY_RE = re.compile(
@@ -1091,7 +1105,7 @@ def _separate_strengths(
     for f in findings:
         text = f"{f.title} {f.description}".lower()
         is_positive = f.severity == "info" and any(kw in text for kw in _STRENGTH_KEYWORDS)
-        if is_positive:
+        if is_positive and not _NEGATION_RE.search(_KEPT_OUT_RE.sub("", text)):
             strengths.append(f)
         else:
             issues.append(f)
@@ -1111,19 +1125,21 @@ def _tech_debt_summary(
     return {
         "total_hours": round(total_hours, 1),
         "cost_usd": round(total_hours * _HOURLY_RATE_USD),
+        "hourly_rate": _HOURLY_RATE_USD,
         "by_dimension": by_dimension,
         "by_severity": by_severity,
     }
 
 
-def _extract_owasp_hits(
-    findings: tuple[Finding, ...],
-) -> set[str]:
-    """Scan finding text for OWASP Top 10 category references."""
+def _extract_owasp_hits(findings: tuple[Finding, ...], edition: str) -> set[str]:
+    """Return the codes findings cite from one edition of the OWASP Top 10.
+
+    The same code names another category in each edition.
+    """
     hits: set[str] = set()
     for f in findings:
-        text = f"{f.description} {f.recommendation}"
-        hits.update(_OWASP_RE.findall(text))
+        cited = _OWASP_RE.findall(f"{f.description} {f.recommendation}")
+        hits.update(code for code, year in cited if (year or "2021") == edition)
     return hits
 
 
@@ -1144,14 +1160,13 @@ def _dd_compliance_mapping(
     findings: tuple[Finding, ...],
 ) -> dict[str, object]:
     """Extract OWASP (2021 + 2024) and CWE references from findings."""
-    owasp_hits = _extract_owasp_hits(findings)
     cwes_found: set[str] = set()
     for f in findings:
         text = f"{f.description} {f.recommendation}"
         cwes_found.update(_CWE_RE.findall(text))
 
-    cov_2021 = _build_owasp_coverage(_OWASP_2021_CATEGORIES, owasp_hits)
-    cov_2024 = _build_owasp_coverage(_OWASP_2025_CATEGORIES, owasp_hits)
+    cov_2021 = _build_owasp_coverage(_OWASP_2021_CATEGORIES, _extract_owasp_hits(findings, "2021"))
+    cov_2024 = _build_owasp_coverage(_OWASP_2025_CATEGORIES, _extract_owasp_hits(findings, "2025"))
 
     covered_2021 = sum(1 for o in cov_2021 if o["covered"])
     covered_2024 = sum(1 for o in cov_2024 if o["covered"])
@@ -1352,7 +1367,7 @@ def _compute_issue_concentration(
 
     total = sum(file_counts.values())
     hotspots = _compute_file_concentration(findings)
-    concentration = _gini_coefficient(list(file_counts.values()))
+    concentration = _concentration(list(file_counts.values()))
     rating = _concentration_rating(concentration)
     score = max(0, round(100 - (concentration * 100)))
 
@@ -1366,19 +1381,16 @@ def _compute_issue_concentration(
     }
 
 
-def _gini_coefficient(values: list[int]) -> float:
-    """Compute Gini coefficient for issue concentration (0=even, 1=all in one)."""
-    if not values or sum(values) == 0:
+def _concentration(counts: list[int]) -> float:
+    """Chance that two findings share a file: 0 = all apart, 1 = all in one."""
+    total = sum(counts)
+    if total < 2:
         return 0.0
-    sorted_vals = sorted(values)
-    n = len(sorted_vals)
-    total = sum(sorted_vals)
-    cumulative = sum((i + 1) * v for i, v in enumerate(sorted_vals))
-    return (2 * cumulative) / (n * total) - (n + 1) / n
+    return sum(c * (c - 1) for c in counts) / (total * (total - 1))
 
 
 def _concentration_rating(concentration: float) -> str:
-    """Map Gini concentration to a human-readable risk rating."""
+    """Map the concentration to a human-readable risk rating."""
     if concentration < 0.3:
         return "healthy"
     if concentration < 0.5:
@@ -2003,7 +2015,6 @@ class ReportAdapter:
         watermark: dict[str, str],
     ) -> str:
         """Render the full-detail confidential report."""
-        has_mermaid = any("```mermaid" in f.description for f in report.findings)
         dd_frameworks = self._build_dd_frameworks(report)
         csp_nonce = secrets.token_urlsafe(32)
         finding_strengths, finding_issues = _separate_strengths(
@@ -2032,7 +2043,6 @@ class ReportAdapter:
             benchmark=_build_benchmark_context(report),
             validated_count=sum(1 for f in report.findings if f.validated_by_critique),
             total_count=len(report.findings),
-            has_mermaid=has_mermaid,
             csp_nonce=csp_nonce,
             generated_at=datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"),
             disclaimer=disclaimer_payload(),
