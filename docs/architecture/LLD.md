@@ -105,7 +105,7 @@ All three satisfy `LLMGateway` Protocol via structural subtyping — no explicit
 **Wiring code** (`main.py:108-110`):
 ```python
 adapter = AnthropicAdapter(api_key=api_key)
-retry   = RetryDecorator(adapter, max_retries=3, backoff_base=1.0)
+retry   = RetryDecorator(adapter, RetryPolicy(max_retries=3, backoff_base=1.0))
 gateway = LoggingDecorator(retry, observer=observer)
 ```
 

@@ -45,7 +45,7 @@ from spectra.infrastructure.notifiers import (
 from spectra.infrastructure.openai_adapter import OpenAIAdapter
 from spectra.infrastructure.redis_rate_adapter import RedisRateAdapter
 from spectra.infrastructure.report_adapter import ReportAdapter
-from spectra.infrastructure.retry_decorator import RetryDecorator, SpectraRetryError
+from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy, SpectraRetryError
 from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 
 __all__ = [
@@ -65,6 +65,7 @@ __all__ = [
     "ReportAdapter",
     "ReportError",
     "RetryDecorator",
+    "RetryPolicy",
     # notifier adapters (#27 + #34)
     "SlackWebhookAdapter",
     "SpectraRetryError",

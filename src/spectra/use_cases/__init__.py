@@ -51,7 +51,7 @@ from spectra.use_cases.orchestrate_agents import (
     run_specialists_with_budget,
 )
 from spectra.use_cases.resolve_agent_configs import resolve_agent_configs, resolve_provider
-from spectra.use_cases.tracing import NoopTracerAdapter, safe_span
+from spectra.use_cases.tracing import NoopTracerAdapter, public_repo_label, safe_span
 
 __all__ = [
     # token budget
@@ -81,6 +81,7 @@ __all__ = [
     "evaluate_results",
     "is_local_path",
     "lint_repository",
+    "public_repo_label",
     "resolve_agent_configs",
     "resolve_provider",
     "run_specialists",

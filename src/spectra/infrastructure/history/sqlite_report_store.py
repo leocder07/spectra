@@ -36,6 +36,7 @@ from spectra.infrastructure.history.migrations_runner import (
     list_migrations,
     read_migration_sql,
 )
+from spectra.infrastructure.private_file import prepare_private_file
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -58,44 +59,60 @@ def apply_migrations(db_path: Path) -> tuple[str, ...]:
     """Apply every pending migration to ``db_path``; return the applied versions.
 
     Idempotent — versions already in ``schema_migrations`` are skipped.
-    Each migration runs inside a transaction; failure rolls back so a
+    All of them run in one transaction; failure rolls back so a
     half-applied schema cannot persist.
     """
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    applied: list[str] = []
-    with closing(_connect(db_path)) as conn, conn:
-        conn.execute(_CREATE_SCHEMA_MIGRATIONS)
-        seen = {r[0] for r in conn.execute("SELECT version FROM schema_migrations").fetchall()}
-        for version, path in list_migrations():
-            if version in seen:
-                continue
-            sql = read_migration_sql(path)
-            conn.executescript(sql)
-            conn.execute(
-                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-                (version, datetime.now(UTC).isoformat()),
-            )
-            applied.append(version)
-        if IDENTITY_MIGRATION not in seen:
-            _refile_by_identity(conn)
-            applied.append(IDENTITY_MIGRATION)
-    return tuple(applied)
+    with closing(_connect(db_path)) as conn:
+        # The lock comes first, so two processes cannot apply one migration twice.
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            applied = _apply_pending(conn)
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        conn.execute("COMMIT")
+    return applied
+
+
+def _apply_pending(conn: _sqlite.Connection) -> tuple[str, ...]:
+    """Run every migration that ``schema_migrations`` does not list yet."""
+    conn.execute(_CREATE_SCHEMA_MIGRATIONS)
+    seen = {r[0] for r in conn.execute("SELECT version FROM schema_migrations").fetchall()}
+    pending = [(version, path) for version, path in list_migrations() if version not in seen]
+    for version, path in pending:
+        for statement in _statements(read_migration_sql(path)):
+            conn.execute(statement)
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+            (version, datetime.now(UTC).isoformat()),
+        )
+    applied = tuple(version for version, _ in pending)
+    if IDENTITY_MIGRATION in seen:
+        return applied
+    _refile_by_identity(conn)
+    return (*applied, IDENTITY_MIGRATION)
+
+
+def _statements(script: str) -> Iterator[str]:
+    """Split a script; ``executescript`` would commit the open transaction."""
+    statement = ""
+    for line in script.splitlines(keepends=True):
+        statement += line
+        if _sqlite.complete_statement(statement):
+            yield statement
+            statement = ""
+    if statement.strip():
+        yield statement
 
 
 def _refile_by_identity(conn: _sqlite.Connection) -> None:
-    """Run ``IDENTITY_MIGRATION`` in one transaction."""
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        scans = conn.execute("SELECT scan_id, repo_url FROM reports").fetchall()
-        conn.executemany(_REFILE_SCAN_SQL, identity_updates(scans))
-        conn.execute(
-            "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-            (IDENTITY_MIGRATION, datetime.now(UTC).isoformat()),
-        )
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    conn.execute("COMMIT")
+    """Run ``IDENTITY_MIGRATION`` inside the caller's transaction."""
+    scans = conn.execute("SELECT scan_id, repo_url FROM reports").fetchall()
+    conn.executemany(_REFILE_SCAN_SQL, identity_updates(scans))
+    conn.execute(
+        "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
+        (IDENTITY_MIGRATION, datetime.now(UTC).isoformat()),
+    )
 
 
 def _connect(db_path: Path) -> _sqlite.Connection:
@@ -106,6 +123,7 @@ def _connect(db_path: Path) -> _sqlite.Connection:
     ``self._lock`` so concurrent ``store`` / ``latest`` invocations are
     serialised at the Python level.
     """
+    prepare_private_file(db_path)
     conn = _sqlite.connect(str(db_path), isolation_level=None, check_same_thread=False)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -137,7 +155,6 @@ class SqliteReportStoreAdapter:
     def __init__(self, db_path: Path) -> None:
         """Open ``db_path`` (auto-create parent dirs); migrations must be applied first."""
         self._db_path = db_path
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = _connect(db_path)
         self._lock = threading.Lock()
 

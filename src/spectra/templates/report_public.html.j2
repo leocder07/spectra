@@ -366,6 +366,9 @@
             {% if report.is_compromised %}
             <p><strong>Do not rely on this grade.</strong> Suspected prompt injection in the code</p>
             {% endif %}
+            {% if report.validation_status != "validated" %}
+            <p><strong>Not validated.</strong> No second agent checked these findings</p>
+            {% endif %}
             {% if report.degraded_dimensions %}
             <p><strong>Partial grade.</strong> Not checked: {{ report.degraded_dimensions | join(', ') }}</p>
             {% endif %}
