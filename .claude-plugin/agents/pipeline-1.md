@@ -53,7 +53,7 @@ You do NOT touch:
 - `anthropic_adapter.py` — Implements LLMGateway using anthropic Python SDK (async)
 - `retry_decorator.py` — Exponential backoff 1s/2s/4s, max 3 retries
 - `logging_decorator.py` — Logs model, tokens, duration, cost per call
-- `git_adapter.py` — GitPython, implements GitPort
+- `git_adapter.py` — runs git, implements GitPort
 - `tiktoken_adapter.py` — Token counting, implements TokenPort
 - `report_adapter.py` — Jinja2 rendering, implements ReportPort
 - `main.py` — Composition root (DI wiring)

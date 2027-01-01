@@ -34,7 +34,7 @@ import logging
 import os
 import secrets as _secrets
 import sqlite3 as _stdlib_sqlite3
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from datetime import UTC, datetime
 from hashlib import blake2b
 from pathlib import Path
@@ -54,6 +54,7 @@ from spectra.entities.models import (
 from spectra.infrastructure.history.sqlite_repo_registry import (
     CREATE_PORTFOLIO_REPOS_SQL,
 )
+from spectra.infrastructure.private_file import prepare_private_file
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -428,6 +429,7 @@ class SqliteCacheAdapter:
             secret=secret,
             force_plaintext=_force_plaintext,
         )
+        self._finish_interrupted_migration()
         self._maybe_migrate_unencrypted()
         self._handle_encrypted_when_plain()
         self._conn = self._open_connection()
@@ -477,7 +479,8 @@ class SqliteCacheAdapter:
         degrade or surface.
         """
         with _guard_io():
-            self._db_path.parent.mkdir(parents=True, exist_ok=True)
+            if str(self._db_path) != ":memory:":
+                prepare_private_file(self._db_path)
             self._tighten_dir_perms()
             conn = self._connect_for_status()
             conn.execute("PRAGMA journal_mode=WAL")
@@ -541,7 +544,7 @@ class SqliteCacheAdapter:
         if not self._db_path.exists():
             return
         try:
-            header = self._db_path.read_bytes()[:16]
+            header = _read_header(self._db_path)
         except OSError:
             return  # let ``_open_connection`` surface the underlying I/O error
         if header in (b"", _SQLITE_HEADER_MAGIC):
@@ -558,6 +561,21 @@ class SqliteCacheAdapter:
 
         raise _spec_010(RuntimeError(_DOWNGRADE_DETAIL), detail=_DOWNGRADE_DETAIL)
 
+    def _finish_interrupted_migration(self) -> None:
+        """Clean up after a run that stopped halfway through the encryption step.
+
+        That run may have moved the readable cache aside without putting the
+        encrypted one in its place, or without shredding the readable one.
+        """
+        backup = _plain_backup(self._db_path)
+        if not backup.exists():
+            return
+        if self._db_path.exists():
+            shred_cache_file(backup)
+            return
+        with _guard_io():
+            backup.replace(self._db_path)
+
     def _maybe_migrate_unencrypted(self) -> None:
         """Detect a v0.5.0 plaintext cache and migrate it into encrypted form.
 
@@ -572,7 +590,7 @@ class SqliteCacheAdapter:
         if not self._db_path.exists():
             return
         try:
-            header = self._db_path.read_bytes()[:16]
+            header = _read_header(self._db_path)
         except OSError:
             return
         if header != _SQLITE_HEADER_MAGIC:
@@ -582,7 +600,8 @@ class SqliteCacheAdapter:
             "Migrating plaintext cache %s to SQLCipher (one-time, lossless)",
             self._db_path,
         )
-        self._migrate_plaintext_to_encrypted()
+        with _guard_io():
+            self._migrate_plaintext_to_encrypted()
 
     def _migrate_plaintext_to_encrypted(self) -> None:
         """Copy every row from a plaintext DB into a fresh encrypted DB.
@@ -619,7 +638,8 @@ class SqliteCacheAdapter:
             plain_conn.close()
 
         # Atomic swap: target → db_path. Plaintext shredded on success.
-        plaintext_backup = self._db_path.with_name(self._db_path.name + ".plain.bak")
+        _keep_portfolio(self._db_path)
+        plaintext_backup = _plain_backup(self._db_path)
         self._db_path.replace(plaintext_backup)
         target.replace(self._db_path)
         shred_cache_file(plaintext_backup, passes=3)
@@ -1289,8 +1309,19 @@ WHERE file_hash = ?
 """
 
 _STATS_SQL = """
-SELECT COUNT(*), COUNT(DISTINCT repo_signature), MIN(computed_at)
-FROM findings_cache
+SELECT
+    (SELECT COUNT(*) FROM findings_cache)
+        + (SELECT COUNT(*) FROM full_report_cache)
+        + (SELECT COUNT(*) FROM findings_batches),
+    (SELECT COUNT(DISTINCT repo) FROM (
+        SELECT repo_signature AS repo FROM findings_cache
+        UNION SELECT substr(repo_signature, 1, instr(repo_signature || ':', ':') - 1) FROM full_report_cache
+    )),
+    (SELECT MIN(computed_at) FROM (
+        SELECT computed_at FROM findings_cache
+        UNION ALL SELECT computed_at FROM full_report_cache
+        UNION ALL SELECT computed_at FROM findings_batches
+    ))
 """
 
 _HIT_LOG_SQL = "SELECT hit FROM hit_log ORDER BY ts DESC LIMIT 100"
@@ -1495,6 +1526,12 @@ def default_cache_path() -> Path:
     return _spectra_cache_root() / _current_uid_segment() / "cache.db"
 
 
+def _read_header(path: Path) -> bytes:
+    """Return the bytes that tell a plain SQLite file from an encrypted one."""
+    with path.open("rb") as handle:
+        return handle.read(len(_SQLITE_HEADER_MAGIC))
+
+
 def plain_sqlite_path(path: Path) -> Path:
     """Return ``path``, or a sibling when ``path`` is not a plain SQLite file.
 
@@ -1503,8 +1540,7 @@ def plain_sqlite_path(path: Path) -> Path:
     for when the ``[encryption]`` extra is installed again.
     """
     try:
-        with path.open("rb") as handle:
-            header = handle.read(len(_SQLITE_HEADER_MAGIC))
+        header = _read_header(path)
     except OSError:
         return path  # missing file, or an error the adapter should report
     if header in (b"", _SQLITE_HEADER_MAGIC):
@@ -1514,6 +1550,27 @@ def plain_sqlite_path(path: Path) -> Path:
 
 def _plain_sibling(path: Path) -> Path:
     return path.with_name(f"{path.stem}-plain{path.suffix}")
+
+
+def _plain_backup(path: Path) -> Path:
+    """Where the readable cache waits while the encrypted one takes its place."""
+    return path.with_name(path.name + ".plain.bak")
+
+
+def _keep_portfolio(db_path: Path) -> None:
+    """Copy the registered repositories to where the portfolio commands look.
+
+    Those commands can't open an encrypted cache, so without a copy every
+    registered repository would disappear when the cache is encrypted.
+    """
+    sibling = _plain_sibling(db_path)
+    prepare_private_file(sibling)
+    with closing(_stdlib_sqlite3.connect(str(sibling), isolation_level=None)) as conn:
+        conn.execute(CREATE_PORTFOLIO_REPOS_SQL)
+        conn.execute("ATTACH DATABASE ? AS cache", (str(db_path),))
+        found = conn.execute("SELECT 1 FROM cache.sqlite_master WHERE name = 'portfolio_repos'").fetchone()
+        if found:
+            conn.execute("INSERT OR IGNORE INTO main.portfolio_repos SELECT * FROM cache.portfolio_repos")
 
 
 def all_cache_paths() -> tuple[Path, Path]:
@@ -1578,9 +1635,11 @@ def shred_cache_file(db_path: Path, *, passes: int = 3) -> None:
     """
     targets = [db_path] + [db_path.with_name(db_path.name + suffix) for suffix in ("-wal", "-shm", "-journal")]
     for target in targets:
-        if not target.exists():
-            continue
-        _overwrite_then_unlink(target, passes=passes)
+        if target.is_symlink():
+            _LOG.warning("%s is a link; removed the link and left its target alone", target)
+            target.unlink()
+        elif target.is_file():
+            _overwrite_then_unlink(target, passes=passes)
 
 
 def _overwrite_then_unlink(target: Path, *, passes: int) -> None:

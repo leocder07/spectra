@@ -100,7 +100,7 @@ No outbound telemetry today. Spectra does not phone home.
 | Source | Confidence | Used for |
 |--------|------------|----------|
 | `SPECTRA_USER_ID` env var | medium | Audit `actor` field |
-| OIDC token (CI) | high | Audit `actor` = `ci:gh-actions:{repository}@{ref}` |
+| GitHub Actions variables | medium | Audit `actor` = `ci:gh-actions:{repository}@{ref}` |
 | `git config user.email` | medium | Audit `actor` |
 | Hostname fallback | low | Audit `actor` = `unknown@<hostname>` |
 

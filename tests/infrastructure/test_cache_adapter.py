@@ -1304,6 +1304,7 @@ class TestUsableCachePath:
         encrypted = cache_adapter.default_cache_path()
         encrypted.parent.mkdir(parents=True)
         encrypted.write_bytes(b"\x91" * 4096)
+        monkeypatch.setattr("spectra.infrastructure.main._resolve_cache_secret", lambda: CacheSecret(value=b"s" * 32))
         cache = _build_cache_adapter()
         assert cache is not None
         cache.close()

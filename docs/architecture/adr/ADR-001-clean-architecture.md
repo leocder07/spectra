@@ -30,7 +30,7 @@ Layer 4: infrastructure/  -> Imports from all inner layers
 - **entities/** — Domain models (Pydantic frozen), enums (Literal types), error taxonomy. Zero framework coupling.
 - **use_cases/** — Pipeline orchestration, agent coordination, token budget management. Protocol interfaces (ports) define boundaries.
 - **adapters/** — CLI (Typer), terminal display (Rich), brand constants. Translate between user interface and use cases.
-- **infrastructure/** — Anthropic API client, GitPython wrapper, Jinja2 report renderer, decorator chain, agent implementations.
+- **infrastructure/** — Anthropic API client, git wrapper, Jinja2 report renderer, decorator chain, agent implementations.
 
 ### Composition Root
 

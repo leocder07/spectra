@@ -9,7 +9,7 @@ graph TB
         ANTHRO["AnthropicAdapter<br/><i>LLMGateway impl</i>"]
         RETRY["RetryDecorator<br/><i>Backoff 1s/2s/4s</i>"]
         LOGDEC["LoggingDecorator<br/><i>Call metrics</i>"]
-        GIT["GitAdapter<br/><i>GitPython</i>"]
+        GIT["GitAdapter<br/><i>git</i>"]
         TIKTOKEN["TiktokenAdapter<br/><i>Token counting</i>"]
         REPORT["ReportAdapter<br/><i>Jinja2 HTML</i>"]
         FACTORY["AgentFactory"]

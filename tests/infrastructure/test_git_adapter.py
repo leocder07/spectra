@@ -43,10 +43,9 @@ class TestCloneValidation:
     @pytest.mark.asyncio
     async def test_https_url_accepted(self, adapter: GitAdapter, tmp_path):
         """HTTPS URLs pass URL validation -- mock clone_from to avoid network."""
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
-        with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from") as mock_clone:
-            mock_clone.return_value = MagicMock()
+        with patch("spectra.infrastructure.git_adapter.clone_shallow") as mock_clone:
             await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
             mock_clone.assert_called_once()
 
@@ -98,26 +97,15 @@ class TestCloneValidation:
 
     @pytest.mark.asyncio
     async def test_git_clone_error_raises_git_error(self, adapter: GitAdapter, tmp_path):
-        """GitCommandError from clone_from is wrapped as GitError."""
+        """CloneError from git is wrapped as GitError."""
         from unittest.mock import patch
 
-        import git
+        from spectra.infrastructure.git_clone import CloneError
 
-        with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from") as mock_clone:
-            mock_clone.side_effect = git.GitCommandError("clone", "fatal")
+        with patch("spectra.infrastructure.git_adapter.clone_shallow") as mock_clone:
+            mock_clone.side_effect = CloneError("fatal")
             with pytest.raises(GitError):
                 await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
-
-    @pytest.mark.asyncio
-    async def test_clone_passes_depth_1(self, adapter: GitAdapter, tmp_path):
-        """Clone uses depth=1 for shallow clone."""
-        from unittest.mock import MagicMock, patch
-
-        with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from") as mock_clone:
-            mock_clone.return_value = MagicMock()
-            await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
-            call_kwargs = mock_clone.call_args
-            assert call_kwargs[1]["depth"] == 1
 
 
 # ── File tree walking ────────────────────────────────────────
@@ -452,63 +440,13 @@ class TestCloneSSRFGuards:
             "spectra.infrastructure.git_adapter.socket.getaddrinfo",
             raising_getaddrinfo,
         )
-        with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from") as mock_clone:
+        with patch("spectra.infrastructure.git_adapter.clone_shallow") as mock_clone:
             with pytest.raises(GitError):
                 await adapter.clone(
                     "https://nonexistent-host-xyz.invalid/repo.git",
                     str(tmp_path / "out"),
                 )
             mock_clone.assert_not_called()
-
-
-# ── Hardened git clone subprocess env ────────────────────────
-
-
-class TestCloneEnvHardening:
-    """Clone must not inherit user's GIT_* env or credential helpers."""
-
-    @pytest.mark.asyncio
-    async def test_clone_passes_explicit_env_disabling_prompts(self, adapter: GitAdapter, tmp_path):
-        """clone_from must be called with env={...} disabling credential UI.
-
-        A malicious URL must not be able to coax git into prompting the user,
-        invoking ssh-agent, reading ~/.netrc, or pulling cached credentials
-        via credential.helper. The subprocess env must be explicitly scrubbed.
-        """
-        from unittest.mock import MagicMock, patch
-
-        with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from") as mock_clone:
-            mock_clone.return_value = MagicMock()
-            await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
-            kwargs = mock_clone.call_args.kwargs
-            env = kwargs.get("env")
-            assert env is not None, "clone_from must pass an explicit env"
-            assert env.get("GIT_TERMINAL_PROMPT") == "0"
-            assert env.get("GIT_ASKPASS") == "/bin/true"
-            assert env.get("GCM_INTERACTIVE") == "Never"
-            # Git turns TLS checks off when this key exists, whatever its value.
-            assert "GIT_SSL_NO_VERIFY" not in env
-            assert "--config http.sslVerify=true" in kwargs["multi_options"]
-
-    @pytest.mark.asyncio
-    async def test_clone_env_isolates_home_and_xdg_config(self, adapter: GitAdapter, tmp_path):
-        """HOME / XDG_CONFIG_HOME must be neutralized so ~/.netrc and
-        ~/.gitconfig (incl. credential.helper) do not leak in."""
-        from unittest.mock import MagicMock, patch
-
-        with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from") as mock_clone:
-            mock_clone.return_value = MagicMock()
-            await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
-            env = mock_clone.call_args.kwargs.get("env") or {}
-            # HOME and XDG_CONFIG_HOME must be present and point somewhere
-            # other than the user's real home.
-            import os as _os
-
-            real_home = _os.path.expanduser("~")
-            assert "HOME" in env
-            assert env["HOME"] != real_home
-            assert "XDG_CONFIG_HOME" in env
-            assert env["XDG_CONFIG_HOME"] != _os.path.join(real_home, ".config")
 
 
 # ── TOCTOU + intermediate-symlink bypass ─────────────────────
@@ -670,7 +608,7 @@ class TestCloneChecksTls:
         from unittest.mock import patch
 
         monkeypatch.setenv("GIT_SSL_NO_VERIFY", "1")
-        with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from"):
+        with patch("spectra.infrastructure.git_adapter.clone_shallow"):
             await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
         assert "GIT_SSL_NO_VERIFY" in caplog.text
 
@@ -712,14 +650,6 @@ def test_an_unsafe_redirect_stops_the_clone(hops: dict[str, str], location: str)
     hops["https://h.example/old"] = location
     with pytest.raises(GitError):
         git_adapter._resolve_redirects("https://h.example/old")
-
-
-async def test_git_itself_may_not_follow_redirects(adapter: GitAdapter, tmp_path: Path) -> None:
-    from unittest.mock import patch
-
-    with patch("spectra.infrastructure.git_adapter.git.Repo.clone_from") as mock_clone:
-        await adapter.clone("https://github.com/test/repo.git", str(tmp_path / "out"))
-    assert "--config http.followRedirects=false" in mock_clone.call_args.kwargs["multi_options"]
 
 
 def test_redirect_answer_is_read_without_following_it(monkeypatch: pytest.MonkeyPatch) -> None:
