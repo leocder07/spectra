@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.9.7] - 2026-12-30
+## [0.9.7] - 2027-01-01
 
 **This release fixes security problems, so upgrade soon:
 `pip install --upgrade spectra-ai`.** The GitHub Action installs the latest

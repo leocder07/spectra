@@ -5,9 +5,22 @@
 
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const FILES = { policy: '.spectra-policy.yml', approvers: '.spectra-approvers.yml' };
+
+// The prefixes that `spectra analyze` always clones.
+const REMOTE = /^(?:https?:\/\/|git:\/\/|ssh:\/\/|git@)/;
+
+// Reads a local path the way `spectra analyze` does. Anything unclear fails
+// the step, because skipping it would leave the pull request its own policy.
+function localTarget(source) {
+  const raw = source.startsWith('file://') ? source.slice('file://'.length) : source;
+  const expanded = raw.replace(/^~(?=\/|$)/, os.homedir());
+  if (!expanded || !fs.existsSync(expanded)) throw new Error(`the path to scan does not exist: ${source}`);
+  return path.resolve(expanded);
+}
 
 function originOf(root) {
   try {
@@ -67,8 +80,8 @@ function differs(local, trusted) {
 }
 
 module.exports = async ({ github, context, core, env = process.env }) => {
-  if (!fs.existsSync(env.TARGET)) return; // a URL: another repository
-  const target = path.resolve(env.TARGET);
+  if (REMOTE.test(env.TARGET)) return; // another repository
+  const target = localTarget(env.TARGET);
   const workspace = path.resolve(env.GITHUB_WORKSPACE);
   refuseLinks(target, workspace);
   const root = repositoryRoot(target, workspace);
