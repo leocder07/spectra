@@ -256,6 +256,14 @@ class TestBatchCache:
         assert "documentation" in repo.calls
         assert "security" not in repo.calls
 
+    async def test_edited_deploy_script_reruns_a_role_whose_area_leaves_it_out(self, repo: _Repo) -> None:
+        repo.plan = json.dumps({"focus_areas": [{"agent": "security", "files": ["src/a.py"]}]})
+        repo.files["deploy.sh"] = "d1"
+        await repo.scan(replace(repo.context(), source_files=dict(repo.files)))
+        repo.files["deploy.sh"] = "d2"
+        await repo.scan(replace(repo.context(), source_files=dict(repo.files)))
+        assert "security" in repo.calls
+
     async def test_finding_outside_every_batch_is_not_lost(self, repo: _Repo) -> None:
         repo.files |= {"src/c.py": "c1", "README.md": "r1"}
         repo.security_paths = ("src/c.py",)

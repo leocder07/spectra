@@ -235,7 +235,7 @@ _OUTPUT_OPTION = typer.Option(
     _DEFAULT_OUTPUT,
     "--output",
     "-o",
-    help="Report output path",
+    help="Report path. The classification is added to the name: report.json becomes report-confidential.json",
 )
 _KEY_OPTION = typer.Option(
     None,
@@ -675,7 +675,8 @@ def analyze(
     fail_on: str = typer.Option(
         "none",
         "--fail-on",
-        help="Exit 1 when any finding is at or above this severity (critical/high/medium/low/none)",
+        help="Exit 1 when any agent finding is at or above this severity (critical/high/medium/low/none). "
+        "ai-lint results do not count: use spectra ai-lint --fail-on",
     ),
     force: bool = typer.Option(
         False,
@@ -1590,7 +1591,7 @@ app.add_typer(history_app, name="history")
 def _get_history_store() -> ReportStorePort:
     """Return the history store via the injected provider, or exit cleanly."""
     if _history_store_provider is None:
-        console.print(f"[{RED}]✗[/] No history backend wired: set --history-backend or SPECTRA_POSTGRES_URL")
+        console.print(f"[{RED}]✗[/] No history backend wired: set SPECTRA_HISTORY_BACKEND and SPECTRA_POSTGRES_URL")
         raise typer.Exit(code=1)
     return _history_store_provider()
 
@@ -1759,7 +1760,7 @@ def _print_drift_explanation(events: tuple[object, ...]) -> None:
 def history_migrate() -> None:
     """Apply pending SQL migrations to the wired history backend."""
     if _history_migrator is None:
-        console.print(f"[{RED}]✗[/] No history migrator wired: set --history-backend or SPECTRA_POSTGRES_URL")
+        console.print(f"[{RED}]✗[/] No history migrator wired: set SPECTRA_HISTORY_BACKEND and SPECTRA_POSTGRES_URL")
         raise typer.Exit(code=1)
     try:
         applied = _history_migrator()

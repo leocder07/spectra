@@ -98,7 +98,7 @@ from spectra.use_cases.orchestrate_agents import (
 )
 from spectra.use_cases.policy_evaluation import SEVERITY_RANK
 from spectra.use_cases.repo_identity import repo_identity
-from spectra.use_cases.source_file_selection import is_root_readme
+from spectra.use_cases.source_file_selection import is_ops_file, is_root_readme
 from spectra.use_cases.tracing import safe_span
 from spectra.use_cases.waiver_filter import (
     InlinePragma,
@@ -1427,13 +1427,14 @@ def _make_batch_prompt(
 ) -> BatchPrompt:
     """Build a single BatchPrompt with deterministic batch_id.
 
-    Documentation findings compare code with the README, so its text is part
-    of their id even when the plan leaves it out of the area.
+    Some files reach a specialist even when the plan leaves them out of the
+    area, so their text is part of the id too: deploy and CI files for every
+    role, and the README for documentation, which compares it with the code.
     """
     hashes = tuple(file_hashes.get(p, "") for p in area.files)
     pairs = list(zip(area.files, hashes, strict=True))
-    if area.role == "documentation":
-        pairs += [(p, h) for p, h in file_hashes.items() if is_root_readme(p) and p not in area.files]
+    extra = [p for p in file_hashes if is_ops_file(p) or (area.role == "documentation" and is_root_readme(p))]
+    pairs += [(p, file_hashes[p]) for p in extra if p not in area.files]
     return BatchPrompt(
         batch_id=batch_signature(pairs),
         file_paths=area.files,

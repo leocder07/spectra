@@ -14,10 +14,10 @@ Dependency Injection (DI) wiring:
 
     2. **Agent factory**: ``AgentFactory`` receives the fully-decorated
        gateway and creates all 8 agents (MetaPrompter, 6 specialists,
-       CritiqueAgent). The factory pattern ensures agents are constructed
+       CritiqueAgent; ``--quick`` leaves the last one out). The factory pattern ensures agents are constructed
        consistently with the same gateway instance.
 
-    3. **Pipeline orchestration**: After cloning the repo (Stage 1: INGEST),
+    3. **Pipeline orchestration**: After cloning or opening the repo (Stage 1: INGEST),
        control is handed to ``analyze_repository()`` which runs Stages 2-5.
        Stage 6 (REPORT) is handled here via ``ReportAdapter`` or JSON output.
 
@@ -131,6 +131,7 @@ from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
 from spectra.use_cases.ai_lint import attach_ai_lint, lint_repository
+from spectra.use_cases.ai_lint_rules import ALL_RULES
 from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository, emit_run_event
 from spectra.use_cases.dependency_audit import audit_dependencies, build_inventory
 from spectra.use_cases.identity_resolver import resolve_actor
@@ -195,7 +196,7 @@ def _build_agents(
     effort: the same map is bound onto ``RichProgressReporter`` so the
     terminal display reads the live config (no static ``AGENT_MODELS``
     dict that drifts whenever defaults change — see
-    ``docs/architecture/INDEX.md#ADR-013``).
+    ``docs/architecture/adr/INDEX.md``).
 
     Returns:
         ``(meta_prompter, specialists, critique_agent)``. ``critique_agent``
@@ -489,8 +490,8 @@ async def _ingest_workspace(
     observer.on_stage_complete("INGEST", f"{len(file_tree)} files indexed")
 
     # Stage 1.5: PREFLIGHT — honor .gitignore + .spectraignore, then secret scan.
-    # Filtered tree is the canonical input to every downstream stage so
-    # an excluded path can never leak into a prompt or the cache key.
+    # Only files left in the tree reach a prompt or the cache key. The ai-lint
+    # scan is the exception: it reads its own files and sends them nowhere.
     file_tree = _run_preflight_stage(
         workspace_dir,
         file_tree,
@@ -753,6 +754,7 @@ def _load_policy(workspace_dir: str) -> Policy:
 def _warn_unknown_rules(policy: Policy) -> None:
     """Say when a forbidden rule can never match a finding."""
     known = {INJECTION_RULE_ID, *(name for names in SPECIALIST_RULE_IDS.values() for name in names)}
+    known |= {rule.rule_id for rule in ALL_RULES}
     unknown = sorted(set(policy.forbidden_rule_ids) - known)
     if unknown:
         logging.getLogger("spectra.policy").warning("forbidden_rule_ids has unknown rules: %s", ", ".join(unknown))
@@ -918,11 +920,10 @@ def _provision_cache(
     local = _build_cache_adapter()
     if local is None:
         return None
-    cache = _build_cache_with_remote(
-        remote_url=_resolve_cache_remote_url(cache_remote),
-        local=local,
-        secret=_resolve_cache_secret(),
-    )
+    remote_url = _resolve_cache_remote_url(cache_remote)
+    # Only the remote layer needs the secret here; the local cache has its own.
+    secret = _resolve_cache_secret() if remote_url else None
+    cache = _build_cache_with_remote(remote_url=remote_url, local=local, secret=secret)
     _bind_cache_run_context(cache)
     return cache
 
@@ -1448,7 +1449,7 @@ def _provision_history_store() -> ReportStorePort:
     if backend == "postgres":
         url = os.environ.get(_HISTORY_POSTGRES_URL_ENV, "").strip()
         if not url:
-            msg = "SPECTRA_POSTGRES_URL is required when --history-backend postgres"
+            msg = "SPECTRA_POSTGRES_URL is required when SPECTRA_HISTORY_BACKEND=postgres"
             raise RuntimeError(msg)
         pool = build_pool(url)
         return PostgresReportStoreAdapter(pool=pool)
@@ -1476,7 +1477,7 @@ def _apply_history_migrations() -> tuple[str, ...]:
     if backend == "postgres":
         url = os.environ.get(_HISTORY_POSTGRES_URL_ENV, "").strip()
         if not url:
-            msg = "SPECTRA_POSTGRES_URL is required when --history-backend postgres"
+            msg = "SPECTRA_POSTGRES_URL is required when SPECTRA_HISTORY_BACKEND=postgres"
             raise RuntimeError(msg)
         pool = build_pool(url)
         return apply_postgres_migrations(pool=pool)

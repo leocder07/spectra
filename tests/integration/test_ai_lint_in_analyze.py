@@ -175,8 +175,8 @@ async def test_scanner_crash_keeps_the_analysis_and_warns(
     assert "ai-lint did not run" in caplog.text
 
 
-def test_policy_gate_ignores_ai_lint_findings() -> None:
-    policy = Policy(severity_gate="low", forbidden_rule_ids=(_RULE,))
+def test_severity_gate_ignores_ai_lint_findings() -> None:
+    policy = Policy(severity_gate="low")
     assert evaluate_policy(policy, _with_scan(_finding())) == ()
 
 
