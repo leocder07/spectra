@@ -26,9 +26,32 @@ _IGNORE = "x = 1  # type: " + "ignore"
     ],
 )
 def test_edit_hooks(path: str, edit: dict[str, str], codes: list[int]) -> None:
-    event = json.dumps({"tool_input": {"file_path": f"/repo/{path}", **edit}})
+    assert _run_hooks(f"/repo/{path}", edit) == codes
+
+
+def _run_hooks(path: str, edit: dict[str, object]) -> list[int]:
+    event = json.dumps({"tool_input": {"file_path": path, **edit}})
     runs = [
         subprocess.run(["bash", "-c", h["command"]], input=event, text=True, cwd=_ROOT, check=False)  # noqa: S603, S607
         for h in _HOOKS
     ]
-    assert [r.returncode for r in runs] == codes
+    return [r.returncode for r in runs]
+
+
+@pytest.mark.parametrize(
+    ("edit", "codes"),
+    [
+        ({"old_string": "entities", "new_string": "infrastructure"}, [2, 0]),
+        ({"old_string": "entities", "new_string": "use_cases"}, [0, 0]),
+        ({"old_string": "str", "new_string": "Any"}, [0, 0]),
+        ({"old_string": "str", "new_string": "Any", "replace_all": True}, [0, 2]),
+        ({"old_string": ": str", "new_string": ": Any"}, [0, 2]),
+        ({"old_string": "not there", "new_string": "x"}, [0, 0]),
+    ],
+)
+def test_edit_hooks_check_the_whole_changed_line(tmp_path: Path, edit: dict[str, object], codes: list[int]) -> None:
+    """The edit replaces part of a line. The ``Any`` that is there already does not block it."""
+    file = tmp_path / "src/spectra/use_cases/a.py"
+    file.parent.mkdir(parents=True)
+    file.write_text("# str\nfrom spectra.entities import x\nold: Any = 1\nname: str = x\n")
+    assert _run_hooks(str(file), edit) == codes

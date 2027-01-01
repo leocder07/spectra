@@ -5,7 +5,7 @@
 
 EVENT=$(cat)
 FILE=$(jq -r '.tool_input.file_path // empty' <<<"$EVENT")
-TEXT=$(jq -r '.tool_input | .content // .new_string // empty' <<<"$EVENT")
+TEXT=$(bash "$(dirname "$0")/proposed-lines.sh" <<<"$EVENT")
 
 [[ "$FILE" == *src/spectra/* ]] || exit 0
 

@@ -5,7 +5,7 @@
 
 EVENT=$(cat)
 FILE=$(jq -r '.tool_input.file_path // empty' <<<"$EVENT")
-TEXT=$(jq -r '.tool_input | .content // .new_string // empty' <<<"$EVENT")
+TEXT=$(bash "$(dirname "$0")/proposed-lines.sh" <<<"$EVENT")
 
 case "$FILE" in
     *src/spectra/entities/*) FORBIDDEN="use_cases|adapters|infrastructure" ;;

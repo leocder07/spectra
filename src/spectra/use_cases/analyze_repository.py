@@ -81,6 +81,7 @@ from spectra.use_cases.interfaces import (
     RateCoordinatorPort,
     ReportStorePort,
     Span,
+    TokenPort,
     TracerPort,
 )
 from spectra.use_cases.manage_token_budget import (
@@ -162,6 +163,8 @@ class PipelineContext:
     specialists: list[AnalysisAgent]
     critique_agent: AnalysisAgent | None = None
     git_port: GitPort | None = None
+    token_port: TokenPort | None = None
+    """Counts the tokens of files the plan adds. ``None`` uses a high estimate."""
     observer: ProgressObserver | None = None
     source_files: dict[str, str] | None = None
     cache_port: CachePort | None = None
@@ -406,6 +409,7 @@ async def _run_pipeline_body(
         state.analysis = await _run_analyze_stage(ctx, plan, state)
         _abort_if_cap_left_nothing(state)
         _abort_if_all_failed(state.analysis)
+        _abort_if_nothing_counts(state.analysis, ctx.weight_overrides)
         with safe_span(ctx.tracer, "spectra.stage.merge"):
             findings = _run_merge_stage(state, ctx)
         output = await _run_critique_pipeline(ctx, findings, state)
@@ -954,7 +958,10 @@ async def _resolve_source_files(
     if preloaded:
         paths = paths[:MAX_PLANNED_FILES]
     planned = await _read_planned_files(ctx.git_port, ctx.codebase, paths)
-    state.source_files = add_planned_files(preloaded, planned) if preloaded else planned
+    if preloaded:
+        planned |= {path: preloaded[path] for path in sorted(wanted & set(preloaded))}
+        planned = add_planned_files(preloaded, planned, ctx.token_port.count if ctx.token_port else None)
+    state.source_files = planned
 
 
 # ── Stage 3: ANALYZE ─────────────────────────────────────────
@@ -995,6 +1002,17 @@ def _abort_if_all_failed(analysis: _AnalysisResult) -> None:
         return
     count = len(analysis.failed_roles)
     raise AgentError(replace(ERRORS["SPEC-007"], message=f"all {count} specialist agents failed: no grade, no report"))
+
+
+def _abort_if_nothing_counts(analysis: _AnalysisResult, overrides: Mapping[Dimension, float]) -> None:
+    """Raise SPEC-007 when the policy gives no weight to any dimension that finished.
+
+    The score would be 0, an F, whatever the agents found.
+    """
+    if sum(_compute_active_weights(analysis.failed_roles, overrides).values()) > 0:
+        return
+    detail = "no agent finished that the policy gives a weight: no grade, no report"
+    raise AgentError(replace(ERRORS["SPEC-007"], message=detail))
 
 
 def _emit_per_agent_spans(ctx: PipelineContext, analysis: _AnalysisResult) -> None:

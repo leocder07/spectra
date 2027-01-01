@@ -6,8 +6,15 @@ import json
 
 import pytest
 
+from spectra.entities.errors import AgentError
 from spectra.entities.models import AgentOutput, AnalysisRequest, Codebase, Policy
-from spectra.use_cases.analyze_repository import PipelineContext, _PipelineState, _resolve_source_files
+from spectra.use_cases.analyze_repository import (
+    PipelineContext,
+    _abort_if_nothing_counts,
+    _AnalysisResult,
+    _PipelineState,
+    _resolve_source_files,
+)
 from spectra.use_cases.cache_identity import ReportInputs, report_signature
 from spectra.use_cases.source_file_selection import (
     MAX_HEURISTIC_FILES,
@@ -30,8 +37,33 @@ def test_planned_files_keep_to_count_and_size() -> None:
     assert len(many) == MAX_PLANNED_FILES + 1
     merged = add_planned_files({"r.py": "x"}, {"huge.py": "x" * 200_000, "small.py": "x"})
     assert list(merged) == ["r.py", "small.py"]
-    full = {f"r{i}.py": "x" * 100_000 for i in range(3)}
-    assert list(add_planned_files(full, {"p.py": "x" * 1000})) == ["r0.py", "r1.py", "p.py"]
+    full = {f"r{i}.py": "x" * 60_000 for i in range(3)}
+    assert list(add_planned_files(full, {"p.py": "x" * 30_000})) == ["r0.py", "r1.py", "p.py"]
+
+
+def test_loaded_files_the_plan_asked_for_are_kept() -> None:
+    ranked = {f"r{i}.py": "x" for i in range(MAX_HEURISTIC_FILES)}
+    merged = add_planned_files(ranked, {"new.py": "x", "r19.py": "x"})
+    assert {"r19.py", "new.py"} <= set(merged)
+    assert "r18.py" not in merged
+
+
+def test_a_token_counter_decides_what_fits() -> None:
+    ranked = {"a.py": "x" * 50, "b.py": "x" * 50}
+    merged = add_planned_files(ranked, {"p.py": "x" * 10}, lambda text: len(text) * 1000)
+    assert list(merged) == ["a.py", "p.py"]
+
+
+def test_new_files_give_way_when_every_loaded_file_was_asked_for() -> None:
+    ranked = {"a.py": "x" * 60, "b.py": "x" * 40}
+    assert add_planned_files(ranked, ranked | {"p.py": "x"}, lambda text: len(text) * 1000) == ranked
+
+
+def test_no_grade_when_the_only_weighted_agent_failed() -> None:
+    weights = {"architecture": 0, "quality": 0, "documentation": 0, "maintainability": 0, "performance": 0}
+    _abort_if_nothing_counts(_AnalysisResult([], ["quality"], False, []), weights)
+    with pytest.raises(AgentError, match="no grade"):
+        _abort_if_nothing_counts(_AnalysisResult([], ["security"], False, []), weights)
 
 
 class _Git:
