@@ -20,9 +20,9 @@ repository from a malicious finding (Red Team T3):
    inject a fake link. Summaries containing markdown image syntax
    (``![..](..)``), inline links (``[t](u)``), reference-style
    definitions (``[ref]: u``), autolinks (``<http..>``), bare URLs,
-   GitHub @mentions, ``#issue`` refs, or commit SHAs are dropped
-   entirely so attacker-controlled URLs / notification triggers never
-   reach a reviewer's browser.
+   GitHub @mentions or commit SHAs are dropped entirely so
+   attacker-controlled URLs / notification triggers never reach a
+   reviewer's browser. ``#issue`` refs stay: they notify nobody.
 
 3. **Visual-spoofing defense.** BiDi override codepoints (U+202A-E,
    U+2066-9) and zero-width characters (U+200B-D, U+FEFF) are
