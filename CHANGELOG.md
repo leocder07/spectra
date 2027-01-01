@@ -39,6 +39,7 @@ Regions and retention are in
   saved without encryption or a signature. Scans still work.
 - In GitHub Actions, the actor in a receipt or audit event is recorded with medium
   confidence, because the workflow can set it.
+- GitPython is no longer a dependency; Spectra calls `git` itself.
 
 ### Fixed
 - **`spectra history` finds scans by URL.** `history latest`, `history trend`,
@@ -61,6 +62,7 @@ Regions and retention are in
 - Reports, PR comments and terminal output escape text from the scanned repository.
 - Saved data (cache, history, memory) is readable by its owner only, and an
   interrupted migration no longer leaves it half changed.
+- A clone that runs past its time limit or grows past the size limit is stopped.
 
 ## [0.9.7] - 2027-01-01
 
