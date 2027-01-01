@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from spectra.adapters.analyze_options import AnalyzeOptions
 from spectra.infrastructure.anthropic_adapter import AnthropicAdapter
 from spectra.infrastructure.logging_decorator import LoggingDecorator
 from spectra.infrastructure.main import (
@@ -48,12 +49,12 @@ class TestApiKeyResolution:
     async def test_openai_provider_requires_openai_key(self) -> None:
         env = {"ANTHROPIC_API_KEY": "sk-ant-real-key-12345"}
         with patch.dict("os.environ", env, clear=True), pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
-            await _run_analysis(_REPO, _OUT, agent_overrides={"provider": "openai"})
+            await _run_analysis(AnalyzeOptions(_REPO, _OUT, agent_overrides={"provider": "openai"}))
 
     async def test_default_provider_still_requires_anthropic_key(self) -> None:
         env = {"OPENAI_API_KEY": "sk-test-0123456789abcdef"}
         with patch.dict("os.environ", env, clear=True), pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
-            await _run_analysis(_REPO, _OUT)
+            await _run_analysis(AnalyzeOptions(_REPO, _OUT))
 
 
 class TestCacheKeyIsolation:

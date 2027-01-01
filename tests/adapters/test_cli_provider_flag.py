@@ -57,18 +57,18 @@ class TestProviderFlag:
         monkeypatch.delenv("SPECTRA_PROVIDER", raising=False)
         result = runner.invoke(app, ["analyze", _REPO])
         assert result.exit_code == 0
-        assert "provider" not in factory.call_args.kwargs["agent_overrides"]
+        assert "provider" not in factory.call_args.args[0].agent_overrides
 
     def test_openai_provider_passed_in_overrides(self, factory: AsyncMock) -> None:
         result = runner.invoke(app, ["analyze", _REPO, "--provider", "openai"])
         assert result.exit_code == 0, result.output
-        assert factory.call_args.kwargs["agent_overrides"]["provider"] == "openai"
+        assert factory.call_args.args[0].agent_overrides["provider"] == "openai"
 
     def test_env_var_selects_provider(self, factory: AsyncMock, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("SPECTRA_PROVIDER", "openai")
         result = runner.invoke(app, ["analyze", _REPO])
         assert result.exit_code == 0, result.output
-        assert factory.call_args.kwargs["agent_overrides"]["provider"] == "openai"
+        assert factory.call_args.args[0].agent_overrides["provider"] == "openai"
 
     def test_banner_names_openai_and_drops_opus_pipeline_box(self, factory: AsyncMock) -> None:
         result = runner.invoke(app, ["analyze", _REPO, "--provider", "openai"])
@@ -100,5 +100,5 @@ class TestProviderFlag:
     def test_openai_per_role_effort_override_accepted(self, factory: AsyncMock) -> None:
         result = runner.invoke(app, ["analyze", _REPO, "--provider", "openai", "--security-effort", "max"])
         assert result.exit_code == 0, result.output
-        overrides = factory.call_args.kwargs["agent_overrides"]
+        overrides = factory.call_args.args[0].agent_overrides
         assert overrides["efforts"] == {"security": "max"}

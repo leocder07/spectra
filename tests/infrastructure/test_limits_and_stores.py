@@ -177,7 +177,7 @@ class TestAnswers:
 
 def test_portfolio_reports_do_not_share_a_file(monkeypatch: pytest.MonkeyPatch) -> None:
     paths: list[str] = []
-    monkeypatch.setattr(main, "_run_analysis", lambda **kwargs: paths.append(kwargs["output_path"]))
+    monkeypatch.setattr(main, "_run_analysis", lambda options: paths.append(options.output_path))
     for owner in ("a", "b"):
         main._portfolio_analyzer(f"https://github.com/{owner}/api")
     assert len(set(paths)) == 2
