@@ -1136,6 +1136,8 @@ class Policy(BaseModel, frozen=True):
                 raise ValueError(msg)
         if len(value) == len(_VALID_DIMENSIONS) and not any(value.values()):
             raise ValueError("at least one dimension weight must be above 0")
+        if not math.isfinite(sum(value.values())):
+            raise ValueError("dimension weights are too large to add up")
         return value
 
 
