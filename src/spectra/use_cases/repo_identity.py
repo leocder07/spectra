@@ -37,9 +37,9 @@ def resolve_repo_identity(reference: str) -> str:
 
 
 def is_relative_source(source: str) -> bool:
-    """Return True when ``source`` names a different repo in each directory."""
+    """Return True when ``source`` depends on the current directory or on whose home ``~`` is."""
     path = source.strip().removeprefix(_FILE_SCHEME)
-    return "://" not in path and not path.startswith(("/", "~", "git@"))
+    return "://" not in path and not path.startswith(("/", "git@"))
 
 
 def _canonical_address(source: str) -> str:

@@ -47,9 +47,9 @@ def identity_updates(scans: Iterable[tuple[str, str]]) -> list[tuple[str, str, s
     """Turn ``(scan_id, repo_url)`` rows into ``(identity, identity, scan_id)``.
 
     The identity appears twice because each row holds it twice: in its own
-    column and inside ``summary_json``. Skips a relative path such as ``.``:
-    the row does not say which directory it meant, so the scan cannot be
-    matched to a repo any more.
+    column and inside ``summary_json``. Skips a path such as ``.`` or
+    ``~/repo``: the row does not say which directory or whose home it meant,
+    so the scan cannot be matched to a repo any more.
     """
     updates = []
     for scan_id, repo_url in scans:
