@@ -63,9 +63,11 @@ _BRACKET_ACCESS = re.compile(r"\[\s*['\"]([\w-]+)['\"]\s*\]")
 _MAX_REUSABLE_DEPTH = 3
 _UNTRUSTED_CONTEXT = re.compile(
     r"github\.head_ref"
-    r"|toJSON\(\s*github(?:\.event(?:\.(?:issue|comment|pull_request|review|discussion|head_commit|commits))?)?\s*\)"
+    r"|toJSON\(\s*github(?:\.event(?:\.(?:issue|comment|pull_request(?:\.head)?|review|discussion"
+    r"|head_commit|commits|changes|pages|workflow_run|client_payload))?)?\s*\)"
     r"|github\.event\.[\w.\[\]'\"*-]*?\b(?:title|body|message|head_ref|head_branch|label)\b"
-    r"|github\.event\.[\w.\[\]'\"*-]*?\bhead\.ref\b"
+    r"|github\.event\.[\w.\[\]'\"*-]*?\bhead\.ref\b",
+    re.IGNORECASE,  # GitHub ignores case in function and context names
 )
 # These calls and comparisons return a boolean, so the text they read never
 # reaches the output: ``contains(github.event.comment.body, '@bot')``.

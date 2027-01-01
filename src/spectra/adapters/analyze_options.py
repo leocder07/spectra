@@ -20,7 +20,7 @@ class AnalyzeOptions:
     of the ``repr``, so logging the options does not print a secret.
     """
 
-    repo_url: str
+    repo_url: str = field(repr=False)
     """Git HTTPS URL or local path to analyze."""
     output_path: str
     """Where the rendered report is written."""

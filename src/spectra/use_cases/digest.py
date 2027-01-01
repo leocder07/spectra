@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING, Final, Protocol
 from pydantic import BaseModel
 
 from spectra.entities.enums import Grade
+from spectra.use_cases.alerts import alert_text
+from spectra.use_cases.repo_identity import repo_identity
 
 if TYPE_CHECKING:
     from spectra.entities.models import ReportSummary
@@ -59,6 +61,7 @@ class RepoDelta(BaseModel, frozen=True):
 
     Attributes:
         repo_name: Friendly short name from the latest summary.
+        repo_url: Address or path the latest scan was given.
         latest_score: Most recent overall score.
         previous_score: Score at window start (or earliest in-window scan
             when no previous scan exists).
@@ -68,6 +71,7 @@ class RepoDelta(BaseModel, frozen=True):
     """
 
     repo_name: str
+    repo_url: str = ""
     latest_score: float
     previous_score: float
     latest_grade: Grade
@@ -87,13 +91,13 @@ class Digest(BaseModel, frozen=True):
         repos: Every repo seen in the window, sorted by absolute delta.
         worst: Repos whose score dropped, worst-first (top 5 in CLI).
         best: Repos whose score improved, best-first (top 5 in CLI).
-        window_days: Lookback window in days.
+        window_days: Lookback window in days; a part of a day counts.
     """
 
     repos: tuple[RepoDelta, ...]
     worst: tuple[RepoDelta, ...]
     best: tuple[RepoDelta, ...]
-    window_days: int
+    window_days: float
 
 
 # ── Composer ────────────────────────────────────────────────
@@ -108,10 +112,12 @@ _LEADERBOARD_TOP_N: Final[int] = 5
 async def compose_weekly_digest(
     *,
     history: HistoryWindowPort,
-    window_days: int = 7,
+    window_days: float = 7,
+    repo_urls: frozenset[str] | None = None,
 ) -> Digest:
     """Build a :class:`Digest` over the last ``window_days`` of history.
 
+    ``repo_urls`` limits it to those repositories; ``None`` keeps them all.
     Returns an empty ``Digest`` when no scans were recorded — never raises
     on empty data so the CLI / cron path can branch on the shape.
     """
@@ -120,10 +126,11 @@ async def compose_weekly_digest(
     signatures = await history.list_signatures_in_window(since=since, until=until)
     if not signatures:
         return Digest(repos=(), worst=(), best=(), window_days=window_days)
+    wanted = None if repo_urls is None else {repo_identity(url) for url in repo_urls}
     deltas: list[RepoDelta] = []
     for sig in signatures:
         delta = await _compute_delta_for_repo(history, repo_signature=sig, since=since, until=until)
-        if delta is not None:
+        if delta is not None and (wanted is None or repo_identity(delta.repo_url) in wanted):
             deltas.append(delta)
     repos = tuple(sorted(deltas, key=lambda d: -abs(d.delta)))
     worst = tuple(sorted([d for d in deltas if d.delta < 0], key=lambda d: d.delta))[:_LEADERBOARD_TOP_N]
@@ -147,6 +154,7 @@ async def _compute_delta_for_repo(
     previous = rows[-1]  # earliest in-window scan
     return RepoDelta(
         repo_name=latest.repo_name,
+        repo_url=latest.repo_url,
         latest_score=latest.overall_score,
         previous_score=previous.overall_score,
         latest_grade=latest.overall_grade,
@@ -165,7 +173,7 @@ def render_digest_markdown(digest: Digest) -> str:
     notifier payload (``spectra digest --notify <webhook>``).
     """
     lines: list[str] = [
-        f"# Spectra weekly digest — last {digest.window_days} days",
+        f"# Spectra weekly digest — last {_window_label(digest.window_days)}",
         "",
     ]
     if not digest.repos:
@@ -186,11 +194,18 @@ def render_digest_markdown(digest: Digest) -> str:
     return "\n".join(lines)
 
 
+def _window_label(days: float) -> str:
+    """Name the window in whole days, or in hours when it has a part of a day."""
+    whole = days == int(days)
+    count, unit = (int(days), "day") if whole else (round(days * 24), "hour")
+    return f"{count} {unit}" if count == 1 else f"{count} {unit}s"
+
+
 def _render_delta_line(delta: RepoDelta, *, drop: bool) -> str:
     """One-line bullet for a RepoDelta — direction emoji + grade arrow."""
     arrow = "↓" if drop else "↑"
     return (
-        f"- *{delta.repo_name}* {arrow} **{delta.previous_grade}** → **{delta.latest_grade}** "
+        f"- *{alert_text(delta.repo_name)}* {arrow} **{delta.previous_grade}** → **{delta.latest_grade}** "
         f"({delta.previous_score:.1f} → {delta.latest_score:.1f}, "
         f"Δ {delta.delta:+.1f}, {delta.latest_findings} findings)"
     )

@@ -29,6 +29,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.entities.audit import new_event_id
 from spectra.entities.receipt import ScanReceipt, compute_report_hash
+from spectra.infrastructure.first_run_lock import first_run_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -162,13 +163,28 @@ class ReceiptSigner:
 
     def _ensure_keypair(self) -> Ed25519PrivateKey:
         """Load the stored keypair or mint a fresh one."""
-        existing = self._keystore.load_private_key()
-        if existing is not None:
-            return existing
+        key = self._keystore.load_private_key()
+        if key is None:
+            with first_run_lock():
+                key = self._keystore.load_private_key() or self._mint()
+        self._publish(key.public_key())
+        return key
+
+    def _mint(self) -> Ed25519PrivateKey:
+        """Save a new key and return the one the store kept."""
         fresh = Ed25519PrivateKey.generate()
         self._keystore.save_private_key(fresh)
-        self._keystore.write_public_key(fresh.public_key())
-        return fresh
+        return self._keystore.load_private_key() or fresh
+
+    def _publish(self, public_key: Ed25519PublicKey) -> None:
+        """Write the public key when the file is missing or holds another key.
+
+        Without it nobody can check the receipts this run signs.
+        """
+        stored = self._keystore.public_key_pem()
+        written = _load_public_key(stored) if stored else None
+        if written is None or _fingerprint(written) != _fingerprint(public_key):
+            self._keystore.write_public_key(public_key)
 
 
 def _dump_report(report: AnalysisReport) -> Mapping[str, object]:

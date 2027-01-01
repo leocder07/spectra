@@ -56,7 +56,7 @@ class AuditEvent(BaseModel, frozen=True):
 
 `payload` is a flat dict of primitive types — no nested structures, no free-form text > 500 chars. This bounds row size and keeps SIEM ingestion cheap.
 
-### 2. Identity resolution — env > git > OIDC > hostname
+### 2. Identity resolution — env > GitHub Actions > git > hostname
 
 `Identity` is a frozen entity:
 
@@ -64,13 +64,13 @@ class AuditEvent(BaseModel, frozen=True):
 class Identity(BaseModel, frozen=True):
     actor: str                          # human-readable: "alice@example.com" or "ci:gh-actions:org/repo"
     source: Literal["env", "git", "oidc", "hostname"]
-    confidence: Literal["high", "medium", "low"]   # high = OIDC; medium = env or git; low = hostname
+    confidence: Literal["high", "medium", "low"]   # medium = env or git; low = hostname; high and "oidc" are reserved
 ```
 
 The `IdentityResolver` (Layer 2 use case helper) resolves once per process at startup, with explicit precedence:
 
 1. **`SPECTRA_USER_ID` env var** (`actor=value, source=env, confidence=medium`). Set by enterprise wrappers; explicit.
-2. **OIDC token in CI** (`source=oidc, confidence=high`). When `GITHUB_ACTIONS=true` and an OIDC token is fetched, `actor = "ci:gh-actions:{repository}@{ref}"` from the token claims. GitLab CI, Bitbucket, generic OIDC providers covered analogously.
+2. **GitHub Actions variables** (`source=env, confidence=medium`). When `GITHUB_ACTIONS=true`, `actor = "ci:gh-actions:{repository}@{ref}"`. Spectra does not fetch an OIDC token, and any process can set these variables, so they are not proof of identity.
 3. **`git config user.email`** (`source=git, confidence=medium`). The dev-laptop default. Set by `git config --global user.email`; not user-provided per command.
 4. **Hostname fallback** (`actor=f"unknown@{platform.node()}", source=hostname, confidence=low`). Last-resort for headless / malformed environments. Audit reviewers see "low confidence" and know to dig deeper.
 

@@ -70,6 +70,6 @@ def test_the_defaults_match_the_cli_defaults() -> None:
 
 def test_the_repr_hides_urls_that_can_carry_a_secret() -> None:
     names = ("audit_sink", "cache_remote", "otel_endpoint", "rate_coordinator_url", "notify_webhook")
-    for name in names:
-        options = AnalyzeOptions(_REPO, "out.html", **{name: "redis://user:hunter2@host"})
-        assert "hunter2" not in repr(options)
+    for name in ("repo_url", *names):
+        values = {"repo_url": _REPO, "output_path": "out.html", name: "redis://user:hunter2@host"}
+        assert "hunter2" not in repr(AnalyzeOptions(**values))

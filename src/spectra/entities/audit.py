@@ -104,7 +104,7 @@ class Identity(BaseModel, frozen=True):
 
     Attributes:
         actor: Human-readable identifier — e.g. ``"alice@example.com"`` for
-            git, ``"ci:gh-actions:org/repo@ref"`` for OIDC, or
+            git, ``"ci:gh-actions:org/repo@ref"`` for GitHub Actions, or
             ``"unknown@hostname"`` for the fallback.
         source: Where the identity came from (env > git > oidc > hostname
             in resolution priority, but each source produces its own label).
