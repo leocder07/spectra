@@ -7,9 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from spectra.adapters import compliance_mapping
+from spectra.adapters.compliance_mapping import owasp_mapping
+from spectra.adapters.report_figures import separate_strengths
+from spectra.adapters.risk_metrics import license_compliance
 from spectra.entities.models import DimensionScore, FileLocation, Finding
 from spectra.infrastructure import report_adapter
-from spectra.infrastructure.report_adapter import _dd_compliance_mapping, _license_compliance, _separate_strengths
 from spectra.use_cases.analyze_repository import _finalize_scorecard
 
 _TEMPLATES = Path(report_adapter.__file__).parent.parent / "templates"
@@ -34,7 +37,7 @@ def _finding(description: str, severity: str = "high") -> Finding:
     [("A03:2021 Injection", 1, 0), ("A03:2025 Supply chain", 0, 1), ("A03 Injection", 1, 0), ("model BA033", 0, 0)],
 )
 def test_owasp_code_counts_for_its_own_edition(text: str, in_2021: int, in_2025: int) -> None:
-    result = _dd_compliance_mapping((_finding(text),))
+    result = owasp_mapping((_finding(text),))
 
     assert result["owasp_covered_count"] == in_2021
     assert result["owasp_2025_covered_count"] == in_2025
@@ -42,7 +45,7 @@ def test_owasp_code_counts_for_its_own_edition(text: str, in_2021: int, in_2025:
 
 @pytest.mark.parametrize("text", ["the committee limits access", "permit missing", "submits a form"])
 def test_a_word_that_contains_a_license_name_is_not_a_license(text: str) -> None:
-    assert _license_compliance((_finding(text),))["total_mentions"] == 0
+    assert license_compliance((_finding(text),))["total_mentions"] == 0
 
 
 @pytest.mark.parametrize(
@@ -57,18 +60,18 @@ def test_a_word_that_contains_a_license_name_is_not_a_license(text: str) -> None
     ],
 )
 def test_a_full_license_name_is_found(text: str, name: str) -> None:
-    assert _license_compliance((_finding(text),))["licenses_found"] == {name: 1}
+    assert license_compliance((_finding(text),))["licenses_found"] == {name: 1}
 
 
 def test_a_license_name_is_found() -> None:
-    assert _license_compliance((_finding("ships under MIT."),))["licenses_found"] == {"MIT": 1}
+    assert license_compliance((_finding("ships under MIT."),))["licenses_found"] == {"MIT": 1}
 
 
 def test_a_denied_strength_is_an_issue() -> None:
     praise = _finding("Input handling is properly validated", severity="info")
     problem = _finding("Input handling is not properly validated", severity="info")
 
-    strengths, issues = _separate_strengths((praise, problem))
+    strengths, issues = separate_strengths((praise, problem))
 
     assert (strengths, issues) == ([praise], [problem])
 
@@ -85,12 +88,12 @@ def test_a_denied_strength_is_an_issue() -> None:
     ],
 )
 def test_keeping_something_bad_out_is_a_strength(text: str, is_strength: bool) -> None:
-    strengths, _ = _separate_strengths((_finding(text, severity="info"),))
+    strengths, _ = separate_strengths((_finding(text, severity="info"),))
     assert bool(strengths) is is_strength
 
 
 def test_huge_numbers_in_text_are_ignored() -> None:
-    assert not report_adapter._CWE_RE.findall("CWE-" + "9" * 5000)
+    assert not compliance_mapping._CWE_RE.findall("CWE-" + "9" * 5000)
 
 
 def test_grade_matches_the_score_that_is_shown() -> None:
