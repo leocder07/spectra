@@ -78,7 +78,7 @@ def codebase():
         repo_url="https://github.com/test/repo",
         repo_name="repo",
         local_path="/tmp/repo",  # noqa: S108
-        file_tree=("src/main.py", "README.md"),
+        file_tree=("README.md", "src/a.py", "src/auth/login.py", "src/b.py", "src/main.py"),
     )
 
 

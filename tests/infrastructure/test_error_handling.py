@@ -88,7 +88,7 @@ class TestRetryDecoratorErrorRouting:
     async def test_retries_api_error(self):
         from unittest.mock import AsyncMock
 
-        from spectra.infrastructure.retry_decorator import RetryDecorator
+        from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
 
         gw = AsyncMock()
         gw.analyze.side_effect = [
@@ -96,7 +96,7 @@ class TestRetryDecoratorErrorRouting:
             "ok",
         ]
         gw.last_usage = (0, 0)
-        retry = RetryDecorator(gw, max_retries=3, backoff_base=0.01)
+        retry = RetryDecorator(gw, RetryPolicy(max_retries=3, backoff_base=0.01))
         result = await retry.analyze("s", "u", "m", 100)
         assert result == "ok"
         assert gw.analyze.call_count == 2
@@ -105,12 +105,12 @@ class TestRetryDecoratorErrorRouting:
     async def test_does_not_retry_timeout_error(self):
         from unittest.mock import AsyncMock
 
-        from spectra.infrastructure.retry_decorator import RetryDecorator
+        from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
 
         gw = AsyncMock()
         gw.analyze.side_effect = SpectraRetryError(ERRORS["SPEC-006"])
         gw.last_usage = (0, 0)
-        retry = RetryDecorator(gw, max_retries=3, backoff_base=0.01)
+        retry = RetryDecorator(gw, RetryPolicy(max_retries=3, backoff_base=0.01))
         with pytest.raises(SpectraRetryError):
             await retry.analyze("s", "u", "m", 100)
         gw.analyze.assert_called_once()
@@ -119,12 +119,12 @@ class TestRetryDecoratorErrorRouting:
     async def test_non_spectra_error_passes_through(self):
         from unittest.mock import AsyncMock
 
-        from spectra.infrastructure.retry_decorator import RetryDecorator
+        from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
 
         gw = AsyncMock()
         gw.analyze.side_effect = ValueError("bad")
         gw.last_usage = (0, 0)
-        retry = RetryDecorator(gw, max_retries=3, backoff_base=0.01)
+        retry = RetryDecorator(gw, RetryPolicy(max_retries=3, backoff_base=0.01))
         with pytest.raises(ValueError, match="bad"):
             await retry.analyze("s", "u", "m", 100)
         gw.analyze.assert_called_once()

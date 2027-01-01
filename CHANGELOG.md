@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Sub-processor notice: OpenAI, L.L.C. and Google LLC (OSV.dev)
+
+Two optional features planned for a later release would each send data to a
+company that receives none today. This is the 30 days' notice promised in
+[`docs/legal/DPA.md`](docs/legal/DPA.md) §5. **This release contains neither
+feature, and no existing data flow changes.**
+
+- **Takes effect:** no earlier than 30 days after the release that carries this
+  notice. No release with either feature is published before then.
+- **OpenAI, L.L.C.**, only when a user passes `--provider openai` or sets
+  `SPECTRA_PROVIDER=openai`. OpenAI would then receive what Anthropic receives
+  today, under the user's own `OPENAI_API_KEY` and with `store: false`. Spectra's
+  `--zdr` flag will not cover OpenAI. Anthropic stays the default.
+- **Google LLC (OSV.dev)**, only when a user passes `--check-deps`. OSV.dev would
+  receive the ecosystem, name and version of locked dependencies, and the ids of
+  matching advisories. No source code, paths or repository identity.
+- **Objections:** customers with a signed DPA can object under DPA §5 within the
+  30 days by opening an issue at github.com/leocder07/spectra.
+
+Regions and retention are in
+[`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md).
+
+### Changed
+- The `[encryption]` extra uses `sqlcipher3` instead of `pysqlcipher3`. There is
+  nothing to compile any more. Lowest accepted versions: Jinja2 3.1.6, Typer 0.16.
+- **SARIF rule names now stay the same between runs** (`spectra/<dimension>/<rule>`).
+  On the first upload after this release, existing code-scanning alerts close
+  and open again once. Alerts you dismissed by hand may need dismissing again.
+- **The cache is off when the system keyring is unavailable**, instead of being
+  saved without encryption or a signature. Scans still work.
+- In GitHub Actions, the actor in a receipt or audit event is recorded with medium
+  confidence, because the workflow can set it.
+- GitPython is no longer a dependency; Spectra calls `git` itself.
+- Slack and Teams alerts name new critical and high findings only. The first scan
+  after the upgrade alerts once about all of them.
+- Portfolio report file names end with a short code, so two repositories with the
+  same name no longer overwrite each other's report.
+
+### Fixed
+- **`spectra history` finds scans by URL.** `history latest`, `history trend`,
+  `trend` and the portfolio dashboard looked under a different key than the one
+  scans were saved with, so a URL found nothing. Adding a file to a repo also
+  started a new history, which hid grade drops from drift alerts. Old scans are
+  moved to the new key: automatically with SQLite, and with
+  `spectra history migrate` on Postgres. Scans of a path such as `.` or `~/repo`
+  can't be matched to a repo and keep their old key.
+- `spectra cache clear <url>` removes that repo's cached reports. It removed none.
+- Two repos with the same files no longer share a cached report, which showed the
+  other repo's name and URL.
+- **`spectra history`, the digest's history and drift alerts work on installed
+  copies.** The PyPI package lacked the database setup files.
+- Dependency lists (library only): version ranges are not recorded as versions, and
+  one broken manifest no longer hides the others.
+- Scans read up to 5 shell scripts, Dockerfiles and CI files. `forbidden_rule_ids`
+  also blocks `ai-lint` rules, and a file that `ai-lint` could not read.
+- Files are checked and read in one step, so a file swapped in between cannot be read.
+- Reports, PR comments and terminal output escape text from the scanned repository.
+- Saved data (cache, history, memory) is readable by its owner only, and an
+  interrupted migration no longer leaves it half changed.
+- A clone that runs past its time limit or grows past the size limit is stopped.
+- Traces, audit events and logs no longer hold error text or private addresses.
+- The shared rate limit uses the Redis server's clock, also counts the planner, the
+  critique and retries, and stops waiting after 10 minutes.
+
 ## [0.9.7] - 2027-01-01
 
 **This release fixes security problems, so upgrade soon:

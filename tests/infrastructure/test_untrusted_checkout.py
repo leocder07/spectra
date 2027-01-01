@@ -17,7 +17,7 @@ from spectra.entities.models import AnalysisReport, Approver, Codebase, Dimensio
 from spectra.infrastructure import main
 from spectra.infrastructure.config_reader import read_config_text
 from spectra.infrastructure.ed25519_signer import Ed25519SignerAdapter
-from spectra.infrastructure.git_adapter import _is_private_ip
+from spectra.infrastructure.git_adapter import _is_private_ip, _warn_unlisted
 from spectra.infrastructure.pathspec_filter_adapter import PathspecFilterAdapter
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
@@ -131,7 +131,7 @@ def test_unreadable_ignore_file_stops_the_scan(tmp_path: Path, monkeypatch: pyte
     def refuse(*_args: object, **_kwargs: object) -> str:
         raise PermissionError
 
-    monkeypatch.setattr(Path, "read_text", refuse)
+    monkeypatch.setattr("spectra.infrastructure.pathspec_filter_adapter.read_config_text", refuse)
     with pytest.raises(AgentError, match=r"\.gitignore"):
         PathspecFilterAdapter().filter_files(str(tmp_path), ["private/a"])
 
@@ -171,3 +171,11 @@ def test_plugin_hook_does_not_run_code_in_a_file_name(tmp_path: Path) -> None:
     for hook in hooks["hooks"]["PostToolUse"][0]["hooks"]:
         subprocess.run(["bash", "-c", hook["command"]], input=event, text=True, cwd=tmp_path, check=False)  # noqa: S603, S607
     assert not (tmp_path / "pwned").exists()
+
+
+def test_folder_warning_hides_a_token_in_the_name(caplog: pytest.LogCaptureFixture) -> None:
+    token = "ghp_" + "a1B2" * 9
+    _warn_unlisted(PermissionError(13, "denied", f"/repo/{token}\x1b[2J"))
+    assert "not reviewed: /repo/" in caplog.text
+    assert token not in caplog.text
+    assert "\x1b" not in caplog.text

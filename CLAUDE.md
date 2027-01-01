@@ -205,7 +205,7 @@ Grades: A+ (95-100), A (90-94), A- (87-89), B+ (83-86), B (80-82), B- (77-79), C
 Source of truth: [`pyproject.toml`](pyproject.toml). Lockfile: [`requirements.lock`](requirements.lock) (hash-pinned via `uv pip compile --generate-hashes`). Conservative upper bounds on every runtime dep (Q1 #9) — a transitive minor bump cannot silently land in a regulated SDLC.
 
 Notable runtime deps and the capability that pulled them in:
-`anthropic` (LLM), `keyring` (ADR-012 per-user HMAC secret), `pathspec` (#6 gitignore), `pysqlcipher3` (#13 cache encryption — optional, degrades to plain SQLite + WARN), `cryptography` (#57 receipts + #18 waivers), `pyyaml` (#17 policy + waivers).
+`anthropic` (LLM), `keyring` (ADR-012 per-user HMAC secret), `pathspec` (#6 gitignore), `sqlcipher3` (#13 cache encryption — optional, degrades to plain SQLite + WARN), `cryptography` (#57 receipts + #18 waivers), `pyyaml` (#17 policy + waivers).
 
 ---
 

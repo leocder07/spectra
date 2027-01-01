@@ -66,7 +66,8 @@ In a finding:
 - `finding_signature` is a hash of the file path, `rule_id` and severity. It is the
   value waivers match on. It is **not unique**: two findings of one rule and
   severity in one file share it.
-- `validated_by_critique` says that the critique agent reviewed the finding.
+- `validated_by_critique` says that the critique agent confirmed the finding or changed
+  its severity. `false` means the agent did not name it, not that it is wrong.
 
 ### The scan record
 

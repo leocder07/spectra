@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from evals.models import EvalError
 from evals.report import render, render_comparison
 from evals.runner import evaluate
-from evals.store import Store
+from evals.store import Store, write_result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = {"run": _run, "check": _check, "compare": _compare}
     try:
         return commands[args.command](Store(), args)
-    except (EvalError, ValidationError) as exc:
+    except (EvalError, OSError, ValidationError) as exc:
         sys.stderr.write(f"✗ {exc}\n")
         return 2
 
@@ -49,7 +49,7 @@ def _check(store: Store, args: argparse.Namespace) -> int:
     path = store.baseline_path(args.set)
     current = evaluate(store, args.set).model_dump_json(indent=2) + "\n"
     if args.update:
-        path.write_text(current, encoding="utf-8")
+        write_result(path, current)
         _print(f"✓ wrote {path}")
         return 0
     if not path.is_file():

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Final, Literal
 from pydantic import BaseModel
 
 from spectra.entities.enums import Dimension, Grade
+from spectra.use_cases.alerts import alert_text
 
 if TYPE_CHECKING:
     from spectra.entities.models import DimensionScore, ReportSummary
@@ -94,7 +95,7 @@ async def detect_drift(
 
     Args:
         history: Wired ``ReportStorePort`` (sqlite or postgres).
-        repo_signature: 32-hex blake2b of the file tree.
+        repo_signature: 32-hex ``repo_identity`` of the repo.
         threshold_pts: Absolute drop threshold per dimension. Defaults
             to 10 — the conservative "full grade drop" cut-off.
 
@@ -209,7 +210,7 @@ def render_drift_message(
     """
     if not events:
         return ""
-    lines: list[str] = [f"`{repo_name}` drifted on the latest scan:", ""]
+    lines: list[str] = [f"`{alert_text(repo_name)}` drifted on the latest scan:", ""]
     lines.extend(
         f"- *{ev.dimension}*: **{ev.previous_grade}** → **{ev.current_grade}** "
         f"({ev.previous_score:.1f} → {ev.current_score:.1f}, "

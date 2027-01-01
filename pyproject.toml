@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=75", "wheel"]
+requires = ["setuptools>=78.1.1", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,7 @@ name = "spectra-ai"
 version = "0.9.7"
 description = "8 AI agents grade your repository on six dimensions and gate your pull requests"
 readme = "README.md"
-license = {text = "MIT"}
+license = "MIT"
 requires-python = ">=3.12"
 authors = [
     {name = "Vivek Kumar", email = "vivek@proxie.in"},
@@ -16,7 +16,6 @@ keywords = ["code-analysis", "ai-agents", "code-review", "clean-architecture", "
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3.12",
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
@@ -32,12 +31,11 @@ dependencies = [
     # current pre-1.0 stream so a future v1.0 (which can break us) needs
     # an explicit PR rather than a transitive lockfile bump.
     "anthropic>=0.40,<1.0",
-    "typer>=0.12,<1.0",
+    "typer>=0.16,<1.0",
     "rich>=13,<15",
     "pydantic>=2.5,<3.0",
-    "gitpython>=3.1.30,<4.0",
     "tiktoken>=0.7,<1.0",
-    "jinja2>=3.1,<4.0",
+    "jinja2>=3.1.6,<4.0",
     "httpx>=0.27,<1.0",
     # ADR-012: per-user cache HMAC secret stored in OS keyring
     "keyring>=24,<26",
@@ -56,7 +54,7 @@ dependencies = [
     "pyyaml>=6,<7",
     # #25 + ADR-022: Postgres history-store driver + connection pool.
     # Optional in practice — composition root only imports psycopg lazily
-    # when ``--history-backend postgres`` is requested. The default sqlite
+    # when ``SPECTRA_HISTORY_BACKEND=postgres`` is set. The default sqlite
     # backend ships with the stdlib and runs without psycopg installed.
     "psycopg[pool]>=3.1,<4.0",
     # #21 + ADR-021: distributed L2 cache via Redis (opt-in via --cache-remote).
@@ -76,15 +74,12 @@ dependencies = [
 
 [project.optional-dependencies]
 # Roadmap #13: SQLCipher at-rest cache encryption — optional extra.
-# pysqlcipher3 source-builds against ``libsqlcipher`` and has no macOS
-# wheel (and a scarce Windows one). Listing it as a runtime dep made
-# ``pip install spectra-ai`` fail on a clean macOS without ``brew install
-# sqlcipher``. The cache adapter already degrades to plain SQLite + HMAC
-# when the import fails (one WARN per process, see ``cache_adapter.py``)
-# so making it opt-in costs nothing at runtime — operators who want
-# at-rest encryption install with ``pip install "spectra-ai[encryption]"``.
+# sqlcipher3 bundles SQLCipher in its wheels (Linux, macOS, Windows). It
+# replaces pysqlcipher3, which has no wheels and is no longer maintained.
+# It stays opt-in: without it the cache is plain SQLite plus the per-row
+# HMAC, with one WARN per process (see ``cache_adapter.py``).
 encryption = [
-    "pysqlcipher3>=1.2,<2.0",
+    "sqlcipher3>=0.6,<1.0",
 ]
 
 # Development-only dependencies — NOT included in production installs
@@ -122,9 +117,9 @@ Changelog = "https://github.com/leocder07/spectra/releases"
 where = ["src"]
 
 [tool.setuptools.package-data]
-# Ship Jinja2 HTML report template inside the wheel so end users
-# (who pip install spectra-ai) get a working report renderer.
-spectra = ["templates/*.j2"]
+# Files the code reads at run time. Anything missing here works in a checkout
+# and fails for people who install from PyPI (tests/test_package_data.py).
+spectra = ["templates/*.j2", "infrastructure/history/migrations/*.sql"]
 
 [tool.ruff]
 line-length = 120
@@ -187,7 +182,7 @@ disallow_untyped_defs = false
 disallow_any_generics = false
 
 [[tool.mypy.overrides]]
-module = ["git.*", "tiktoken.*", "yaml.*", "yaml", "pysqlcipher3.*"]
+module = ["tiktoken.*", "yaml.*", "yaml", "sqlcipher3.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
@@ -222,6 +217,6 @@ show_missing = true
 exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",
-    "\\.\\.\\.",
-    "pass",
+    "^\\s*\\.\\.\\.\\s*$",
+    "^\\s*pass\\s*$",
 ]
