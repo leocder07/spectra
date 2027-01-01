@@ -163,6 +163,12 @@ _STRENGTH_KEYWORDS: tuple[str, ...] = (
 _NEGATION_RE = re.compile(
     r"\b(?:not|no|never|without|missing|lacks?|lacking|cannot|should|could|however|but|except|improve)\b|n't\b"
 )
+# "so bad requests cannot pass" and "no hardcoded secrets" say that something bad is
+# kept out. These parts are left out before the search for a negation.
+_KEPT_OUT_RE = re.compile(
+    r"\b(?:so|thus|therefore|ensuring|which means|preventing|prevents?)\b[^.;]*"
+    r"|\b(?:no|without|never)\s+(?:\w+\s+){0,3}?(?:secrets?|credentials|vulnerabilit(?:y|ies)|injections?|leaks?|duplication)\b"
+)
 
 _SPECTRUM_COLOR: dict[str, str] = {
     "grade-a": "#22C55E",
@@ -1098,7 +1104,7 @@ def _separate_strengths(
     for f in findings:
         text = f"{f.title} {f.description}".lower()
         is_positive = f.severity == "info" and any(kw in text for kw in _STRENGTH_KEYWORDS)
-        if is_positive and not _NEGATION_RE.search(text):
+        if is_positive and not _NEGATION_RE.search(_KEPT_OUT_RE.sub("", text)):
             strengths.append(f)
         else:
             issues.append(f)
