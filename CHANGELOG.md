@@ -29,6 +29,10 @@ feature, and no existing data flow changes.**
 Regions and retention are in
 [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md).
 
+### Changed
+- The `[encryption]` extra uses `sqlcipher3` instead of `pysqlcipher3`. There is
+  nothing to compile any more. Lowest accepted versions: Jinja2 3.1.6, Typer 0.16.
+
 ### Fixed
 - **`spectra history` finds scans by URL.** `history latest`, `history trend`,
   `trend` and the portfolio dashboard looked under a different key than the one
@@ -40,6 +44,12 @@ Regions and retention are in
 - `spectra cache clear <url>` removes that repo's cached reports. It removed none.
 - Two repos with the same files no longer share a cached report, which showed the
   other repo's name and URL.
+- **`spectra history`, the digest's history and drift alerts work on installed
+  copies.** The PyPI package lacked the database setup files.
+- Dependency lists (library only): version ranges are not recorded as versions, and
+  one broken manifest no longer hides the others.
+- Scans read up to 5 shell scripts, Dockerfiles and CI files. `forbidden_rule_ids`
+  also blocks `ai-lint` rules, and a file that `ai-lint` could not read.
 
 ## [0.9.7] - 2027-01-01
 

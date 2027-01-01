@@ -945,6 +945,18 @@ class TestBuildVerdictReport:
         verdict = build_verdict(report)
         assert "strong" in verdict or "gaps" in verdict or "scores" in verdict
 
+    @pytest.mark.parametrize(
+        ("scores", "ending"),
+        [((70.0, 70.0), "/100)"), ((99.0, 91.0), "/100)"), ((90.0, 60.0), "strong security with quality gaps")],
+    )
+    def test_names_a_gap_only_when_there_is_one(self, scores, ending):
+        dims = tuple(
+            DimensionScore(dimension=d, score=s, grade="B", findings_count=0, weight=0.5)
+            for d, s in zip(("security", "quality"), scores, strict=True)
+        )
+        card = ScoreCard(overall_score=80.0, overall_grade="B", dimensions=dims, total_findings=0)
+        assert build_verdict(_minimal_report().model_copy(update={"score_card": card})).endswith(ending)
+
     def test_empty_dimensions(self):
         sc = ScoreCard(
             overall_score=0.0,
