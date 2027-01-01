@@ -49,7 +49,10 @@ def ai_lint_command(
     _validate(path, output_format, fail_on)
     if _runner is None:
         _usage_error("not initialized: run via the spectra entry point")
-    report = _runner(str(path))
+    try:
+        report = _runner(str(path))
+    except OSError as exc:
+        _usage_error(f"cannot scan {path}: {exc.strerror or type(exc).__name__}")
     _emit(report, output_format, output)
     if _gate_failed(report, fail_on):
         raise typer.Exit(code=_EXIT_GATE)
