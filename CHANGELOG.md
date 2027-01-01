@@ -42,6 +42,8 @@ Regions and retention are in
   other repo's name and URL.
 - **`spectra history`, the digest's history and drift alerts work on installed
   copies.** The PyPI package lacked the database setup files.
+- Dependency lists (library only): version ranges are not recorded as versions, and
+  one broken manifest no longer hides the others.
 
 ## [0.9.7] - 2027-01-01
 
