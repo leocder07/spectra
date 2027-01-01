@@ -28,8 +28,10 @@ async def _stub_run(self: BaseAgent, _prompt: str, **_kwargs: object) -> AgentOu
 
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    for var in ("XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "HOME"):
+    for var in ("XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "HOME"):
         monkeypatch.setenv(var, str(tmp_path / "home"))
+    monkeypatch.setenv("SPECTRA_HISTORY_BACKEND", "sqlite")
+    monkeypatch.delenv("SPECTRA_POSTGRES_URL", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     monkeypatch.setattr(BaseAgent, "run", _stub_run)
     monkeypatch.setattr(MetaPrompter, "run", _stub_run)
