@@ -14,6 +14,7 @@ ADR index.
 from __future__ import annotations
 
 import bisect
+import math
 import secrets
 from datetime import UTC, datetime, timedelta
 from hashlib import blake2b
@@ -1101,7 +1102,8 @@ class Policy(BaseModel, frozen=True):
         severity_gate: Highest severity allowed; ``"none"`` disables the gate.
         dimension_overrides: Override default dimension weights. Keys must
             be one of the six known ``Dimension`` literals; values must be
-            non-negative floats. Empty dict means use the defaults.
+            finite, non-negative and not all zero. The weights are scaled to
+            sum to 1. Empty dict means use the defaults.
         min_score_overall: Optional floor for the ScoreCard's overall_score.
             ``None`` disables the check.
         forbidden_rule_ids: Tuple of ``rule_id`` values that fail the run on
@@ -1129,9 +1131,13 @@ class Policy(BaseModel, frozen=True):
             if dim not in _VALID_DIMENSIONS:
                 msg = f"unknown dimension in override: {dim!r}"
                 raise ValueError(msg)
-            if weight < 0:
-                msg = f"dimension weight must be non-negative: {dim}={weight}"
+            if weight < 0 or not math.isfinite(weight):
+                msg = f"dimension weight must be a non-negative number: {dim}={weight}"
                 raise ValueError(msg)
+        if len(value) == len(_VALID_DIMENSIONS) and not any(value.values()):
+            raise ValueError("at least one dimension weight must be above 0")
+        if not math.isfinite(sum(value.values())):
+            raise ValueError("dimension weights are too large to add up")
         return value
 
 
