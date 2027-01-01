@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from importlib.util import find_spec
 from pathlib import Path
 
 import pytest
@@ -19,6 +22,7 @@ from spectra.infrastructure.history.sqlite_repo_registry import SqliteRepoRegist
 from spectra.infrastructure.history.sqlite_report_store import SqliteReportStoreAdapter
 from spectra.infrastructure.keyring_adapter import KeyringSecretAdapter
 from spectra.infrastructure.local_file_memory_adapter import LocalFileMemoryAdapter
+from spectra.infrastructure.private_file import prepare_private_file
 from spectra.infrastructure.receipt_signer import InMemoryKeyStore, ReceiptSigner, verify_receipt
 from spectra.use_cases.analyze_repository import _apply_critique
 from tests.infrastructure.test_report_reading import _finding
@@ -49,6 +53,19 @@ def test_new_file_is_readable_by_its_owner_only(opener, tmp_path: Path) -> None:
 
     assert [p for p in path.parent.iterdir() if p.stat().st_mode & 0o077] == []
     assert path.parent.stat().st_mode & 0o077 == 0
+
+
+def test_companions_of_an_older_database_are_closed_to_others(opener, tmp_path: Path) -> None:
+    path = tmp_path / "data.db"
+    opener(path)
+    wal = tmp_path / "data.db-wal"
+    wal.touch()
+    for file in (path, wal):
+        file.chmod(0o644)
+
+    prepare_private_file(path)
+
+    assert [p for p in tmp_path.iterdir() if p.stat().st_mode & 0o077] == []
 
 
 def test_link_in_place_of_the_file_is_refused(opener, tmp_path: Path) -> None:
@@ -133,6 +150,49 @@ def test_first_run_uses_the_secret_the_keyring_kept() -> None:
     assert KeyringSecretAdapter(uid="1", backend=_RacingKeyring()).get().value == b"\xab" * 32
 
 
+class _SlowKeyring:
+    """A keyring that is slow enough for two first runs to overlap."""
+
+    stored: str | None = None
+
+    def get_password(self, service: str, account: str) -> str | None:
+        found = self.stored
+        time.sleep(0.05)
+        return found
+
+    def set_password(self, service: str, account: str, password: str) -> None:
+        self.stored = password
+
+
+@pytest.mark.skipif(find_spec("fcntl") is None, reason="no lock on Windows")
+def test_simultaneous_first_runs_share_one_secret(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+    keyring = _SlowKeyring()
+
+    def first_run(delay: float) -> bytes:
+        time.sleep(delay)
+        return KeyringSecretAdapter(uid="1", backend=keyring).get().value
+
+    with ThreadPoolExecutor(4) as pool:
+        secrets = set(pool.map(first_run, (0, 0.02, 0.04, 0.07)))
+
+    assert {value.hex() for value in secrets} == {keyring.stored}
+
+
+def test_a_failed_portfolio_copy_only_turns_the_cache_off(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "cache.db"
+    SqliteCacheAdapter(path).close()
+
+    def fail(_self: SqliteCacheAdapter) -> None:
+        raise PermissionError("cache-plain.db")
+
+    monkeypatch.setattr(SqliteCacheAdapter, "_select_encryption_status", lambda *_a, **_k: "sqlcipher")
+    monkeypatch.setattr(SqliteCacheAdapter, "_migrate_plaintext_to_encrypted", fail)
+
+    with pytest.raises(AgentError):
+        SqliteCacheAdapter(path)
+
+
 def _event(**fields: object) -> MemoryEvent:
     values = {"kind": "scan_completed", "repo_url": "r", "actor": "a", "occurred_at": datetime.now(UTC)}
     return MemoryEvent.model_validate(values | fields)
@@ -192,3 +252,11 @@ def test_finding_the_critique_confirmed_is_marked_validated() -> None:
 
     assert _apply_critique((finding,), critique)[0].validated_by_critique
     assert not _apply_critique((finding,), critique.replace("F-1", "F-2"))[0].validated_by_critique
+
+
+@pytest.mark.parametrize("value", ["null", "0", '"false"', "false"])
+def test_only_a_clear_yes_confirms_a_finding(value: str) -> None:
+    finding = _finding("text")
+    entry = f'{{"id": "{finding.id}", "validated": {value}}}'
+    critique = f'{{"validated_findings": [{entry}], "rejected_findings": []}}'
+    assert not _apply_critique((finding,), critique)[0].validated_by_critique
