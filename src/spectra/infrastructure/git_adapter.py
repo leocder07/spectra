@@ -54,9 +54,9 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from spectra.entities.errors import ERRORS, GitError
-from spectra.entities.secret_patterns import SECRET_PATTERNS
-from spectra.infrastructure.config_reader import read_config_text
+from spectra.infrastructure.config_reader import read_repo_text
 from spectra.infrastructure.git_clone import CloneError, clone_shallow
+from spectra.infrastructure.regex_secret_scanner import holds_secret
 from spectra.use_cases.interfaces import is_local_path
 
 __all__ = ["GitAdapter", "GitError"]
@@ -368,7 +368,7 @@ class GitAdapter:
             msg = f"Git's own files are not read: {file_path}"
             raise ValueError(msg)
         text = await asyncio.wait_for(
-            asyncio.to_thread(read_config_text, full, follow_link=False),
+            asyncio.to_thread(read_repo_text, root, full.relative_to(root)),
             timeout=_READ_TIMEOUT,
         )
         self._check_for_secrets(text, file_path)
@@ -376,7 +376,7 @@ class GitAdapter:
 
     def _check_for_secrets(self, text: str, file_path: str) -> None:
         """Raise when ``text`` gained a credential after the pre-flight scan."""
-        if self._refuse_secrets and any(pattern.search(text) for _name, pattern in SECRET_PATTERNS):
+        if self._refuse_secrets and holds_secret(text, file_path):
             _LOG.warning("Skipped %s: it holds a credential the secret scan did not see", file_path)
             msg = f"Credential found after the secret scan: {file_path}"
             raise ValueError(msg)

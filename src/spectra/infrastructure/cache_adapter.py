@@ -602,7 +602,8 @@ class SqliteCacheAdapter:
             "Migrating plaintext cache %s to SQLCipher (one-time, lossless)",
             self._db_path,
         )
-        self._migrate_plaintext_to_encrypted()
+        with _guard_io():
+            self._migrate_plaintext_to_encrypted()
 
     def _migrate_plaintext_to_encrypted(self) -> None:
         """Copy every row from a plaintext DB into a fresh encrypted DB.

@@ -10,7 +10,10 @@ from __future__ import annotations
 import os
 import stat
 from contextlib import suppress
-from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 _OWNER_ONLY = 0o600
 
@@ -27,15 +30,25 @@ def prepare_private_file(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with suppress(FileExistsError):
         os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, _OWNER_ONLY))
-    # Never open an existing file here: closing it would drop the locks that
-    # SQLite holds on the same file elsewhere in this process.
+    # A database from an older version can still have companions open to others.
+    for suffix in ("", "-wal", "-shm"):
+        with suppress(FileNotFoundError):
+            _make_owner_only(path.with_name(path.name + suffix))
+
+
+def _make_owner_only(path: Path) -> None:
+    """Close an existing file to other users.
+
+    Never open it: closing it again would drop the locks that SQLite holds on
+    the same file elsewhere in this process.
+    """
     found = os.lstat(path)
     if not stat.S_ISREG(found.st_mode):
         msg = f"{path} is a link or a special file, so Spectra won't store data in it"
         raise OSError(msg)
     if stat.S_IMODE(found.st_mode) & 0o077:
         with suppress(PermissionError, NotImplementedError):
-            Path(path).chmod(_OWNER_ONLY)
+            path.chmod(_OWNER_ONLY)
 
 
 __all__ = ["prepare_private_file"]
