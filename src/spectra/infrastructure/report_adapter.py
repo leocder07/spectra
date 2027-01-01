@@ -1044,7 +1044,9 @@ _NIST_CSF_CONTROLS: dict[str, _CcCategory] = {
 _LICENSE_RE = re.compile(
     r"(?<![\w-])(?:MIT|Apache[- ]2\.0|GPL[- ]?[23](?:\.\d)?|BSD[- ]?[23]|ISC|"
     r"LGPL[- ]?[23](?:\.\d)?|MPL[- ]?2\.0|AGPL[- ]?3(?:\.\d)?|"
-    r"Unlicense|WTFPL|CC0|Proprietary|BSL[- ]?1\.\d)(?![\w-])",
+    r"Unlicense|WTFPL|CC0|Proprietary|BSL[- ]?1\.\d)"
+    # No further letters, except the endings that full license names have.
+    r"(?!(?!-(?:Clause|only|or-later|licensed|1\.0)\b)[\w-])",
     re.IGNORECASE,
 )
 
