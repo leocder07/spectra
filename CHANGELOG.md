@@ -32,6 +32,14 @@ Regions and retention are in
 ### Changed
 - The `[encryption]` extra uses `sqlcipher3` instead of `pysqlcipher3`. There is
   nothing to compile any more. Lowest accepted versions: Jinja2 3.1.6, Typer 0.16.
+- **SARIF rule names now stay the same between runs** (`spectra/<dimension>/<rule>`).
+  On the first upload after this release, existing code-scanning alerts close
+  and open again once. Alerts you dismissed by hand may need dismissing again.
+- **The cache is off when the system keyring is unavailable**, instead of being
+  saved without encryption or a signature. Scans still work.
+- In GitHub Actions, the actor in a receipt or audit event is recorded with medium
+  confidence, because the workflow can set it.
+- GitPython is no longer a dependency; Spectra calls `git` itself.
 
 ### Fixed
 - **`spectra history` finds scans by URL.** `history latest`, `history trend`,
@@ -51,6 +59,10 @@ Regions and retention are in
 - Scans read up to 5 shell scripts, Dockerfiles and CI files. `forbidden_rule_ids`
   also blocks `ai-lint` rules, and a file that `ai-lint` could not read.
 - Files are checked and read in one step, so a file swapped in between cannot be read.
+- Reports, PR comments and terminal output escape text from the scanned repository.
+- Saved data (cache, history, memory) is readable by its owner only, and an
+  interrupted migration no longer leaves it half changed.
+- A clone that runs past its time limit or grows past the size limit is stopped.
 
 ## [0.9.7] - 2027-01-01
 
