@@ -24,6 +24,7 @@ from typing import Protocol
 
 from spectra.entities.errors import ERRORS, AgentError
 from spectra.entities.models import CacheSecret
+from spectra.infrastructure.first_run_lock import first_run_lock
 
 _LOG = logging.getLogger("spectra.cache.keyring")
 _SERVICE = "spectra-cache-hmac"
@@ -75,7 +76,8 @@ class KeyringSecretAdapter:
         existing = self._read_existing()
         if existing is not None:
             return existing
-        return self._mint_and_store()
+        with first_run_lock():
+            return self._read_existing() or self._mint_and_store()
 
     def _read_existing(self) -> CacheSecret | None:
         """Return the keyring-stored secret if present + well-formed."""
@@ -102,8 +104,8 @@ class KeyringSecretAdapter:
             self._backend.set_password(_SERVICE, self._uid, value.hex())
         except Exception as exc:
             raise _spec_010_keyring(exc) from exc
-        # Another first run may have stored its own secret meanwhile. Use what
-        # the keyring kept, or this run's rows would look tampered with later.
+        # Without the lock, another first run may have stored its own secret
+        # meanwhile. Use what the keyring kept, or this run's rows would look tampered with later.
         return self._read_existing() or CacheSecret(value=value)
 
     @property

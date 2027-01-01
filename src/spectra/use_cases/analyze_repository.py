@@ -2093,7 +2093,7 @@ def _collect_confirmed_ids(critique: dict[str, object]) -> set[str]:
     return {
         str(entry["id"])
         for entry in _as_list(critique.get("validated_findings"))
-        if isinstance(entry, dict) and "id" in entry and entry.get("validated") is not False
+        if isinstance(entry, dict) and "id" in entry and entry.get("validated") is True
     }
 
 
