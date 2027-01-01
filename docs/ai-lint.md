@@ -72,7 +72,7 @@ rules here are specific to AI agents and do not duplicate zizmor's.
 labelled "not scored". The findings do not change any grade or finding count, and
 `--fail-on` for `analyze` ignores them. To gate on them, run `spectra ai-lint`, or name
 the rules under `forbidden_rule_ids` in `.spectra-policy.yml`. A named rule also fails
-the run when the ai-lint scan could not finish.
+the run when the ai-lint scan could not finish or could not read one of the files.
 
 | Output | Where |
 |---|---|
