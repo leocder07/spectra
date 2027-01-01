@@ -7,13 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Sub-processor notice: OpenAI, L.L.C. and Google LLC (OSV.dev)
+
+Two optional features planned for a later release would each send data to a
+company that receives none today. This is the 30 days' notice promised in
+[`docs/legal/DPA.md`](docs/legal/DPA.md) §5. **This release contains neither
+feature, and no existing data flow changes.**
+
+- **Takes effect:** no earlier than 30 days after the release that carries this
+  notice. No release with either feature is published before then.
+- **OpenAI, L.L.C.**, only when a user passes `--provider openai` or sets
+  `SPECTRA_PROVIDER=openai`. OpenAI would then receive what Anthropic receives
+  today, under the user's own `OPENAI_API_KEY` and with `store: false`. Spectra's
+  `--zdr` flag will not cover OpenAI. Anthropic stays the default.
+- **Google LLC (OSV.dev)**, only when a user passes `--check-deps`. OSV.dev would
+  receive the ecosystem, name and version of locked dependencies, and the ids of
+  matching advisories. No source code, paths or repository identity.
+- **Objections:** customers with a signed DPA can object under DPA §5 within the
+  30 days by opening an issue at github.com/leocder07/spectra.
+
+Regions and retention are in
+[`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md).
+
 ### Fixed
 - **`spectra history` finds scans by URL.** `history latest`, `history trend`,
   `trend` and the portfolio dashboard looked under a different key than the one
   scans were saved with, so a URL found nothing. Adding a file to a repo also
   started a new history, which hid grade drops from drift alerts. Old scans are
   moved to the new key: automatically with SQLite, and with
-  `spectra history migrate` on Postgres. Scans of a relative path such as `.`
+  `spectra history migrate` on Postgres. Scans of a path such as `.` or `~/repo`
   can't be matched to a repo and keep their old key.
 - `spectra cache clear <url>` removes that repo's cached reports. It removed none.
 - Two repos with the same files no longer share a cached report, which showed the
