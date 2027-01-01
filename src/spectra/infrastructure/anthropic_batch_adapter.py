@@ -35,7 +35,6 @@ import anthropic
 import httpx
 from anthropic.types.messages import batch_create_params
 
-from spectra.entities.errors import ERRORS, SpectraRetryError
 from spectra.entities.models import (
     BatchHandle,
     BatchRequestItem,
@@ -43,7 +42,7 @@ from spectra.entities.models import (
     BatchResultItem,
     CacheUsage,
 )
-from spectra.infrastructure.anthropic_adapter import _build_system_blocks
+from spectra.infrastructure.anthropic_adapter import _build_system_blocks, translated_errors
 from spectra.infrastructure.model_limits import supported_effort, supported_max_tokens
 
 _log = logging.getLogger("spectra.batch")
@@ -98,12 +97,8 @@ class AnthropicBatchAdapter:
         # dict literals match it structurally but mypy cannot prove it
         # without an explicit cast.
         typed_payload = cast("list[batch_create_params.Request]", payload)
-        try:
+        with translated_errors():
             response = await self._client.messages.batches.create(requests=typed_payload)
-        except anthropic.APIConnectionError as exc:
-            raise SpectraRetryError(ERRORS["SPEC-002"]) from exc
-        except anthropic.RateLimitError as exc:
-            raise SpectraRetryError(ERRORS["SPEC-003"]) from exc
         return BatchHandle(
             batch_id=response.id,
             submitted_at=datetime.now(UTC),
@@ -112,12 +107,8 @@ class AnthropicBatchAdapter:
 
     async def poll(self, handle: BatchHandle) -> BatchResult:
         """Fetch the current state of ``handle``."""
-        try:
+        with translated_errors():
             batch = await self._client.messages.batches.retrieve(handle.batch_id)
-        except anthropic.APIConnectionError as exc:
-            raise SpectraRetryError(ERRORS["SPEC-002"]) from exc
-        except anthropic.RateLimitError as exc:
-            raise SpectraRetryError(ERRORS["SPEC-003"]) from exc
         status = batch.processing_status
         if status != "ended":
             return BatchResult(handle=handle, processing_status=status, items=())
@@ -129,8 +120,9 @@ class AnthropicBatchAdapter:
         batch_id: str,
     ) -> tuple[BatchResultItem, ...]:
         """Stream every result entry from a completed batch."""
-        results = await self._client.messages.batches.results(batch_id)
-        return tuple([_entry_to_item(entry) async for entry in results])
+        with translated_errors():
+            results = await self._client.messages.batches.results(batch_id)
+            return tuple([_entry_to_item(entry) async for entry in results])
 
     async def close(self) -> None:
         """Close the underlying HTTP client and release connection pool."""

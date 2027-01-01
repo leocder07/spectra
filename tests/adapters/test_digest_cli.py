@@ -219,3 +219,14 @@ def test_digest_says_so_when_the_webhook_rejects_it() -> None:
     assert "digest not posted" in result.output
     assert "digest posted" not in result.output
     assert "SECRET" not in result.output
+
+
+@pytest.mark.parametrize(("since", "label"), [("1h", "last 1 hour"), ("36h", "last 36 hours"), ("1w", "last 7 days")])
+def test_digest_keeps_the_hours_of_the_window(since: str, label: str) -> None:
+    store = _FakeStore([])
+    set_history_store_provider(lambda: store)
+    try:
+        result = CliRunner().invoke(app, ["digest", "--since", since])
+    finally:
+        set_history_store_provider(None)
+    assert label in result.output

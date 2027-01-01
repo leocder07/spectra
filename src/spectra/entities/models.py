@@ -14,8 +14,10 @@ ADR index.
 from __future__ import annotations
 
 import bisect
+import math
 import secrets
 from datetime import UTC, datetime, timedelta
+from hashlib import blake2b
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -504,6 +506,22 @@ class AnalysisReport(BaseModel, frozen=True):
         return sum(1 for f in self.findings if f.is_critical())
 
 
+def alert_key(finding: Finding) -> str:
+    """Name ``finding`` across scans, without its text: ``dimension.issue.title``.
+
+    ``issue`` is a hash of the file and the rule, which stay the same while a
+    model words the title anew. Line numbers are left out because they move
+    with every edit.
+    """
+    title = finding.title.strip().lower()
+    issue = _short_hash(f"{finding.location.file_path}\0{finding.rule_id or title}")
+    return f"{finding.dimension}.{issue}.{_short_hash(title)}"
+
+
+def _short_hash(text: str) -> str:
+    return blake2b(text.encode("utf-8", "replace"), digest_size=8).hexdigest()
+
+
 class ReportSummary(BaseModel, frozen=True):
     """Per-scan summary persisted in the history store (ADR-022 §1, #25).
 
@@ -519,7 +537,7 @@ class ReportSummary(BaseModel, frozen=True):
         scan_id: Stable per-run identifier (UUID-shaped string is fine;
             we never validate the format here so callers can pick UUIDv4
             or UUIDv7 without a schema bump).
-        repo_signature: 32-hex blake2b of the file tree at scan time.
+        repo_signature: 32-hex ``repo_identity`` of the repo URL or path.
         repo_url: The HTTPS URL or local path the user passed.
         repo_name: Friendly short name (last URL segment).
         timestamp: UTC timestamp the scan completed.
@@ -536,6 +554,9 @@ class ReportSummary(BaseModel, frozen=True):
         validation_status: Trust stamp (validated / quick-mode / etc).
         duration_seconds: Wall-clock pipeline duration.
         cost_usd: Estimated USD cost.
+        alert_keys: One ``alert_key`` per critical or high finding, so the next scan
+            only alerts about new ones. ``None`` in rows from v0.9.7 and
+            earlier.
     """
 
     model_config = ConfigDict(frozen=True, protected_namespaces=())
@@ -558,6 +579,7 @@ class ReportSummary(BaseModel, frozen=True):
     validation_status: ValidationStatus = "validated"
     duration_seconds: float = Field(ge=0.0)
     cost_usd: float = Field(ge=0.0)
+    alert_keys: tuple[str, ...] | None = None
 
     @classmethod
     def from_report(
@@ -579,7 +601,7 @@ class ReportSummary(BaseModel, frozen=True):
         Args:
             report: Completed analysis report.
             scan_id: Per-run identifier minted by the composition root.
-            repo_signature: blake2b of file tree (already computed by the cache).
+            repo_signature: ``repo_identity`` of the scanned URL or path.
             timestamp: UTC scan completion time.
             model_versions: Composite model id string for this run.
             prompt_versions: Composite prompt digest for this run.
@@ -609,6 +631,7 @@ class ReportSummary(BaseModel, frozen=True):
             validation_status=report.validation_status,
             duration_seconds=report.analysis_duration_seconds,
             cost_usd=report.total_cost_usd,
+            alert_keys=tuple(sorted(alert_key(f) for f in report.findings if f.severity in ("critical", "high"))),
         )
 
 
@@ -740,7 +763,7 @@ class CacheStats(BaseModel, frozen=True):
     """Aggregate cache metrics surfaced by ``CachePort.stats``.
 
     Attributes:
-        total_entries: Row count in ``findings_cache``.
+        total_entries: Rows of saved results in all three caches.
         total_repos: Distinct ``repo_signature`` values present.
         db_size_bytes: On-disk size of ``cache.db``.
         hit_rate_last_100: Rolling cache hit rate over the last 100 lookups.
@@ -1079,7 +1102,8 @@ class Policy(BaseModel, frozen=True):
         severity_gate: Highest severity allowed; ``"none"`` disables the gate.
         dimension_overrides: Override default dimension weights. Keys must
             be one of the six known ``Dimension`` literals; values must be
-            non-negative floats. Empty dict means use the defaults.
+            finite, non-negative and not all zero. The weights are scaled to
+            sum to 1. Empty dict means use the defaults.
         min_score_overall: Optional floor for the ScoreCard's overall_score.
             ``None`` disables the check.
         forbidden_rule_ids: Tuple of ``rule_id`` values that fail the run on
@@ -1092,7 +1116,7 @@ class Policy(BaseModel, frozen=True):
     # A misspelt key must fail the run: ignored, its gate would never apply.
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    version: int = 1
+    version: Literal[1] = 1
     severity_gate: SeverityGate = "none"
     dimension_overrides: dict[Dimension, float] = Field(default_factory=dict)
     min_score_overall: float | None = Field(default=None, ge=0.0, le=100.0)
@@ -1107,9 +1131,13 @@ class Policy(BaseModel, frozen=True):
             if dim not in _VALID_DIMENSIONS:
                 msg = f"unknown dimension in override: {dim!r}"
                 raise ValueError(msg)
-            if weight < 0:
-                msg = f"dimension weight must be non-negative: {dim}={weight}"
+            if weight < 0 or not math.isfinite(weight):
+                msg = f"dimension weight must be a non-negative number: {dim}={weight}"
                 raise ValueError(msg)
+        if len(value) == len(_VALID_DIMENSIONS) and not any(value.values()):
+            raise ValueError("at least one dimension weight must be above 0")
+        if not math.isfinite(sum(value.values())):
+            raise ValueError("dimension weights are too large to add up")
         return value
 
 

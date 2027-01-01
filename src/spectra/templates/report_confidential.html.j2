@@ -3,19 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net 'nonce-{{ csp_nonce }}'; style-src 'nonce-{{ csp_nonce }}' 'unsafe-inline' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'nonce-{{ csp_nonce }}'; style-src 'nonce-{{ csp_nonce }}' 'unsafe-inline' https://fonts.googleapis.com; style-src-attr 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none';">
     <meta name="x-dlp-classification" content="confidential">
     <meta name="x-spectra-classification" content="confidential">
     <title>Spectra — {{ report.repo_name }} — CONFIDENTIAL</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    {% if has_mermaid %}
-    <script defer src="https://cdn.jsdelivr.net/npm/mermaid@10.9.5/dist/mermaid.min.js"
-            integrity="sha384-enVdc7lTHDGtpROV85t9+VqPC2EyyB0hsRD0MrvQnHUsHmTHIz2D8SPP4EnBkstH"
-            crossorigin="anonymous"></script>
-    <script nonce="{{ csp_nonce }}">document.addEventListener('DOMContentLoaded', function() { if (window.mermaid) mermaid.initialize({startOnLoad: true, theme: 'dark'}); });</script>
-    {% endif %}
     <style nonce="{{ csp_nonce }}">
         /* ═══════════════════════════════════════════════════════
            SPECTRA — Premium Report Theme
@@ -2245,6 +2239,9 @@
                 display: none !important;
             }
 
+            /* Sections fade in on scroll, which a printed page never does */
+            .scroll-reveal { opacity: 1 !important; transform: none !important; }
+
             /* White background, dark text */
             :root {
                 --bg: #ffffff;
@@ -2685,7 +2682,7 @@
                      style="background: conic-gradient({{ gauge_color }} {{ (score_pct * 3.6) | round(1) }}deg, var(--bg-elevated) 0deg); --gauge-glow: {{ gauge_glow }};">
                     <div class="grade-gauge-inner">
                         <span class="grade-gauge-letter {{ grade_cls }}">{{ report.score_card.overall_grade }}</span>
-                        <span class="grade-gauge-score"><span class="counter-animate" data-target="{{ score_pct | round(0) | int }}">0</span> / 100</span>
+                        <span class="grade-gauge-score"><span class="counter-animate" data-target="{{ score_pct | round(0) | int }}">{{ score_pct | round(0) | int }}</span> / 100</span>
                     </div>
                 </div>
                 {% if benchmark %}
@@ -2734,7 +2731,7 @@
                         <div class="dim-bar-fill {{ _bar_class(dim.grade) }}"
                              style="--target-width: {{ dim.score }}%"></div>
                     </div>
-                    <span class="dim-score"><span class="counter-animate" data-target="{{ dim.score | round(0) | int }}">0</span></span>
+                    <span class="dim-score"><span class="counter-animate" data-target="{{ dim.score | round(0) | int }}">{{ dim.score | round(0) | int }}</span></span>
                     <span class="dim-grade {{ _grade_class(dim.grade) }}">{{ dim.grade }}</span>
                 </div>
                 {% endfor %}
@@ -2742,23 +2739,23 @@
 
             <div class="stats">
                 <div class="stat">
-                    <div class="stat-value"><span class="counter-animate" data-target="{{ report.findings | length }}">0</span></div>
+                    <div class="stat-value"><span class="counter-animate" data-target="{{ report.findings | length }}">{{ report.findings | length }}</span></div>
                     <div class="stat-label">Findings</div>
                 </div>
                 <div class="stat">
-                    <div class="stat-value"><span class="counter-animate" data-target="{{ _critical_count(report.findings) }}">0</span></div>
+                    <div class="stat-value"><span class="counter-animate" data-target="{{ _critical_count(report.findings) }}">{{ _critical_count(report.findings) }}</span></div>
                     <div class="stat-label">Critical</div>
                 </div>
                 <div class="stat">
-                    <div class="stat-value"><span class="counter-animate" data-target="{{ report.analysis_duration_seconds | round(0) | int }}" data-suffix="s">0</span></div>
+                    <div class="stat-value"><span class="counter-animate" data-target="{{ report.analysis_duration_seconds | round(0) | int }}" data-suffix="s">{{ report.analysis_duration_seconds | round(0) | int }}s</span></div>
                     <div class="stat-label">Duration</div>
                 </div>
                 <div class="stat">
-                    <div class="stat-value">$<span class="counter-animate" data-target="{{ "%.2f" | format(report.total_cost_usd) }}" data-decimals="2">0</span></div>
+                    <div class="stat-value">$<span class="counter-animate" data-target="{{ "%.2f" | format(report.total_cost_usd) }}" data-decimals="2">{{ "%.2f" | format(report.total_cost_usd) }}</span></div>
                     <div class="stat-label">Cost{% if report.cost_saved_usd >= 0.01 %} <span title="Anthropic prompt caching + Batch API (ADR-024)">(saved ${{ "%.2f" | format(report.cost_saved_usd) }})</span>{% endif %}</div>
                 </div>
                 <div class="stat">
-                    <div class="stat-value"><span class="counter-animate" data-target="{{ report.agents_used | length }}">0</span></div>
+                    <div class="stat-value"><span class="counter-animate" data-target="{{ report.agents_used | length }}">{{ report.agents_used | length }}</span></div>
                     <div class="stat-label">Agents</div>
                 </div>
             </div>
@@ -2988,10 +2985,10 @@
             <div class="section-label">Technical Debt Summary</div>
 
             <div class="dd-headline">
-                <span class="dd-headline-num"><span class="counter-animate" data-target="{{ tech_debt.total_hours }}">0</span></span>
+                <span class="dd-headline-num"><span class="counter-animate" data-target="{{ tech_debt.total_hours }}">{{ tech_debt.total_hours }}</span></span>
                 <span class="dd-headline-unit">estimated hours to remediate</span>
             </div>
-            <div class="dd-cost">cost to remediate: ~${{ "{:,.0f}".format(tech_debt.cost_usd) }} at $150/hr avg dev rate</div>
+            <div class="dd-cost">cost to remediate: ~${{ "{:,.0f}".format(tech_debt.cost_usd) }} at ${{ tech_debt.hourly_rate }}/hr avg dev rate</div>
 
             <div class="dd-grid">
                 <div>
@@ -3106,7 +3103,7 @@
                 <div class="ir-gauge"
                      style="background: conic-gradient({{ ir_color }} {{ (ir_score * 3.6) | round(1) }}deg, var(--bg-elevated) 0deg); --gauge-glow: {{ ir_glow }};">
                     <div class="ir-gauge-inner">
-                        <span class="ir-gauge-score" style="color: {{ ir_color }};"><span class="counter-animate" data-target="{{ ir_score | round(0) | int }}">0</span></span>
+                        <span class="ir-gauge-score" style="color: {{ ir_color }};"><span class="counter-animate" data-target="{{ ir_score | round(0) | int }}">{{ ir_score | round(0) | int }}</span></span>
                         <span class="ir-gauge-label">/ 100</span>
                     </div>
                 </div>
@@ -3215,7 +3212,7 @@
 
             <div class="bf-header">
                 <div class="bf-score-display">
-                    <div class="bf-score-num" style="color: {{ bf_color }};"><span class="counter-animate" data-target="{{ bf_score }}">0</span></div>
+                    <div class="bf-score-num" style="color: {{ bf_color }};"><span class="counter-animate" data-target="{{ bf_score }}">{{ bf_score }}</span></div>
                     <div class="bf-score-label">distribution score</div>
                 </div>
                 <div class="ir-rating-badge {% if issue_concentration.rating == 'healthy' %}ir-rating-investment-ready{% elif issue_concentration.rating == 'moderate' %}ir-rating-near-ready{% elif issue_concentration.rating == 'concerning' %}ir-rating-needs-work{% else %}ir-rating-not-ready{% endif %}">
@@ -3225,7 +3222,7 @@
                     {% if issue_concentration.concentration is defined %}
                     <div class="bf-meta-item">
                         <div class="bf-meta-value">{{ issue_concentration.concentration }}</div>
-                        <div class="bf-meta-label">Gini Coefficient</div>
+                        <div class="bf-meta-label">Chance two findings share a file</div>
                     </div>
                     {% endif %}
                     {% if issue_concentration.unique_files is defined %}
@@ -3283,7 +3280,7 @@
                 <div class="dr-gauge"
                      style="background: conic-gradient({{ dr_color }} {{ (dr_score * 3.6) | round(1) }}deg, var(--bg-elevated) 0deg); --gauge-glow: {{ dr_glow }};">
                     <div class="dr-gauge-inner">
-                        <span class="dr-gauge-score" style="color: {{ dr_color }};"><span class="counter-animate" data-target="{{ dr_score }}">0</span></span>
+                        <span class="dr-gauge-score" style="color: {{ dr_color }};"><span class="counter-animate" data-target="{{ dr_score }}">{{ dr_score }}</span></span>
                         <span class="dr-gauge-label">risk</span>
                     </div>
                 </div>
@@ -3765,11 +3762,13 @@
             }
             /* Toggle row expand */
             var row = e.target.closest('[data-toggle="finding"]');
-            if (row) {
-                row.classList.toggle('expanded');
-                row.setAttribute('aria-expanded', row.classList.contains('expanded') ? 'true' : 'false');
-            }
+            if (row) toggleFinding(row);
         });
+
+        function toggleFinding(row) {
+            row.classList.toggle('expanded');
+            row.setAttribute('aria-expanded', row.classList.contains('expanded') ? 'true' : 'false');
+        }
 
         /* Keyboard activation on focused finding (Space / Enter) */
         document.addEventListener('keydown', function(e) {
@@ -3777,8 +3776,7 @@
             var row = e.target.closest && e.target.closest('[data-toggle="finding"]');
             if (!row || row !== document.activeElement) return;
             e.preventDefault();
-            row.classList.toggle('expanded');
-            row.setAttribute('aria-expanded', row.classList.contains('expanded') ? 'true' : 'false');
+            toggleFinding(row);
         });
 
         /* ─── 7. Keyboard Navigation ─── */
@@ -3845,10 +3843,12 @@
                     kbIndex = -1;
                     break;
                 case 'Enter':
+                    /* A focused row, button or link handles Enter itself */
+                    if (e.defaultPrevented || e.target.closest('a, button')) return;
                     e.preventDefault();
                     var findings = getVisibleFindings();
                     if (kbIndex >= 0 && kbIndex < findings.length) {
-                        findings[kbIndex].classList.toggle('expanded');
+                        toggleFinding(findings[kbIndex]);
                     }
                     break;
             }

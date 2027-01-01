@@ -279,10 +279,13 @@ runs:
         # GitHub's own environment, not from finding text).
         RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
         printf '\n[Workflow run](%s) · Re-runs on this PR update this comment.\n' "${RUN_URL}" >> "${BODY_FILE}"
+        # Lets a slower, older run see that a newer one already wrote the comment.
+        printf '<!-- SPECTRA-RUN:%s -->\n' "${GITHUB_RUN_ID}" >> "${BODY_FILE}"
         echo "body_file=${BODY_FILE}" >> "$GITHUB_OUTPUT"
 
     # Pinned to v8.0.0 (Node 24)
     - name: Post or update PR comment
+      id: pr_comment
       if: ${{ inputs.mode == 'analyze' && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && hashFiles(steps.run.outputs.report_path) != '' }}
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
       env:
@@ -305,6 +308,13 @@ runs:
             c => c.user?.type === 'Bot' && c.body && c.body.includes(MARKER)
           );
 
+          // Run ids only go up. Finding text cannot hold this marker: it is escaped.
+          const savedRun = Number(existing?.body.match(/<!-- SPECTRA-RUN:(\d+) -->/)?.[1] ?? 0);
+          if (savedRun > context.runId) {
+            core.info(`Run ${savedRun} is newer and already wrote the comment`);
+            return;
+          }
+
           if (existing) {
             await github.rest.issues.updateComment({
               owner: context.repo.owner,
@@ -321,11 +331,60 @@ runs:
             });
           }
 
+    # Unless this run updated the comment, an older grade must not stand as if it
+    # were current. `!cancelled()` lets the step run after a failed one. No
+    # comment yet means there is nothing to correct.
+    - name: Mark an older PR comment as out of date
+      if: ${{ !cancelled() && inputs.mode == 'analyze' && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && steps.pr_comment.outcome != 'success' }}
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+      with:
+        script: |
+          const MARKER = '<!-- SPECTRA -->';
+          const NOTE = '<!-- SPECTRA-OUT-OF-DATE -->';
+          const comments = await github.paginate(github.rest.issues.listComments, {
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            issue_number: context.issue.number,
+            per_page: 100,
+          });
+          const existing = comments.find(
+            c => c.user?.type === 'Bot' && c.body && c.body.includes(MARKER)
+          );
+          const savedRun = Number(existing?.body.match(/<!-- SPECTRA-RUN:(\d+) -->/)?.[1] ?? 0);
+          if (existing && savedRun <= context.runId) {
+            // An earlier failed run may have left its own note. Replace it, so
+            // the link leads to this run.
+            const report = existing.body.startsWith(NOTE)
+              ? existing.body.slice(existing.body.indexOf('\n\n') + 2)
+              : existing.body;
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const note = `${NOTE}<!-- SPECTRA-RUN:${context.runId} -->\n> **Out of date.** [The latest run](${run}) did not finish, so this grade is for an earlier commit.\n\n`;
+            await github.rest.issues.updateComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: existing.id,
+              body: note + report,
+            });
+          }
+
+    - name: Check that the SARIF file covers every dimension
+      id: sarif
+      if: ${{ inputs.format == 'sarif' && hashFiles(steps.run.outputs.report_path || steps.ai_lint.outputs.report_path) != '' }}
+      shell: bash
+      env:
+        REPORT: ${{ steps.run.outputs.report_path || steps.ai_lint.outputs.report_path }}
+      run: |
+        COMPLETE=$(python3 -I -c "import json,sys; runs=json.load(open(sys.argv[1], encoding='utf-8'))['runs']; print(all(i.get('executionSuccessful', True) for r in runs for i in r.get('invocations', [])))" "${REPORT}")
+        if [ "${COMPLETE}" != "True" ]; then
+          echo "::warning::Some agents did not finish; SARIF not uploaded, because that would close their open alerts"
+        fi
+        echo "complete=${COMPLETE}" >> "$GITHUB_OUTPUT"
+
     # Upload SARIF to the code-scanning / Security tab. Runs only when the
     # caller asked for SARIF output; needs `security-events: write`. Pinned
     # to codeql-action v4.39.6 (v3 is being deprecated).
     - name: Upload SARIF to the Security tab
-      if: ${{ inputs.format == 'sarif' && hashFiles(steps.run.outputs.report_path || steps.ai_lint.outputs.report_path) != '' }}
+      if: ${{ steps.sarif.outputs.complete == 'True' }}
       uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
       with:
         sarif_file: ${{ steps.run.outputs.report_path || steps.ai_lint.outputs.report_path }}

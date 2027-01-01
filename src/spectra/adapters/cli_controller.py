@@ -56,10 +56,9 @@ from spectra.entities.receipt import compute_report_hash
 from spectra.use_cases.interfaces import CachePort, NotifierPort, RepoRegistryPort, ReportStorePort, is_local_path
 from spectra.use_cases.manage_portfolio import (
     PortfolioScanPlan,
-    PortfolioScanRunMode,
     plan_portfolio_scan,
-    select_run_mode,
 )
+from spectra.use_cases.repo_identity import resolve_repo_identity
 from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
 
 if TYPE_CHECKING:
@@ -229,7 +228,7 @@ _OUTPUT_OPTION = typer.Option(
     _DEFAULT_OUTPUT,
     "--output",
     "-o",
-    help="Report output path",
+    help="Report path. The classification is added to the name: report.json becomes report-confidential.json",
 )
 _KEY_OPTION = typer.Option(
     None,
@@ -669,7 +668,8 @@ def analyze(
     fail_on: str = typer.Option(
         "none",
         "--fail-on",
-        help="Exit 1 when any finding is at or above this severity (critical/high/medium/low/none)",
+        help="Exit 1 when any agent finding is at or above this severity (critical/high/medium/low/none). "
+        "ai-lint results do not count: use spectra ai-lint --fail-on",
     ),
     force: bool = typer.Option(
         False,
@@ -800,7 +800,7 @@ def analyze(
         envvar="SPECTRA_RATE_COORDINATOR",
         help=(
             "Coordinator backend. 'inmemory' (default when --rate-limit-rpm "
-            "is set) is per-process; 'redis://...' shares one bucket across "
+            "is set) is per-process; 'redis://...' or 'rediss://...' shares one bucket across "
             "every runner pointed at the same Redis (fleet mode)."
         ),
     ),
@@ -1243,9 +1243,9 @@ cache_app = typer.Typer(help="Manage the analysis cache")
 app.add_typer(cache_app, name="cache")
 
 _DEFAULT_PRUNE_AGE = "30d"
-_REPO_SIGNATURE_HEX_LEN = 32
-# Duration suffixes accepted by --older-than
+# Duration suffixes accepted by --older-than and --since
 _DURATION_SUFFIXES: dict[str, int] = {
+    "h": 3_600,
     "d": 86_400,
     "w": 604_800,
     "m": 2_592_000,  # 30 days — calendar months are intentionally approximate
@@ -1260,19 +1260,11 @@ def _get_cache() -> CachePort:
     return _cache_provider()
 
 
-def _resolve_repo_signature(repo: str, cache: CachePort) -> str:
-    """Resolve a URL or already-hashed signature to a 32-hex repo_signature."""
-    if len(repo) == _REPO_SIGNATURE_HEX_LEN and all(c in "0123456789abcdef" for c in repo):
-        return repo
-    # URL or path: hash the singleton "file tree" containing just the repo string.
-    return cache.compute_repo_signature((repo,))
-
-
 def _parse_duration(spec: str) -> timedelta:
     """Parse '30d' / '4w' / '1m' / '90d' into a timedelta. Raise on invalid."""
     text = spec.strip().lower()
     if len(text) < 2 or text[-1] not in _DURATION_SUFFIXES or not text[:-1].isdigit():
-        msg = f"Invalid --older-than duration: {spec!r} (use 30d, 4w, 1m)"
+        msg = f"Invalid duration: {spec!r} (use 24h, 30d, 4w or 1m)"
         raise ValueError(msg)
     seconds = int(text[:-1]) * _DURATION_SUFFIXES[text[-1]]
     return timedelta(seconds=seconds)
@@ -1308,7 +1300,11 @@ def cache_clear(
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip the confirm prompt"),
 ) -> None:
-    """Purge cache rows; prints the count deleted."""
+    """Purge cached reports of one repo, or every cache row.
+
+    Per-file results are shared between repos, so clearing one repo keeps
+    them. Use ``spectra analyze --force`` to scan again without the cache.
+    """
     cache = _get_cache()
     if repo is None:
         _do_clear_all(cache, yes=yes)
@@ -1360,7 +1356,7 @@ def _do_clear_all(cache: CachePort, *, yes: bool) -> None:
 
 def _do_clear_by_repo(cache: CachePort, repo: str, *, yes: bool) -> None:
     """Confirm (unless --yes) and clear one repo's rows."""
-    sig = _resolve_repo_signature(repo, cache)
+    sig = resolve_repo_identity(repo)
     if not yes and not typer.confirm(f"Clear cache for repo {sig[:8]}?", default=False):
         console.print(f"[{AMBER}]⚠[/] Aborted")
         return
@@ -1543,15 +1539,18 @@ def cache_shred(
 
     This is the recovery primitive when a cache is suspected to be
     compromised, when re-keying is required after a teammate's machine
-    is lost, or when cleaning up before disposal. Re-running ``spectra
-    analyze`` after a shred will cold-start a fresh encrypted cache
-    under freshly minted keys.
+    is lost, or when cleaning up before disposal. It also removes the
+    repositories added with ``spectra portfolio add`` and the hourly cost
+    log, which share the file. The next ``spectra analyze`` starts an empty
+    cache with new keys, encrypted when the ``[encryption]`` extra is
+    installed.
     """
     if _shred_executor is None:
         console.print(f"[{RED}]✗[/] Not initialized: run via spectra entry point")
         raise typer.Exit(code=1)
     if not yes and not typer.confirm(
-        "Permanently overwrite + delete cache.db AND drop keyring secrets?",
+        "Permanently overwrite + delete cache.db AND drop keyring secrets? "
+        "Repositories added with 'spectra portfolio add' are in that file too",
         default=False,
     ):
         console.print(f"[{AMBER}]⚠[/] Aborted")
@@ -1575,7 +1574,7 @@ app.add_typer(history_app, name="history")
 def _get_history_store() -> ReportStorePort:
     """Return the history store via the injected provider, or exit cleanly."""
     if _history_store_provider is None:
-        console.print(f"[{RED}]✗[/] No history backend wired: set --history-backend or SPECTRA_POSTGRES_URL")
+        console.print(f"[{RED}]✗[/] No history backend wired: set SPECTRA_HISTORY_BACKEND and SPECTRA_POSTGRES_URL")
         raise typer.Exit(code=1)
     return _history_store_provider()
 
@@ -1597,7 +1596,7 @@ def history_latest(
 ) -> None:
     """Print the most recent scan summary for ``repo``."""
     store = _get_history_store()
-    repo_signature = _resolve_history_signature(repo)
+    repo_signature = resolve_repo_identity(repo)
     summary = asyncio.run(store.latest(repo_signature))
     if summary is None:
         console.print(f"  [{AMBER}]▸[/] No scans recorded for {repo}")
@@ -1616,7 +1615,7 @@ def history_trend(
 ) -> None:
     """Print scans for ``repo`` within the lookback window as a table."""
     store = _get_history_store()
-    repo_signature = _resolve_history_signature(repo)
+    repo_signature = resolve_repo_identity(repo)
     duration = _parse_duration_or_exit(since)
     until = datetime.now(UTC)
     rows = asyncio.run(store.history(repo_signature, since=until - duration, until=until))
@@ -1642,23 +1641,18 @@ def digest_command(
     tag: str | None = typer.Option(
         None,
         "--tag",
-        help="Filter to repos whose latest scan carries this tag (e.g. team:payments)",
+        help="Only repositories you added with this tag: spectra portfolio add <repo> --tag <tag>",
     ),
 ) -> None:
     """Compose the weekly digest from history; print or post to a webhook (#34)."""
     from spectra.use_cases.digest import compose_weekly_digest, render_digest_markdown
     from spectra.use_cases.notifications import safe_send
 
-    if tag is not None:
-        # Tag-filtered digest is reserved for the per-team plan; surface
-        # a friendly notice rather than silently ignore. The flag is kept
-        # so customers can wire up tomorrow without a CLI bump.
-        console.print(f"  [{AMBER}]▸[/] --tag is reserved (no-op in v0.7.x); see #34")
-
     store = _get_history_store()
     duration = _parse_duration_or_exit(since)
-    window_days = max(1, duration.days)
-    digest = asyncio.run(compose_weekly_digest(history=store, window_days=window_days))  # type: ignore[arg-type]
+    window_days = duration / timedelta(days=1)
+    repo_urls = None if tag is None else frozenset(e.repo_url for e in _get_portfolio_registry().list(tag=tag))
+    digest = asyncio.run(compose_weekly_digest(history=store, window_days=window_days, repo_urls=repo_urls))  # type: ignore[arg-type]
     body = render_digest_markdown(digest)
     if notify_webhook is None:
         typer.echo(body)
@@ -1711,7 +1705,7 @@ def trend_command(
     from spectra.use_cases.drift_detection import detect_drift
 
     store = _get_history_store()
-    repo_signature = _resolve_history_signature(repo)
+    repo_signature = resolve_repo_identity(repo)
     duration = _parse_duration_or_exit(since)
     until = datetime.now(UTC)
     rows = asyncio.run(store.history(repo_signature, since=until - duration, until=until))
@@ -1744,7 +1738,7 @@ def _print_drift_explanation(events: tuple[object, ...]) -> None:
 def history_migrate() -> None:
     """Apply pending SQL migrations to the wired history backend."""
     if _history_migrator is None:
-        console.print(f"[{RED}]✗[/] No history migrator wired: set --history-backend or SPECTRA_POSTGRES_URL")
+        console.print(f"[{RED}]✗[/] No history migrator wired: set SPECTRA_HISTORY_BACKEND and SPECTRA_POSTGRES_URL")
         raise typer.Exit(code=1)
     try:
         applied = _history_migrator()
@@ -1757,22 +1751,6 @@ def history_migrate() -> None:
     console.print(f"  [{GREEN}]✓[/] applied {len(applied)} migration(s):")
     for version in applied:
         console.print(f"    [dim]·[/] {version}")
-
-
-def _resolve_history_signature(repo: str) -> str:
-    """Resolve a URL or already-hashed signature to the canonical signature.
-
-    Mirrors the cache CLI helper so users can pass either form.
-    """
-    if len(repo) == _REPO_SIGNATURE_HEX_LEN and all(c in "0123456789abcdef" for c in repo):
-        return repo
-    # Same shape as the cache helper: blake2b of singleton file tree of the URL.
-    from hashlib import blake2b
-
-    digest = blake2b(digest_size=16)
-    digest.update(repo.encode("utf-8"))
-    digest.update(b"\x00")
-    return digest.hexdigest()
 
 
 def _render_trend_table(rows: tuple[ReportSummary, ...], since: str) -> None:
@@ -1918,8 +1896,7 @@ def portfolio_scan(
     if not plan.has_work():
         _print_empty_scan_message(plan, tag=tag, since=since)
         return
-    mode = select_run_mode(repo_count=len(plan.to_scan))
-    _print_scan_header(plan, mode=mode, tag=tag, since=since)
+    _print_scan_header(plan, tag=tag, since=since)
     if asyncio.run(_run_portfolio_scan(registry, analyzer, plan)):
         raise typer.Exit(code=1)
 
@@ -1939,15 +1916,14 @@ def _print_empty_scan_message(plan: PortfolioScanPlan, *, tag: str | None, since
 def _print_scan_header(
     plan: PortfolioScanPlan,
     *,
-    mode: PortfolioScanRunMode,
     tag: str | None,
     since: str,
 ) -> None:
-    """Render the per-run banner showing mode + scope before scanning starts."""
+    """Render the per-run banner showing the scope before scanning starts."""
     scope = f"tag={tag}" if tag else "all repos"
     console.print(
         f"  [{AMBER}]▸[/] portfolio scan: {len(plan.to_scan)} to scan, "
-        f"{len(plan.skipped)} skipped (since={since}, scope={scope}, mode={mode.value})"
+        f"{len(plan.skipped)} skipped (since={since}, scope={scope})"
     )
 
 
@@ -1962,11 +1938,8 @@ async def _run_portfolio_scan(
     wants partial results from a 312-repo overnight scan rather than no
     results at all (q3-plan acceptance criteria).
 
-    Note: this is a sync iteration even when ``mode == BATCH``. The
-    Batch API hookup is staged separately so the portfolio scheduler
-    can ship without coupling to the long-poll loop. The mode banner
-    surfaces the decision so users know which dispatch path will be
-    upgraded in a follow-up commit (#23 + #26 integration).
+    Repositories run one after another. The Batch API is not wired in yet
+    (#23 + #26), so the banner does not promise it.
     """
     succeeded = 0
     failed = 0
@@ -2032,7 +2005,7 @@ async def _collect_dashboard_rows(
     window_start = now - timedelta(days=30)
     rows: list[_DashboardRow] = []
     for entry in entries:
-        repo_signature = _resolve_history_signature(entry.repo_url)
+        repo_signature = resolve_repo_identity(entry.repo_url)
         recent = await store.history(repo_signature, since=window_start, until=now)
         latest = recent[0] if recent else None
         rows.append(

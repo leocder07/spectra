@@ -21,6 +21,7 @@ import re
 from pathlib import Path  # noqa: TC003 — used at runtime in scan_adrs() / _parse_one()
 
 from spectra.entities.memory import MemoryEvent
+from spectra.infrastructure.config_reader import read_config_text
 from spectra.use_cases.memory_payloads import build_adr_ingested_event
 
 __all__ = ["scan_adrs"]
@@ -38,7 +39,6 @@ _STATUS_HEADING_RE = re.compile(r"^##\s+Status\s*$", re.MULTILINE)
 _NEXT_HEADING_RE = re.compile(r"^##\s+", re.MULTILINE)
 _ISO_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 _BODY_EXCERPT_CHARS = 500
-_MAX_ADR_BYTES = 1 * 1024 * 1024  # 1 MB — well above any reasonable ADR
 _MAX_ADRS_PER_DIR = 500  # bounded to defeat directory-flood DoS
 _MAX_TITLE_CHARS = 200
 _MAX_STATUS_CHARS = 200
@@ -52,7 +52,7 @@ def scan_adrs(*, workspace: Path, repo_url: str, actor: str) -> tuple[MemoryEven
         repo cannot use ``docs/architecture/adr -> /etc/`` (or
         ``ADR-001.md -> ~/.ssh/id_rsa``) to exfiltrate host files into
         the memory DB or the LLM prompt.
-      - Each ADR file is size-capped at :data:`_MAX_ADR_BYTES` so a
+      - Each ADR file is size-capped at 1 MB by ``read_config_text``, so a
         multi-GB malicious file cannot OOM the CLI.
       - Each ADR directory is iteration-capped at
         :data:`_MAX_ADRS_PER_DIR` to defeat directory-flood DoS.
@@ -105,11 +105,7 @@ def _parse_one(
     actor: str,
 ) -> MemoryEvent | None:
     try:
-        size = md_path.stat().st_size
-        if size > _MAX_ADR_BYTES:
-            _LOG.debug("Skipping oversized ADR %s (%d bytes)", md_path, size)
-            return None
-        text = md_path.read_text(encoding="utf-8")
+        text = read_config_text(md_path, follow_link=False)
     except (OSError, UnicodeDecodeError) as exc:
         _LOG.debug("ADR read failed for %s: %s", md_path, exc)
         return None

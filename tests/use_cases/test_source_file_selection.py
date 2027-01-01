@@ -13,9 +13,12 @@ ranked output, identical to the legacy infrastructure helper.
 
 from __future__ import annotations
 
+import pytest
+
 from spectra.use_cases.source_file_selection import (
     MAX_HEURISTIC_FILES,
     MAX_HEURISTIC_TOKENS,
+    MAX_OPS_FILES,
     MAX_README_CHARS,
     prioritize_source_files,
     shorten_readme,
@@ -108,6 +111,51 @@ class TestPrioritizeSourceFiles:
             "tests/test_foo.py",
         ]
         assert prioritize_source_files(tree) == expected
+
+
+class TestDeployAndCiFiles:
+    """Shell scripts, Dockerfiles and pipelines are read next to the code."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "deploy.sh",
+            "scripts/release.bash",
+            "Dockerfile",
+            "docker/Dockerfile.prod",
+            "api.dockerfile",
+            "Containerfile",
+            ".github/workflows/ci.yml",
+            ".github/actions/build/action.yaml",
+            "action.yml",
+            ".gitlab-ci.yml",
+            "Jenkinsfile",
+        ],
+    )
+    def test_each_kind_is_read(self, path: str) -> None:
+        assert prioritize_source_files(["src/a.py", path]) == [path, "src/a.py"]
+
+    @pytest.mark.parametrize("path", ["config.yml", "docs/action.yml", ".github/dependabot.yml", "dockerfiles/a.txt"])
+    def test_other_files_stay_out(self, path: str) -> None:
+        assert prioritize_source_files(["src/a.py", path]) == ["src/a.py"]
+
+    def test_they_are_read_on_a_large_repository(self) -> None:
+        tree = [f"pkg{i}/main.py" for i in range(40)] + ["src/a.py", "deploy.sh"]
+        read = prioritize_source_files(tree)[:MAX_HEURISTIC_FILES]
+        assert "deploy.sh" in read
+
+    def test_many_workflows_do_not_hide_the_dockerfile_or_script(self) -> None:
+        workflows = [f".github/workflows/w{i}.yml" for i in range(9)]
+        ranked = prioritize_source_files([*workflows, "deploy/run.sh", "docker/Dockerfile", "src/a.py"])
+        assert ranked[:3] == ["docker/Dockerfile", "deploy/run.sh", workflows[0]]
+        assert len(ranked) == MAX_OPS_FILES + 1
+
+    def test_no_path_is_listed_twice(self) -> None:
+        tree = ["Dockerfile.sh", "Dockerfile.py", "src/a.py"]
+        assert sorted(prioritize_source_files(tree)) == sorted(tree)
+
+    def test_scripts_alone_leave_the_choice_to_the_plan(self) -> None:
+        assert prioritize_source_files(["index.php", "deploy.sh"]) == []
 
 
 class TestPublicConstants:

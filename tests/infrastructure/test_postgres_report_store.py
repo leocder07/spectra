@@ -89,6 +89,9 @@ class _FakeCursor:
         self.executed.append((sql, params))
         return self
 
+    def executemany(self, sql: str, params: Any) -> None:
+        self.executed.extend((sql, row) for row in params)
+
     def fetchone(self) -> Any:
         return self._fetchone_result
 
@@ -164,7 +167,7 @@ class TestPostgresAdapterImports:
             PostgresReportStoreAdapter,
         )
 
-        adapter = PostgresReportStoreAdapter(pool=fake_pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=fake_pool)
         assert adapter is not None
 
 
@@ -179,7 +182,7 @@ class TestPostgresAdapterStoresAndQueries:
             PostgresReportStoreAdapter,
         )
 
-        adapter = PostgresReportStoreAdapter(pool=fake_pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=fake_pool)
         await adapter.store(_summary(scan_id="A1"))
 
         # First execute is the report INSERT; subsequent are dim+sev rows.
@@ -199,7 +202,7 @@ class TestPostgresAdapterStoresAndQueries:
         cursor_with_row = _FakeCursor(fetchone_result=(s.model_dump_json(),))
         pool = _FakePool(_FakeConn(cursor_with_row))
 
-        adapter = PostgresReportStoreAdapter(pool=pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=pool)
         result = await adapter.latest(s.repo_signature)
 
         assert result is not None
@@ -210,7 +213,7 @@ class TestPostgresAdapterStoresAndQueries:
             PostgresReportStoreAdapter,
         )
 
-        adapter = PostgresReportStoreAdapter(pool=fake_pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=fake_pool)
         result = await adapter.latest("never-seen")
 
         assert result is None
@@ -225,7 +228,7 @@ class TestPostgresAdapterStoresAndQueries:
         cursor = _FakeCursor(fetchall_result=[(a.model_dump_json(),), (b.model_dump_json(),)])
         pool = _FakePool(_FakeConn(cursor))
 
-        adapter = PostgresReportStoreAdapter(pool=pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=pool)
         result = await adapter.history(
             "any",
             since=datetime(2026, 1, 1, tzinfo=UTC),
@@ -245,7 +248,7 @@ class TestPostgresAdapterStoresAndQueries:
         cursor = _FakeCursor(fetchall_result=[("rA" * 16,), ("rB" * 16,)])
         pool = _FakePool(_FakeConn(cursor))
 
-        adapter = PostgresReportStoreAdapter(pool=pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=pool)
         sigs = await adapter.list_signatures_in_window(
             since=datetime(2026, 1, 1, tzinfo=UTC),
             until=datetime(2027, 1, 1, tzinfo=UTC),
@@ -284,7 +287,7 @@ class TestPostgresMigrations:
         cursor = _FakeCursor(fetchall_result=[])  # No prior migrations.
         pool = _FakePool(_FakeConn(cursor))
 
-        applied = apply_postgres_migrations(pool=pool)  # type: ignore[arg-type]
+        applied = apply_postgres_migrations(pool=pool)
 
         # At least the initial migration must run.
         assert "001_initial_schema" in applied
@@ -292,3 +295,28 @@ class TestPostgresMigrations:
         sql_texts = [s for s, _ in cursor.executed]
         assert any("schema_migrations" in s for s in sql_texts)
         assert any("CREATE TABLE" in s for s in sql_texts)
+
+    def test_old_scans_are_refiled_under_the_repo_identity(self) -> None:
+        from spectra.infrastructure.history.migrations_runner import IDENTITY_MIGRATION, list_migrations
+        from spectra.infrastructure.history.postgres_report_store import _refile_by_identity
+        from spectra.use_cases.repo_identity import repo_identity
+
+        url = "https://github.com/octocat/spoon-knife"
+        cursor = _FakeCursor(fetchall_result=[("a", url), ("b", ".")])
+
+        _refile_by_identity(_FakeConn(cursor))
+
+        updates = [params for sql, params in cursor.executed if "UPDATE reports" in sql]
+        assert updates == [(repo_identity(url), repo_identity(url), "a")]
+        assert cursor.executed[-1][1][0] == IDENTITY_MIGRATION
+        assert IDENTITY_MIGRATION not in {version for version, _ in list_migrations()}
+
+    def test_times_are_rewritten_in_utc_once(self) -> None:
+        from spectra.infrastructure.history.migrations_runner import IDENTITY_MIGRATION, UTC_MIGRATION
+        from spectra.infrastructure.history.postgres_report_store import apply_postgres_migrations
+
+        first = _FakeCursor(fetchall_result=[(IDENTITY_MIGRATION,)])
+        again = _FakeCursor(fetchall_result=[(IDENTITY_MIGRATION,), (UTC_MIGRATION,)])
+
+        assert UTC_MIGRATION in apply_postgres_migrations(pool=_FakePool(_FakeConn(first)))
+        assert UTC_MIGRATION not in apply_postgres_migrations(pool=_FakePool(_FakeConn(again)))
