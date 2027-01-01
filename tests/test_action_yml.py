@@ -304,6 +304,7 @@ const github = {
   rest: { issues: { listComments: null, updateComment: async (u) => updates.push(u) } },
 };
 const context = { repo: { owner: "o", repo: "r" }, issue: { number: 1 }, serverUrl: "https://github.com", runId: 7 };
+const core = { info: () => null };
 (async () => { SCRIPT })().then(() => console.log(JSON.stringify(updates)));
 """
 
@@ -316,24 +317,44 @@ def test_old_comment_is_marked_whenever_it_was_not_updated(action_manifest):
     assert _step(action_manifest, "Post or update PR comment")["id"] == "pr_comment"
 
 
+def _comment_updates(script: str, tmp_path, comment: dict) -> list[dict]:
+    """Run a github-script step as run 7 against one saved comment."""
+    (tmp_path / "s.cjs").write_text(_FAKE_GITHUB.replace("SCRIPT", script), encoding="utf-8")
+    (tmp_path / "body.md").write_text("<!-- SPECTRA -->\nNew grade", encoding="utf-8")
+    done = subprocess.run(  # noqa: S603
+        ["node", str(tmp_path / "s.cjs"), json.dumps([{"id": 5, **comment}])],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "BODY_FILE": str(tmp_path / "body.md")},
+    )
+    return json.loads(done.stdout)
+
+
+def _bot(body: str) -> dict:
+    return {"user": {"type": "Bot"}, "body": body}
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
 def test_old_comment_names_the_latest_failed_run_once(action_manifest, tmp_path):
     script = _step(action_manifest, "Mark an older PR comment as out of date")["with"]["script"]
-    (tmp_path / "s.cjs").write_text(_FAKE_GITHUB.replace("SCRIPT", script), encoding="utf-8")
-
-    def updates(kind: str, body: str) -> list[dict]:
-        comments = json.dumps([{"id": 5, "user": {"type": kind}, "body": body}])
-        done = subprocess.run(  # noqa: S603
-            ["node", str(tmp_path / "s.cjs"), comments],  # noqa: S607
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        return json.loads(done.stdout)
-
-    (update,) = updates("Bot", "<!-- SPECTRA -->\nGrade A")
+    (update,) = _comment_updates(script, tmp_path, _bot("<!-- SPECTRA -->\nGrade A"))
     assert "actions/runs/7" in update["body"]
     assert update["body"].endswith("\n\n<!-- SPECTRA -->\nGrade A")
-    (again,) = updates("Bot", update["body"].replace("runs/7", "runs/6"))
+    older = update["body"].replace("runs/7", "runs/6").replace("RUN:7", "RUN:6")
+    (again,) = _comment_updates(script, tmp_path, _bot(older))
     assert again["body"] == update["body"]
-    assert updates("User", "<!-- SPECTRA -->") == []
+    assert _comment_updates(script, tmp_path, {"user": {"type": "User"}, "body": "<!-- SPECTRA -->"}) == []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+@pytest.mark.parametrize("step", ["Mark an older PR comment as out of date", "Post or update PR comment"])
+def test_an_older_run_leaves_the_comment_of_a_newer_one(action_manifest, tmp_path, step):
+    script = _step(action_manifest, step)["with"]["script"]
+    saved = "<!-- SPECTRA -->\nGrade A\n<!-- SPECTRA-RUN:{} -->"
+    assert _comment_updates(script, tmp_path, _bot(saved.format(8))) == []
+    assert len(_comment_updates(script, tmp_path, _bot(saved.format(6)))) == 1
+
+
+def test_the_comment_names_its_run(action_manifest):
+    assert "<!-- SPECTRA-RUN:%s -->" in _step(action_manifest, "Render safe PR comment body")["run"]

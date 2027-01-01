@@ -262,6 +262,8 @@ runs:
         # GitHub's own environment, not from finding text).
         RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
         printf '\n[Workflow run](%s) · Re-runs on this PR update this comment.\n' "${RUN_URL}" >> "${BODY_FILE}"
+        # Lets a slower, older run see that a newer one already wrote the comment.
+        printf '<!-- SPECTRA-RUN:%s -->\n' "${GITHUB_RUN_ID}" >> "${BODY_FILE}"
         echo "body_file=${BODY_FILE}" >> "$GITHUB_OUTPUT"
 
     # Pinned to v8.0.0 (Node 24)
@@ -288,6 +290,13 @@ runs:
           const existing = comments.find(
             c => c.user?.type === 'Bot' && c.body && c.body.includes(MARKER)
           );
+
+          // Run ids only go up. Finding text cannot hold this marker: it is escaped.
+          const savedRun = Number(existing?.body.match(/<!-- SPECTRA-RUN:(\d+) -->/)?.[1] ?? 0);
+          if (savedRun > context.runId) {
+            core.info(`Run ${savedRun} is newer and already wrote the comment`);
+            return;
+          }
 
           if (existing) {
             await github.rest.issues.updateComment({
@@ -324,14 +333,15 @@ runs:
           const existing = comments.find(
             c => c.user?.type === 'Bot' && c.body && c.body.includes(MARKER)
           );
-          if (existing) {
+          const savedRun = Number(existing?.body.match(/<!-- SPECTRA-RUN:(\d+) -->/)?.[1] ?? 0);
+          if (existing && savedRun <= context.runId) {
             // An earlier failed run may have left its own note. Replace it, so
             // the link leads to this run.
             const report = existing.body.startsWith(NOTE)
               ? existing.body.slice(existing.body.indexOf('\n\n') + 2)
               : existing.body;
             const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const note = `${NOTE}\n> **Out of date.** [The latest run](${run}) did not finish, so this grade is for an earlier commit.\n\n`;
+            const note = `${NOTE}<!-- SPECTRA-RUN:${context.runId} -->\n> **Out of date.** [The latest run](${run}) did not finish, so this grade is for an earlier commit.\n\n`;
             await github.rest.issues.updateComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
