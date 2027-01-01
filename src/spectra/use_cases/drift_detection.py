@@ -94,7 +94,7 @@ async def detect_drift(
 
     Args:
         history: Wired ``ReportStorePort`` (sqlite or postgres).
-        repo_signature: 32-hex blake2b of the file tree.
+        repo_signature: 32-hex ``repo_identity`` of the repo.
         threshold_pts: Absolute drop threshold per dimension. Defaults
             to 10 — the conservative "full grade drop" cut-off.
 

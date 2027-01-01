@@ -32,17 +32,36 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from spectra.entities.models import ReportSummary
 from spectra.infrastructure.history.migrations_runner import (
+    IDENTITY_MIGRATION,
+    identity_updates,
     list_migrations,
     read_migration_sql,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
+    from contextlib import AbstractContextManager
 
 _LOG = logging.getLogger("spectra.history.postgres")
 
 
 # ── Pool protocol — keeps the adapter testable without psycopg ──
+
+
+class _CursorLike(Protocol):
+    """The cursor calls that the identity migration makes."""
+
+    def execute(self, sql: str, params: tuple[object, ...] = ...) -> object: ...
+
+    def executemany(self, sql: str, params: Iterable[tuple[object, ...]]) -> object: ...
+
+    def fetchall(self) -> list[tuple[str, str]]: ...
+
+
+class _ConnectionLike(Protocol):
+    """A connection that hands out a cursor as a context manager."""
+
+    def cursor(self) -> AbstractContextManager[_CursorLike]: ...
 
 
 class _PoolLike(Protocol):
@@ -124,7 +143,21 @@ def apply_postgres_migrations(*, pool: _PoolLike) -> tuple[str, ...]:
                     (version, datetime.now(UTC)),
                 )
             applied.append(version)
+        if IDENTITY_MIGRATION not in seen:
+            _refile_by_identity(conn)
+            applied.append(IDENTITY_MIGRATION)
     return tuple(applied)
+
+
+def _refile_by_identity(conn: _ConnectionLike) -> None:
+    """Run ``IDENTITY_MIGRATION``. The pool commits when the connection closes."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT scan_id, repo_url FROM reports")
+        cur.executemany(_REFILE_SCAN_PG_SQL, identity_updates(cur.fetchall()))
+        cur.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (IDENTITY_MIGRATION, datetime.now(UTC)),
+        )
 
 
 # ── Adapter ──────────────────────────────────────────────────
@@ -312,6 +345,13 @@ VALUES (%s, %s, %s, %s, %s)
 _INSERT_SEV_PG_SQL = """
 INSERT INTO report_severity_counts (scan_id, severity, count)
 VALUES (%s, %s, %s)
+"""
+
+_REFILE_SCAN_PG_SQL = """
+UPDATE reports
+SET repo_signature = %s,
+    summary_json = jsonb_set(summary_json::jsonb, '{repo_signature}', to_jsonb(%s::text))::text
+WHERE scan_id = %s
 """
 
 _SELECT_LATEST_PG_SQL = """

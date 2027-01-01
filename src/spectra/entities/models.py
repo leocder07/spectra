@@ -522,7 +522,7 @@ class ReportSummary(BaseModel, frozen=True):
         scan_id: Stable per-run identifier (UUID-shaped string is fine;
             we never validate the format here so callers can pick UUIDv4
             or UUIDv7 without a schema bump).
-        repo_signature: 32-hex blake2b of the file tree at scan time.
+        repo_signature: 32-hex ``repo_identity`` of the repo URL or path.
         repo_url: The HTTPS URL or local path the user passed.
         repo_name: Friendly short name (last URL segment).
         timestamp: UTC timestamp the scan completed.
@@ -582,7 +582,7 @@ class ReportSummary(BaseModel, frozen=True):
         Args:
             report: Completed analysis report.
             scan_id: Per-run identifier minted by the composition root.
-            repo_signature: blake2b of file tree (already computed by the cache).
+            repo_signature: ``repo_identity`` of the scanned URL or path.
             timestamp: UTC scan completion time.
             model_versions: Composite model id string for this run.
             prompt_versions: Composite prompt digest for this run.

@@ -46,6 +46,16 @@ Regions and retention are in
 ### Fixed
 - **Refused or cut-off replies are explained.** The log now says when the
   model declined a request or hit the output limit, before SPEC-005.
+- **`spectra history` finds scans by URL.** `history latest`, `history trend`,
+  `trend` and the portfolio dashboard looked under a different key than the one
+  scans were saved with, so a URL found nothing. Adding a file to a repo also
+  started a new history, which hid grade drops from drift alerts. Old scans are
+  moved to the new key: automatically with SQLite, and with
+  `spectra history migrate` on Postgres. Scans of a path such as `.` or `~/repo`
+  can't be matched to a repo and keep their old key.
+- `spectra cache clear <url>` removes that repo's cached reports. It removed none.
+- Two repos with the same files no longer share a cached report, which showed the
+  other repo's name and URL.
 
 ## [0.9.7] - 2027-01-01
 
