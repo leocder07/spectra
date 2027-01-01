@@ -29,6 +29,7 @@ from spectra.entities.models import (
     ScoreCard,
     score_to_grade,
 )
+from spectra.use_cases.repo_identity import repo_identity
 
 runner = CliRunner()
 
@@ -130,16 +131,6 @@ def _scorecard(score: float = 82.5) -> ScoreCard:
     )
 
 
-def _signature_for(url: str) -> str:
-    """Replicate the CLI's URL→signature shape so the stub history store can match."""
-    from hashlib import blake2b
-
-    digest = blake2b(digest_size=16)
-    digest.update(url.encode("utf-8"))
-    digest.update(b"\x00")
-    return digest.hexdigest()
-
-
 def _summary(
     repo_url: str,
     *,
@@ -150,7 +141,7 @@ def _summary(
     name = repo_url.rstrip("/").split("/")[-1].removesuffix(".git")
     return ReportSummary(
         scan_id=scan_id,
-        repo_signature=_signature_for(repo_url),
+        repo_signature=repo_identity(repo_url),
         repo_url=repo_url,
         repo_name=name,
         timestamp=ts or _NOW,
