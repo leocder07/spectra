@@ -3,26 +3,43 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 import yaml
 
 from spectra.entities.errors import AgentError
 from spectra.infrastructure.ai_lint_source import FileAgentSource
-from spectra.infrastructure.config_reader import parse_config_yaml
+from spectra.infrastructure.config_reader import parse_config_yaml, read_repo_text
 from spectra.infrastructure.git_adapter import GitAdapter
 from spectra.infrastructure.ingest_adrs import scan_adrs
 from spectra.infrastructure.regex_secret_scanner import RegexSecretScanner
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 _TOKEN = "ghp_" + "a1B2" * 9
 
 
 class TestSourceReads:
+    async def test_password_added_to_an_env_file_is_not_read(self, tmp_path: Path) -> None:
+        (tmp_path / ".env").write_text("DB_PASSWORD=ordinarypassword123")
+        with pytest.raises(ValueError, match="after the secret scan"):
+            await GitAdapter(refuse_secrets=True).read_file(str(tmp_path), ".env")
+
+    def test_folder_swapped_for_a_link_does_not_lead_out(self, tmp_path: Path) -> None:
+        for name in ("repo", "outside"):
+            (tmp_path / name).mkdir()
+        (tmp_path / "outside" / "a.py").write_text("private")
+        (tmp_path / "repo" / "src").symlink_to(tmp_path / "outside")
+        with pytest.raises(OSError):
+            read_repo_text(tmp_path / "repo", Path("src/a.py"))
+
+    def test_credential_in_a_name_is_hidden_in_every_finding(self, tmp_path: Path) -> None:
+        name = f"{_TOKEN}.txt"
+        (tmp_path / name).write_text(f"KEY = '{_TOKEN}'")
+        findings = RegexSecretScanner().scan(str(tmp_path), [name])
+        assert len(findings) == 2
+        assert not any(_TOKEN in f.file_path for f in findings)
+
     async def test_secret_added_after_the_scan_is_not_read(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:

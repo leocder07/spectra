@@ -90,6 +90,21 @@ def _scan_lines_for_patterns(
     return findings
 
 
+def holds_secret(text: str, relative_path: str) -> bool:
+    """Apply the checks of the pre-flight scan to a file's text."""
+    return bool(_scan_text(text, relative_path))
+
+
+def _scan_text(text: str, relative_path: str) -> list[SecretFinding]:
+    """Scan a file's text; a credential in its name is hidden in the findings."""
+    lines = text.splitlines()
+    shown = redact_secrets(relative_path)
+    findings = _scan_lines_for_patterns(lines, shown)
+    if _is_dotenv_file(relative_path):
+        findings.extend(_scan_dotenv_heuristic(lines, shown))
+    return findings
+
+
 def _scan_name(relative_path: str) -> list[SecretFinding]:
     """Flag a credential in the path itself: the file list goes to the model too."""
     shown = redact_secrets(relative_path)
@@ -138,10 +153,4 @@ class RegexSecretScanner:
         if not full.is_file():
             return named
         text = _read_text_bounded(full)
-        if text is None:
-            return named
-        lines = text.splitlines()
-        findings = named + _scan_lines_for_patterns(lines, relative_path)
-        if _is_dotenv_file(relative_path):
-            findings.extend(_scan_dotenv_heuristic(lines, relative_path))
-        return findings
+        return named if text is None else named + _scan_text(text, relative_path)
