@@ -27,6 +27,7 @@ from spectra.use_cases.memory_payloads import (
     build_adr_ingested_event,
     build_scan_completed_event,
     build_waiver_added_event,
+    unrecorded_adrs,
 )
 
 
@@ -259,3 +260,18 @@ def _finding(*, severity: str, line: int = 1) -> Finding:
         recommendation="fix it",
         agent_role="security",
     )
+
+
+def test_restored_adr_becomes_the_newest_version_again() -> None:
+    def version(title: str) -> MemoryEvent:
+        return build_adr_ingested_event(
+            adr_path="adr/1.md", title=title, status="Accepted", date=None, body_excerpt="", repo_url="r", actor="a"
+        )
+
+    log: list[MemoryEvent] = []  # newest first, like the store returns it
+    for title in ("A", "A", "B", "A", "A"):
+        new = unrecorded_adrs([version(title)], log)
+        assert not {e.id for e in new} & {e.id for e in log}
+        log = [*new, *log]
+
+    assert [e.payload["title"] for e in log] == ["A", "B", "A"]

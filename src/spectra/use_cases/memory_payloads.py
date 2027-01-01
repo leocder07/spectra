@@ -20,20 +20,24 @@ from __future__ import annotations
 import hashlib
 from collections import Counter
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, Final, Literal, TypedDict
 
 from spectra.entities.memory import MemoryEvent
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from spectra.entities.models import AnalysisReport
 
 __all__ = [
+    "MAX_ADR_EVENTS",
     "AdrIngestedPayload",
     "ScanCompletedPayload",
     "WaiverAddedPayload",
     "build_adr_ingested_event",
     "build_scan_completed_event",
     "build_waiver_added_event",
+    "unrecorded_adrs",
 ]
 
 
@@ -162,6 +166,30 @@ def build_waiver_added_event(
         actor=actor,
         occurred_at=datetime.now(UTC),
     )
+
+
+MAX_ADR_EVENTS: Final[int] = 1000
+"""How many versions to read back. Far above 50, so that one ADR with many
+edits does not push the others out."""
+
+
+def unrecorded_adrs(found: Iterable[MemoryEvent], recorded: Iterable[MemoryEvent]) -> list[MemoryEvent]:
+    """Return the ADRs whose newest recorded version is not the one in the repository.
+
+    Args:
+        found: The ADRs as they are now.
+        recorded: ``adr_ingested`` events, newest first.
+
+    An ADR put back to an earlier text gets an ``id`` of its own: memory
+    ignores one it already has, and the version in between would stay newest.
+    """
+    ids = set()
+    newest: dict[object, str] = {}
+    for event in recorded:
+        ids.add(event.id)
+        newest.setdefault(event.payload.get("adr_path"), event.id)
+    changed = [e for e in found if newest.get(e.payload.get("adr_path"), "").partition("@")[0] != e.id]
+    return [e.model_copy(update={"id": f"{e.id}@{e.occurred_at.isoformat()}"}) if e.id in ids else e for e in changed]
 
 
 def build_adr_ingested_event(

@@ -260,14 +260,12 @@ class RedisRateAdapter:
         """
         # An empty bucket needs this long; a longer answer means bad data.
         longest_wait = n_tokens / self._refill_per_second + 1.0
-        waited = 0.0
-        while waited < _MAX_QUEUE_SECONDS:
+        deadline = time.monotonic() + _MAX_QUEUE_SECONDS
+        while (left := deadline - time.monotonic()) > 0:
             granted, wait_ms = await self._eval(n_tokens)
             if granted == 1:
                 return
-            pause = min(max(wait_ms, 1) / 1000.0, longest_wait)
-            await asyncio.sleep(pause)
-            waited += pause
+            await asyncio.sleep(min(max(wait_ms, 1) / 1000.0, longest_wait, left))
         msg = f"no token after {_MAX_QUEUE_SECONDS:.0f}s in the queue"
         raise TimeoutError(msg)
 

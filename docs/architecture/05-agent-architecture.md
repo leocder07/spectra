@@ -84,7 +84,7 @@ The composition root wires once:
 
 ```python
 adapter  = AnthropicAdapter(api_key=api_key)               # innermost
-retry    = RetryDecorator(adapter, max_retries=3, backoff_base=1.0)
+retry    = RetryDecorator(adapter, RetryPolicy(max_retries=3, backoff_base=1.0))
 gateway  = LoggingDecorator(retry, observer=observer)      # outermost
 ```
 
