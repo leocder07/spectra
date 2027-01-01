@@ -29,6 +29,12 @@ feature, and no existing data flow changes.**
 Regions and retention are in
 [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md).
 
+### Added
+- **GitHub can sign reports made by the Action.** With `attest: "true"`, GitHub
+  signs a statement of which repository, commit and workflow made the report. Off
+  by default, because it needs two more permissions. See
+  [`docs/github-action.md`](docs/github-action.md#prove-where-a-report-came-from).
+
 ### Changed
 - The `[encryption]` extra uses `sqlcipher3` instead of `pysqlcipher3`. There is
   nothing to compile any more. Lowest accepted versions: Jinja2 3.1.6, Typer 0.16.
