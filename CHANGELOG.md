@@ -29,14 +29,17 @@ feature, and no existing data flow changes.**
 Regions and retention are in
 [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md).
 
-### Added
-- **`spectra analyze --check-deps`** lists known vulnerabilities in locked
-  dependencies, from OSV.dev, in a section labelled "not scored". Off by
-  default because it sends package names and versions out. Reads `uv.lock`,
-  pinned requirements files, `package-lock.json`, `pnpm-lock.yaml` and
-  `go.mod`. Anything it could not check is listed as not checked. An
-  unreachable feed is SPEC-015 and never fails the run. See
-  `docs/dependency-check.md`.
+### Fixed
+- **`spectra history` finds scans by URL.** `history latest`, `history trend`,
+  `trend` and the portfolio dashboard looked under a different key than the one
+  scans were saved with, so a URL found nothing. Adding a file to a repo also
+  started a new history, which hid grade drops from drift alerts. Old scans are
+  moved to the new key: automatically with SQLite, and with
+  `spectra history migrate` on Postgres. Scans of a path such as `.` or `~/repo`
+  can't be matched to a repo and keep their old key.
+- `spectra cache clear <url>` removes that repo's cached reports. It removed none.
+- Two repos with the same files no longer share a cached report, which showed the
+  other repo's name and URL.
 
 ## [0.9.7] - 2027-01-01
 
