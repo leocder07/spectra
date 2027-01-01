@@ -26,6 +26,9 @@ IDENTITY_MIGRATION = "002_repo_identity"
 """Files old scans under ``repo_identity``. They were filed under a digest of
 the file list. SQL cannot compute the value, so each backend runs it in Python."""
 
+UTC_MIGRATION = "003_utc_timestamps"
+"""Postgres only. Rewrites times that were stored in the server's own zone."""
+
 
 def list_migrations() -> tuple[tuple[str, Path], ...]:
     """Return ``((version, path), ...)`` sorted by version.

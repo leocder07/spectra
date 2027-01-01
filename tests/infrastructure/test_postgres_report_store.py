@@ -310,3 +310,13 @@ class TestPostgresMigrations:
         assert updates == [(repo_identity(url), repo_identity(url), "a")]
         assert cursor.executed[-1][1][0] == IDENTITY_MIGRATION
         assert IDENTITY_MIGRATION not in {version for version, _ in list_migrations()}
+
+    def test_times_are_rewritten_in_utc_once(self) -> None:
+        from spectra.infrastructure.history.migrations_runner import IDENTITY_MIGRATION, UTC_MIGRATION
+        from spectra.infrastructure.history.postgres_report_store import apply_postgres_migrations
+
+        first = _FakeCursor(fetchall_result=[(IDENTITY_MIGRATION,)])
+        again = _FakeCursor(fetchall_result=[(IDENTITY_MIGRATION,), (UTC_MIGRATION,)])
+
+        assert UTC_MIGRATION in apply_postgres_migrations(pool=_FakePool(_FakeConn(first)))  # type: ignore[arg-type]
+        assert UTC_MIGRATION not in apply_postgres_migrations(pool=_FakePool(_FakeConn(again)))  # type: ignore[arg-type]

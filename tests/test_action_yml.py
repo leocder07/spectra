@@ -308,6 +308,14 @@ const context = { repo: { owner: "o", repo: "r" }, issue: { number: 1 }, serverU
 """
 
 
+def test_old_comment_is_marked_whenever_it_was_not_updated(action_manifest):
+    """GitHub skips a step after a failed one unless its condition has a status check."""
+    condition = _step(action_manifest, "Mark an older PR comment as out of date")["if"]
+    assert "!cancelled()" in condition
+    assert "steps.pr_comment.outcome != 'success'" in condition
+    assert _step(action_manifest, "Post or update PR comment")["id"] == "pr_comment"
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
 def test_failed_run_marks_the_old_comment_once(action_manifest, tmp_path):
     script = _step(action_manifest, "Mark an older PR comment as out of date")["with"]["script"]

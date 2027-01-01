@@ -266,6 +266,7 @@ runs:
 
     # Pinned to v8.0.0 (Node 24)
     - name: Post or update PR comment
+      id: pr_comment
       if: ${{ inputs.mode == 'analyze' && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && hashFiles(steps.run.outputs.report_path) != '' }}
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
       env:
@@ -304,10 +305,11 @@ runs:
             });
           }
 
-    # A run that wrote no report must not leave an older grade standing as if
-    # it were current. No comment yet means there is nothing to correct.
+    # Unless this run updated the comment, an older grade must not stand as if it
+    # were current. `!cancelled()` lets the step run after a failed one. No
+    # comment yet means there is nothing to correct.
     - name: Mark an older PR comment as out of date
-      if: ${{ inputs.mode == 'analyze' && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && hashFiles(steps.run.outputs.report_path) == '' }}
+      if: ${{ !cancelled() && inputs.mode == 'analyze' && inputs.comment-on-pr == 'true' && github.event_name == 'pull_request' && inputs.format == 'json' && steps.pr_comment.outcome != 'success' }}
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
       with:
         script: |

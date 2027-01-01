@@ -27,7 +27,7 @@ from spectra.entities.models import (
     ScoreCard,
     score_to_grade,
 )
-from spectra.infrastructure.history.migrations_runner import IDENTITY_MIGRATION
+from spectra.infrastructure.history.migrations_runner import IDENTITY_MIGRATION, UTC_MIGRATION
 from spectra.infrastructure.history.postgres_report_store import (
     PostgresReportStoreAdapter,
     apply_postgres_migrations,
@@ -150,13 +150,45 @@ async def test_postgres_migration_refiles_old_scans(pg_store: PostgresReportStor
     assert latest == old.model_copy(update={"repo_signature": repo_identity(url)})
 
 
-@pytest.mark.asyncio
-async def test_postgres_stores_utc_whatever_the_server_zone(pg_store: PostgresReportStoreAdapter) -> None:
-    """The columns have no time zone, so the session must be UTC."""
+def _stored_times(scan_id: str) -> tuple[datetime, datetime]:
     import psycopg
 
-    saved = _summary(uuid.uuid4().hex * 2, ts=datetime(2026, 4, 30, 12, tzinfo=UTC))
-    await pg_store.store(saved)
     with psycopg.connect(POSTGRES_URL) as conn:
-        row = conn.execute("SELECT ts FROM reports WHERE scan_id = %s", (saved.scan_id,)).fetchone()
-    assert row == (datetime(2026, 4, 30, 12),)  # noqa: DTZ001
+        row = conn.execute("SELECT ts, created_at FROM reports WHERE scan_id = %s", (scan_id,)).fetchone()
+    assert row is not None
+    return row
+
+
+@pytest.mark.asyncio
+async def test_postgres_stores_utc_whatever_the_server_zone(pg_store: PostgresReportStoreAdapter) -> None:
+    """The columns have no time zone, so the pool must override a server default."""
+    from psycopg.conninfo import make_conninfo
+
+    saved = _summary(uuid.uuid4().hex * 2, ts=datetime(2026, 4, 30, 12, tzinfo=UTC))
+    pool = build_pool(make_conninfo(POSTGRES_URL, options="-c timezone=Asia/Kolkata"), min_size=1, max_size=1)
+    try:
+        await PostgresReportStoreAdapter(pool=pool).store(saved)
+    finally:
+        pool.close()
+
+    assert _stored_times(saved.scan_id)[0] == datetime(2026, 4, 30, 12)  # noqa: DTZ001
+
+
+@pytest.mark.asyncio
+async def test_postgres_migration_moves_local_times_to_utc(pg_store: PostgresReportStoreAdapter) -> None:
+    """A scan saved in the server's zone must not outrank a newer one saved in UTC."""
+    sig = uuid.uuid4().hex * 2
+    older = _summary(sig, ts=datetime(2026, 4, 30, 12, tzinfo=UTC))
+    newer = _summary(sig, ts=datetime(2026, 4, 30, 12, 5, tzinfo=UTC))
+    await pg_store.store(older)
+    await pg_store.store(newer)
+    before = [_stored_times(s.scan_id) for s in (older, newer)]
+    with pg_store.pool.connection() as conn:
+        shift = "UPDATE reports SET ts = ts + %s::interval, created_at = created_at + %s::interval WHERE scan_id = %s"
+        conn.execute(shift, ("5:30", "5:30", older.scan_id))
+        conn.execute("DELETE FROM schema_migrations WHERE version = %s", (UTC_MIGRATION,))
+
+    assert apply_postgres_migrations(pool=pg_store.pool) == (UTC_MIGRATION,)
+
+    assert [_stored_times(s.scan_id) for s in (older, newer)] == before
+    assert await pg_store.latest(sig) == newer
