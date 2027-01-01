@@ -59,7 +59,7 @@ def _collect(
             continue
         try:
             out.extend(read_components(path))
-        except (OSError, ValueError, RecursionError) as exc:  # bad TOML, JSON and UTF-8 are ValueErrors
+        except (OSError, ValueError, RecursionError, KeyError) as exc:  # bad TOML, JSON and UTF-8 are ValueErrors
             _LOG.warning("SBOM: skipped a %s that could not be read: %s", manifest, type(exc).__name__)
     return tuple(out)
 

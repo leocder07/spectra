@@ -88,6 +88,12 @@ def test_one_bad_manifest_does_not_hide_the_others() -> None:
     assert [purl for purl, _ in _detect(files)] == ["pkg:pypi/ok@1", "pkg:npm/ok@1.0.0"]
 
 
+def test_a_manifest_the_reader_does_not_have_is_skipped() -> None:
+    files = {"b/pyproject.toml": '[project]\ndependencies = ["ok==1"]'}
+    paths = ("a/pyproject.toml", "b/pyproject.toml")
+    assert [c.purl for c in detect_all_components(paths, files.__getitem__)] == ["pkg:pypi/ok@1"]
+
+
 def _emit(tmp_path: Path, url: str, *paths: str) -> dict:
     parts = tuple(
         SbomComponent(purl="pkg:npm/é", name="é", version=None, ecosystem="npm", evidence_path=path) for path in paths
