@@ -27,7 +27,7 @@ Dependency Injection (DI) wiring:
 
 Security:
     - Clone directories use ``tempfile.mkdtemp`` with ``0o700`` permissions.
-    - Cleanup is guaranteed via ``finally`` block with ``shutil.rmtree``.
+    - ``RunResources`` closes every connection and deletes the clone, also when setup fails.
     - The Anthropic client is explicitly closed to release connection pools.
 
 ADR references in this module: ADR-001 (clean architecture composition
@@ -46,7 +46,7 @@ import os
 import shutil
 import tempfile
 from dataclasses import dataclass, replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from hashlib import blake2b
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -86,6 +86,7 @@ from spectra.entities.models import (
 from spectra.entities.rule_ids import SPECIALIST_RULE_IDS
 from spectra.infrastructure.agents.agent_factory import AgentFactory
 from spectra.infrastructure.agents.critique_agent import _SYSTEM_PROMPT as _CRITIQUE_PROMPT
+from spectra.infrastructure.agents.meta_prompter import _SYSTEM_PROMPT as _PLANNER_PROMPT
 from spectra.infrastructure.agents.specialist_prompts import (
     _SHARED_GUIDANCE,
     SPECIALIST_CONFIGS,
@@ -125,6 +126,7 @@ from spectra.infrastructure.redis_cache_adapter import RedisCacheAdapter
 from spectra.infrastructure.regex_secret_scanner import RegexSecretScanner
 from spectra.infrastructure.report_adapter import ReportAdapter
 from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
+from spectra.infrastructure.run_resources import RunResources
 from spectra.infrastructure.tiered_cache_adapter import TieredCacheAdapter
 from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
@@ -234,7 +236,7 @@ def _wire_dependencies(api_key: str, rate_coordinator: RateCoordinatorPort | Non
     Each layer satisfies the ``LLMGateway`` protocol via structural
     subtyping, so the orchestrator only ever sees the outermost ``gateway``.
     The raw ``adapter`` is exposed on the bundle so the caller can release
-    its httpx connection pool in the ``finally`` block.
+    its httpx connection pool at the end of the run.
     """
     observer = RichProgressReporter()
     adapter = AnthropicAdapter(api_key=api_key)
@@ -245,6 +247,7 @@ def _wire_dependencies(api_key: str, rate_coordinator: RateCoordinatorPort | Non
 
 def _assemble_context(
     *,
+    resources: RunResources,
     deps: _DepBundle,
     request: AnalysisRequest,
     codebase: Codebase,
@@ -289,8 +292,8 @@ def _assemble_context(
     audit_port = _build_audit_port(audit_sink)
     actor = resolve_actor()
     active_waivers, expired_waivers = _load_waivers(workspace_dir)
-    cost_tracker = _build_cost_tracker(max_cost_per_hour)
-    report_store = _provision_history_store_safe()
+    cost_tracker = resources.own(_build_cost_tracker(max_cost_per_hour))
+    report_store = resources.own(_provision_history_store_safe())
     return PipelineContext(
         request=request,
         codebase=codebase,
@@ -298,6 +301,7 @@ def _assemble_context(
         specialists=specialists,
         critique_agent=critique_agent,
         git_port=git,
+        token_port=TiktokenAdapter(),
         observer=deps.observer,
         source_files=source_files,
         cache_port=cache,
@@ -312,6 +316,7 @@ def _assemble_context(
         waivers=active_waivers,
         expired_waivers=expired_waivers,
         protected_rules=policy.forbidden_rule_ids,
+        weight_overrides=policy.dimension_overrides,
         cost_tracker=cost_tracker,
         max_cost_usd=max_cost_usd,
         max_cost_per_hour=max_cost_per_hour,
@@ -611,16 +616,18 @@ async def _run_analysis(
         msg = "ANTHROPIC_API_KEY environment variable is required"
         raise RuntimeError(msg)
 
-    rate_coordinator = _build_rate_coordinator(rate_limit_rpm, rate_coordinator_url)
-    deps = _wire_dependencies(api_key, rate_coordinator)
     git = GitAdapter(refuse_secrets=not allow_secrets)
     report_renderer = ReportAdapter()
-    cache = _provision_cache(no_cache=no_cache, cache_remote=cache_remote)
-    tracer = _build_tracer(otel_endpoint, team)
-    notifier = _build_notifier_safe(notify_webhook)
-    workspace_dir, owns_workspace = _allocate_workspace(repo_url)
-    ctx: PipelineContext | None = None
-    try:
+    async with RunResources() as resources:
+        rate_coordinator = resources.own(_build_rate_coordinator(rate_limit_rpm, rate_coordinator_url))
+        deps = _wire_dependencies(api_key, rate_coordinator)
+        resources.defer(deps.adapter.close)
+        cache = resources.own(_provision_cache(no_cache=no_cache, cache_remote=cache_remote))
+        tracer = _build_tracer(otel_endpoint, team)
+        notifier = _build_notifier_safe(notify_webhook)
+        workspace_dir, owns_workspace = _allocate_workspace(repo_url)
+        if owns_workspace:
+            resources.defer(partial(_remove_workspace, workspace_dir))
         workspace_dir, file_tree, source_files = await _ingest_workspace(
             git,
             deps.observer,
@@ -650,6 +657,7 @@ async def _run_analysis(
             actor_name=actor_name,
         )
         ctx = _assemble_context(
+            resources=resources,
             deps=deps,
             request=request,
             codebase=codebase,
@@ -678,16 +686,15 @@ async def _run_analysis(
         if report.cost_stop is None:  # a cost cap already fails the run in the CLI
             _enforce_policy(workspace_dir, report)
         return report
-    finally:
-        if owns_workspace:
-            # Offload to a worker thread — on big repos the rmtree walk
-            # can take >100 ms and would otherwise block the event loop
-            # at the very end of the pipeline (no other awaitable runs
-            # during the synchronous walk).
-            await asyncio.to_thread(shutil.rmtree, workspace_dir, ignore_errors=True)
-        await deps.adapter.close()
-        await _close_cache_quietly(cache)
-        _close_context_stores_quietly(ctx)
+
+
+async def _remove_workspace(workspace_dir: str) -> None:
+    """Delete a cloned repo in a worker thread.
+
+    On big repos the walk can take more than 100 ms, which would otherwise
+    block the event loop.
+    """
+    await asyncio.to_thread(shutil.rmtree, workspace_dir, ignore_errors=True)
 
 
 # ── Policy + waiver loading (Capabilities #17 + #18) ─────────
@@ -1055,42 +1062,6 @@ def _build_cost_tracker(max_cost_per_hour: float | None) -> InMemoryCostTracker 
     return InMemoryCostTracker()
 
 
-def _close_context_stores_quietly(ctx: PipelineContext | None) -> None:
-    """Close the history store and cost tracker the composition root opened.
-
-    Both hold a SQLite connection for the run. Left open they leak until
-    garbage collection, which Python 3.13 reports as ``ResourceWarning``.
-    A failed close never fails the run.
-    """
-    if ctx is None:
-        return
-    for resource in (ctx.report_store, ctx.cost_tracker):
-        close = getattr(resource, "close", None)
-        if close is None:
-            continue
-        try:
-            close()
-        except Exception:
-            logging.getLogger("spectra").debug("Store close failed; ignoring", exc_info=True)
-
-
-async def _close_cache_quietly(cache: _CACHE_BACKEND | None) -> None:
-    """Close the cache adapter, swallowing any SPEC-010 raised during close.
-
-    The tiered adapter finishes its outstanding remote writes first, so they
-    are not lost when the process exits.
-    """
-    if cache is None:
-        return
-    try:
-        if isinstance(cache, SqliteCacheAdapter):
-            cache.close()
-        else:
-            await cache.aclose()
-    except AgentError:
-        logging.getLogger("spectra").debug("Cache close failed; ignoring")
-
-
 # ── Phase 2: cache key composition ───────────────────────────
 
 
@@ -1149,6 +1120,7 @@ def _composite_prompt_versions() -> str:
         digest.update(role.encode("utf-8"))
         digest.update(SPECIALIST_CONFIGS[role][2].encode("utf-8"))
     digest.update(_CRITIQUE_PROMPT.encode("utf-8"))
+    digest.update(_PLANNER_PROMPT.encode("utf-8"))
     return digest.hexdigest()
 
 
