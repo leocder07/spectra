@@ -8,7 +8,7 @@ Covers:
 - ``spectra cache shred`` removes file + keyring entries; subsequent open
   generates fresh keys and presents an empty cache
 - ``spectra cache doctor`` reports the encryption row correctly
-- pysqlcipher3 absence: tests xfail with a skip reason rather than
+- sqlcipher3 absence: tests xfail with a skip reason rather than
   hard-fail, so CI without SQLCipher still passes the rest of the suite
 """
 
@@ -28,10 +28,10 @@ from spectra.infrastructure.cache_adapter import (
     is_sqlcipher_available,
 )
 
-# ── pysqlcipher3 platform guard ────────────────────────────────
+# ── sqlcipher3 platform guard ────────────────────────────────
 
 _NO_SQLCIPHER_REASON = (
-    "pysqlcipher3 not installed on this platform — encryption tests skip; HMAC + plain SQLite still tested."
+    "sqlcipher3 not installed on this platform — encryption tests skip; HMAC + plain SQLite still tested."
 )
 requires_sqlcipher = pytest.mark.skipif(
     not is_sqlcipher_available(),
@@ -263,7 +263,7 @@ class TestSqlcipherFallback:
         cache_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Simulate ``pysqlcipher3`` absence and verify plain-SQLite fallback works."""
+        """Simulate ``sqlcipher3`` absence and verify plain-SQLite fallback works."""
         # Force the platform-not-supported branch.
         import spectra.infrastructure.cache_adapter as ca_mod
 
@@ -297,14 +297,14 @@ class TestSqlcipherFallback:
             # Second open must NOT log again.
             another = cache_path.parent / "second.db"
             SqliteCacheAdapter(db_path=another, secret=_secret(b"\x09" * 32))
-        sqlcipher_warns = [r for r in caplog.records if "pysqlcipher3 unavailable" in r.getMessage()]
+        sqlcipher_warns = [r for r in caplog.records if "sqlcipher3 unavailable" in r.getMessage()]
         assert len(sqlcipher_warns) == 1, "WARN must surface exactly once"
 
 
 class TestPlainModeDowngradeDetection:
     """Plain-mode runtime + SQLCipher-encrypted-on-disk cache (#79).
 
-    Triggered when an operator who used pysqlcipher3 in v0.7.0/v0.8.0
+    Triggered when an operator who used SQLCipher in v0.7.0/v0.8.0
     upgrades to v0.8.1 without the ``[encryption]`` extra: the adapter
     correctly falls back to plain SQLite, but the existing on-disk
     cache file is still in SQLCipher format. Without detection,
@@ -319,7 +319,7 @@ class TestPlainModeDowngradeDetection:
     def _seed_pseudo_encrypted_db(path: Path) -> None:
         """Drop bytes that lack the SQLite magic header — same shape
         SQLCipher writes (random salt + ciphertext, no plain header).
-        Lets the regression run without requiring pysqlcipher3 to
+        Lets the regression run without requiring sqlcipher3 to
         actually encrypt during test setup."""
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"\xde\xad\xbe\xef" * 64)  # 256 bytes, no SQLite magic
