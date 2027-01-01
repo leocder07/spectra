@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 
 from spectra.entities.errors import ERRORS, AgentError
 from spectra.entities.models import RepoRegistryEntry
+from spectra.infrastructure.private_file import prepare_private_file
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -110,7 +111,7 @@ class SqliteRepoRegistry:
         """
         self._db_path = db_path
         try:
-            self._db_path.parent.mkdir(parents=True, exist_ok=True)
+            prepare_private_file(self._db_path)
         except OSError as exc:
             raise _spec_010(exc) from exc
         with _guard_io():

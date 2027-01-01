@@ -846,8 +846,7 @@ class TestBuildSarif:
     def test_resolve_cache_secret_returns_none_on_keyring_failure(self):
         """When keyring is unavailable the composition root returns None.
 
-        ADR-012 — the run continues with cache_port enabled but MAC
-        enforcement off. SPEC-010 is logged once; nothing is fatal.
+        ADR-012 — the run continues without a cache. SPEC-010 is logged once; nothing is fatal.
         """
         from spectra.entities.errors import ERRORS, AgentError
         from spectra.infrastructure.main import _resolve_cache_secret
@@ -875,6 +874,7 @@ class TestBuildSarif:
 
     def test_build_cache_adapter_drops_legacy_cache_db(self, tmp_path):
         """ADR-012 migration: pre-PR cache.db is removed at startup."""
+        from spectra.entities.models import CacheSecret
         from spectra.infrastructure.main import _build_cache_adapter
 
         legacy = tmp_path / "spectra" / "cache.db"
@@ -890,7 +890,7 @@ class TestBuildSarif:
             ),
             patch(
                 "spectra.infrastructure.main._resolve_cache_secret",
-                return_value=None,
+                return_value=CacheSecret(value=b"s" * 32),
             ),
         ):
             cache = _build_cache_adapter()

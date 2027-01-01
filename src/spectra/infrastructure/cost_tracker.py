@@ -22,6 +22,8 @@ import time
 from collections import defaultdict
 from typing import TYPE_CHECKING
 
+from spectra.infrastructure.private_file import prepare_private_file
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -111,7 +113,7 @@ class SqliteCostTracker:
         self._db_path = db_path
         self._run_id = run_id
         self._per_agent: dict[str, float] = defaultdict(float)
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        prepare_private_file(self._db_path)
         self._conn = sqlite3.connect(str(self._db_path), isolation_level=None)
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute(_CREATE_COST_LOG)

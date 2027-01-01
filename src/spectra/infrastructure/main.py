@@ -958,6 +958,8 @@ def _build_cache_adapter() -> SqliteCacheAdapter | None:
             "Legacy cache.db removed; new per-user cache will be cold-warmed",
         )
     secret = _resolve_cache_secret()
+    if secret is None:
+        return None
     try:
         return SqliteCacheAdapter(db_path=usable_cache_path(), secret=secret)
     except AgentError as exc:
@@ -968,18 +970,21 @@ def _build_cache_adapter() -> SqliteCacheAdapter | None:
         return None
 
 
+def _keyring_account() -> str:
+    """Name this user's keyring entry; Windows has no UID but a keyring per user."""
+    geteuid = getattr(os, "geteuid", None)
+    return "win" if geteuid is None else str(geteuid())
+
+
 def _resolve_cache_secret() -> CacheSecret | None:
     """Fetch the per-user HMAC secret from the OS keyring; degrade to None."""
-    geteuid = getattr(os, "geteuid", None)
-    if geteuid is None:
-        # Windows: per-user file isolation degraded; secret unavailable.
-        return None
-    uid = str(geteuid())
+    uid = _keyring_account()
     try:
         return KeyringSecretAdapter(uid=uid).get()
     except AgentError as exc:
         logging.getLogger("spectra").warning(
-            "Cache MAC disabled (%s); keyring unavailable for UID %s",
+            "Cache disabled (%s): no system keyring for user %s, so cached results "
+            "could not be protected; analysis runs without a cache",
             exc.error.code,
             uid,
         )
@@ -1003,15 +1008,16 @@ def _shred_cache_and_keys() -> Path:
     Returns the cache path that was shredded. Composes two destructive
     primitives (file shred + keyring entry deletion) so the CLI keeps
     a single ``shred_executor`` setter and never touches infrastructure.
-    Raises SPEC-010 when the keys stay behind, so the command cannot report
-    a shred that did not happen.
+    Raises SPEC-010 when the keys stay behind, or OSError when a file does,
+    so the command cannot report a shred that did not happen.
     """
     db_path, plain_path = all_cache_paths()
     shred_cache_file(plain_path, passes=3)
     shred_cache_file(db_path, passes=3)
-    geteuid = getattr(os, "geteuid", None)
-    if geteuid is not None:
-        KeyringSecretAdapter(uid=str(geteuid())).shred()
+    KeyringSecretAdapter(uid=_keyring_account()).shred()
+    left = [path for path in (plain_path, db_path) if path.exists()]
+    if left:
+        raise OSError(f"could not delete {left[0]}")
     return db_path
 
 
