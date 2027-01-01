@@ -252,6 +252,8 @@ class _PipelineState:
     tokens_used: int = 0
     start_time: float = 0.0
     source_files: dict[str, str] | None = None
+    planned_only: frozenset[str] = frozenset()
+    """Files that were read only because the plan asked for them."""
     analysis: _AnalysisResult | None = None
     flagged_files: tuple[str, ...] = ()
     """ADR-011 §3: paths whose content matched a prompt-injection marker
@@ -963,6 +965,7 @@ async def _resolve_source_files(
     paths = sorted(wanted - set(preloaded))
     if preloaded:
         paths = paths[:MAX_PLANNED_FILES]
+        state.planned_only = frozenset(paths)
     planned = await _read_planned_files(ctx.git_port, ctx.codebase, paths)
     if preloaded:
         planned |= {path: preloaded[path] for path in sorted(wanted & set(preloaded))}
@@ -1411,14 +1414,23 @@ def _focus_area_batches(
     file_hashes: dict[str, str],
 ) -> dict[AgentRole, list[BatchPrompt]]:
     """Build one BatchPrompt per focus area, each with its own files and concerns."""
-    source_ctx = _build_source_context(state.source_files)
     wired = {spec.role for spec in ctx.specialists}
     out: dict[AgentRole, list[BatchPrompt]] = {}
     for area in _parse_focus_areas(plan_output.raw_response):
         if area.role in wired and area.files:
+            source_ctx = _build_source_context(_sources_for(area, state))
             prompt = _specialist_prompt(ctx.codebase.file_tree, [area], source_ctx)
             out.setdefault(area.role, []).append(_make_batch_prompt(area, prompt, file_hashes))
     return out
+
+
+def _sources_for(area: _FocusArea, state: _PipelineState) -> dict[str, str]:
+    """Leave out the files that were read only because another area asked for them.
+
+    The cache key of this area's batch would not notice when such a file changes.
+    """
+    left_out = state.planned_only - set(area.files)
+    return {path: text for path, text in (state.source_files or {}).items() if path not in left_out}
 
 
 def _make_batch_prompt(

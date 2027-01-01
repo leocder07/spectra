@@ -22,18 +22,32 @@ def prepare_private_file(path: Path) -> None:
     """Make ``path`` an owner-only regular file, creating it when missing.
 
     A folder that already exists keeps its mode, because ``--memory-dir`` can
-    name a shared one.
+    name a shared one. One where every user may replace files is refused.
 
     Raises:
-        OSError: when ``path`` is a link or anything but a regular file.
+        OSError: when ``path`` is a link or anything but a regular file, or
+            when any user can replace it.
     """
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    _refuse_open_folder(path.parent)
     with suppress(FileExistsError):
         os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, _OWNER_ONLY))
     # A database from an older version can still have companions open to others.
     for suffix in ("", "-wal", "-shm"):
         with suppress(FileNotFoundError):
             _make_owner_only(path.with_name(path.name + suffix))
+
+
+def _refuse_open_folder(folder: Path) -> None:
+    """Refuse a folder where any user can swap a file for their own.
+
+    The sticky bit, as on ``/tmp``, stops that. Write access for the group is
+    allowed: many systems give each user a group of their own.
+    """
+    mode = folder.stat().st_mode
+    if os.name == "posix" and mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+        msg = f"every user can replace files in {folder}, so Spectra won't store data there: run chmod o-w on it"
+        raise OSError(msg)
 
 
 def _make_owner_only(path: Path) -> None:

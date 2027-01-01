@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,6 +15,7 @@ from spectra.use_cases.analyze_repository import (
     _AnalysisResult,
     _PipelineState,
     _resolve_source_files,
+    build_batch_prompts,
 )
 from spectra.use_cases.cache_identity import ReportInputs, report_signature
 from spectra.use_cases.source_file_selection import (
@@ -79,13 +81,17 @@ class _Git:
 async def test_plan_adds_files_to_the_preloaded_ones() -> None:
     git = _Git()
     tree = ("main.py", "auth/tokens.py")
-    plan = {"focus_areas": [{"agent": "security", "files": ["main.py", "auth/tokens.py", "../secret"]}]}
+    areas = [
+        {"agent": "security", "files": ["main.py", "auth/tokens.py", "../secret"]},
+        {"agent": "quality", "files": ["main.py"]},
+    ]
+    plan = {"focus_areas": areas}
     state = _PipelineState(source_files={"main.py": "preloaded"})
     ctx = PipelineContext(
         request=AnalysisRequest(repo_url="https://github.com/o/r"),
         codebase=Codebase(repo_name="r", repo_url="https://github.com/o/r", local_path="/w", file_tree=tree),
         meta_prompter=None,
-        specialists=(),
+        specialists=(SimpleNamespace(role="security"), SimpleNamespace(role="quality")),
         critique_agent=None,
         git_port=git,
     )
@@ -95,6 +101,11 @@ async def test_plan_adds_files_to_the_preloaded_ones() -> None:
     await _resolve_source_files(ctx, output, state)
     assert git.read == ["auth/tokens.py"]
     assert state.source_files == {"main.py": "preloaded", "auth/tokens.py": "text of auth/tokens.py"}
+
+    # Only the key of the batch that asked for the file notices when it changes.
+    batches = build_batch_prompts(ctx, output, state, {"main.py": "h1", "auth/tokens.py": "h2"})
+    shown = {role: "text of auth/tokens.py" in batch.prompt_text for role, (batch,) in batches.items()}
+    assert shown == {"security": True, "quality": False}
 
 
 def test_policy_weights_are_part_of_the_report_key() -> None:
