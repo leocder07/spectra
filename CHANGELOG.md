@@ -62,6 +62,8 @@ Regions and retention are in
 ### Fixed
 - **Refused or cut-off replies are explained.** The log now says when the
   model declined a request or hit the output limit, before SPEC-005.
+- **Scan history names the models and prompts each scan used.** Every row said
+  `unknown`. Rows saved before this keep `unknown`.
 - **A run that fails while starting up closes what it opened.** The history
   database and the cost ledger could stay open, and one failed close skipped the
   ones after it. The Redis connection behind `--rate-coordinator` was never

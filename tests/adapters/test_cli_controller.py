@@ -241,10 +241,10 @@ class TestCLISuccessFlow:
             ],
         )
         factory.assert_called_once()
-        call_kwargs = factory.call_args[1]
-        assert call_kwargs["repo_url"] == "https://github.com/test/repo"
-        assert call_kwargs["skip_critique"] is True
-        assert call_kwargs["output_format"] == "json"
+        options = factory.call_args.args[0]
+        assert options.repo_url == "https://github.com/test/repo"
+        assert options.skip_critique is True
+        assert options.output_format == "json"
 
     def test_json_format_shows_json_written(self):
         factory = AsyncMock(return_value=_fake_report())
@@ -567,7 +567,7 @@ class TestCLILocalPath:
         assert result.exit_code == 0, result.output
         factory.assert_called_once()
         # The CLI must forward the literal path, not rewrite it.
-        assert factory.call_args[1]["repo_url"] == "."
+        assert factory.call_args.args[0].repo_url == "."
 
     def test_local_path_accepted_absolute(self, tmp_path):
         """`spectra analyze /abs/path` is accepted when path holds a git repo."""
@@ -577,7 +577,7 @@ class TestCLILocalPath:
         result = runner.invoke(app, ["analyze", str(repo)])
         assert result.exit_code == 0, result.output
         factory.assert_called_once()
-        assert factory.call_args[1]["repo_url"] == str(repo)
+        assert factory.call_args.args[0].repo_url == str(repo)
 
     def test_local_path_rejected_no_git_dir(self, tmp_path):
         """A directory without .git/ is rejected with a clear message."""
@@ -624,7 +624,7 @@ class TestCLILocalPath:
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
         assert result.exit_code == 0
         factory.assert_called_once()
-        assert factory.call_args[1]["repo_url"] == "https://github.com/test/repo"
+        assert factory.call_args.args[0].repo_url == "https://github.com/test/repo"
 
     def test_tilde_path_accepted(self, tmp_path, monkeypatch):
         """A `~`-prefixed path expands and is accepted as a local path."""
@@ -668,8 +668,8 @@ class TestCLICacheFlags:
         )
         assert result.exit_code == 0
         factory.assert_called_once()
-        assert factory.call_args.kwargs["force"] is True
-        assert factory.call_args.kwargs["no_cache"] is False
+        assert factory.call_args.args[0].force is True
+        assert factory.call_args.args[0].no_cache is False
 
     def test_cli_no_cache_flag_parsed(self):
         factory = AsyncMock(return_value=_fake_report())
@@ -680,17 +680,17 @@ class TestCLICacheFlags:
         )
         assert result.exit_code == 0
         factory.assert_called_once()
-        assert factory.call_args.kwargs["force"] is False
-        assert factory.call_args.kwargs["no_cache"] is True
+        assert factory.call_args.args[0].force is False
+        assert factory.call_args.args[0].no_cache is True
 
     def test_cli_default_flags_off(self):
         factory = AsyncMock(return_value=_fake_report())
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["force"] is False
-        assert kwargs["no_cache"] is False
+        options = factory.call_args.args[0]
+        assert options.force is False
+        assert options.no_cache is False
 
     def test_force_and_no_cache_can_combine(self):
         factory = AsyncMock(return_value=_fake_report())
@@ -705,9 +705,9 @@ class TestCLICacheFlags:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["force"] is True
-        assert kwargs["no_cache"] is True
+        options = factory.call_args.args[0]
+        assert options.force is True
+        assert options.no_cache is True
 
 
 # ── Phase 4: spectra cache stats|clear|prune ────────────────────
@@ -986,8 +986,8 @@ class TestCLIModelEffortFlags:
             ["analyze", "https://github.com/test/repo", "--model", "claude-sonnet-4-6"],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        overrides = kwargs.get("agent_overrides")
+        options = factory.call_args.args[0]
+        overrides = options.agent_overrides
         assert overrides is not None
         assert overrides.get("global_model") == "claude-sonnet-4-6"
 
@@ -1006,8 +1006,8 @@ class TestCLIModelEffortFlags:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        overrides = kwargs.get("agent_overrides")
+        options = factory.call_args.args[0]
+        overrides = options.agent_overrides
         assert overrides.get("global_effort") == "high"
 
     def test_cli_per_agent_security_model_flag_parsed(self):
@@ -1023,8 +1023,8 @@ class TestCLIModelEffortFlags:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        overrides = kwargs.get("agent_overrides")
+        options = factory.call_args.args[0]
+        overrides = options.agent_overrides
         assert overrides["models"]["security"] == "claude-opus-4-6"
 
     def test_cli_per_agent_documentation_effort_flag_parsed(self):
@@ -1040,8 +1040,8 @@ class TestCLIModelEffortFlags:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        overrides = kwargs.get("agent_overrides")
+        options = factory.call_args.args[0]
+        overrides = options.agent_overrides
         assert overrides["efforts"]["documentation"] == "low"
 
     def test_cli_meta_and_critique_flags_parsed(self):
@@ -1059,8 +1059,8 @@ class TestCLIModelEffortFlags:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        overrides = kwargs.get("agent_overrides")
+        options = factory.call_args.args[0]
+        overrides = options.agent_overrides
         assert overrides["efforts"]["meta_prompter"] == "low"
         assert overrides["models"]["critique"] == "claude-opus-4-6"
 
@@ -1077,8 +1077,8 @@ class TestCLIModelEffortFlags:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        overrides = kwargs.get("agent_overrides")
+        options = factory.call_args.args[0]
+        overrides = options.agent_overrides
         assert overrides["models"]["security"] == "claude-opus-4-6"
         assert overrides["models"]["documentation"] == "claude-haiku-4-5"
 
@@ -1095,8 +1095,8 @@ class TestCLIModelEffortFlags:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        overrides = kwargs.get("agent_overrides")
+        options = factory.call_args.args[0]
+        overrides = options.agent_overrides
         assert overrides["efforts"]["security"] == "max"
         assert overrides["efforts"]["quality"] == "low"
 
@@ -1154,8 +1154,8 @@ class TestCLIModelEffortFlags:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        overrides = kwargs.get("agent_overrides")
+        options = factory.call_args.args[0]
+        overrides = options.agent_overrides
         # JSON wins
         assert overrides["models"]["security"] == "claude-sonnet-4-6"
 
@@ -1164,8 +1164,8 @@ class TestCLIModelEffortFlags:
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        overrides = kwargs.get("agent_overrides")
+        options = factory.call_args.args[0]
+        overrides = options.agent_overrides
         # Either omitted entirely or empty
         assert (
             overrides is None
@@ -1252,9 +1252,9 @@ class TestCLIPreflightFlags:
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["honor_gitignore"] is True
-        assert kwargs["allow_secrets"] is False
+        options = factory.call_args.args[0]
+        assert options.honor_gitignore is True
+        assert options.allow_secrets is False
 
     def test_no_gitignore_flag_inverts_honor_flag(self):
         factory = AsyncMock(return_value=_fake_report())
@@ -1264,7 +1264,7 @@ class TestCLIPreflightFlags:
             ["analyze", "https://github.com/test/repo", "--no-gitignore"],
         )
         assert result.exit_code == 0
-        assert factory.call_args.kwargs["honor_gitignore"] is False
+        assert factory.call_args.args[0].honor_gitignore is False
 
     def test_allow_secrets_flag_propagates(self):
         factory = AsyncMock(return_value=_fake_report())
@@ -1274,7 +1274,7 @@ class TestCLIPreflightFlags:
             ["analyze", "https://github.com/test/repo", "--allow-secrets"],
         )
         assert result.exit_code == 0
-        assert factory.call_args.kwargs["allow_secrets"] is True
+        assert factory.call_args.args[0].allow_secrets is True
 
     def test_secret_detected_error_renders_brand_voice_failure(self):
         findings = (
@@ -1471,8 +1471,8 @@ class TestCLIClassificationFlag:
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
         assert result.exit_code == 0
-        kwargs = factory.call_args[1]
-        assert kwargs["classification"] == "confidential"
+        options = factory.call_args.args[0]
+        assert options.classification == "confidential"
 
     def test_explicit_public_classification_is_threaded_through(self):
         factory = AsyncMock(return_value=_fake_report())
@@ -1487,8 +1487,8 @@ class TestCLIClassificationFlag:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args[1]
-        assert kwargs["classification"] == "public"
+        options = factory.call_args.args[0]
+        assert options.classification == "public"
 
     def test_invalid_classification_value_rejected(self):
         factory = AsyncMock(return_value=_fake_report())
@@ -1519,8 +1519,8 @@ class TestCLIClassificationFlag:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args[1]
-        assert kwargs["output_path"].endswith("spectra-report-confidential.html")
+        options = factory.call_args.args[0]
+        assert options.output_path.endswith("spectra-report-confidential.html")
 
     def test_output_path_suffixed_for_public(self, tmp_path):
         factory = AsyncMock(return_value=_fake_report())
@@ -1538,8 +1538,8 @@ class TestCLIClassificationFlag:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args[1]
-        assert kwargs["output_path"].endswith("spectra-report-public.html")
+        options = factory.call_args.args[0]
+        assert options.output_path.endswith("spectra-report-public.html")
 
     def test_summary_prints_suffixed_path(self, tmp_path):
         factory = AsyncMock(return_value=_fake_report())
@@ -1593,9 +1593,9 @@ class TestCLICostBudgetFlags:
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["max_cost_usd"] is None
-        assert kwargs["max_cost_per_hour"] is None
+        options = factory.call_args.args[0]
+        assert options.max_cost_usd is None
+        assert options.max_cost_per_hour is None
 
     def test_high_budget_allows_pipeline(self):
         factory = AsyncMock(return_value=_fake_report())
@@ -1605,7 +1605,7 @@ class TestCLICostBudgetFlags:
             ["analyze", "https://github.com/test/repo", "--max-cost-usd", "100"],
         )
         assert result.exit_code == 0
-        assert factory.call_args.kwargs["max_cost_usd"] == pytest.approx(100.0)
+        assert factory.call_args.args[0].max_cost_usd == pytest.approx(100.0)
 
     def test_low_budget_emits_preflight_warning(self):
         """A budget under the 8-agent floor warns but does not abort."""
@@ -1626,7 +1626,7 @@ class TestCLICostBudgetFlags:
             ["analyze", "https://github.com/test/repo", "--max-cost-per-hour", "5.0"],
         )
         assert result.exit_code == 0
-        assert factory.call_args.kwargs["max_cost_per_hour"] == pytest.approx(5.0)
+        assert factory.call_args.args[0].max_cost_per_hour == pytest.approx(5.0)
 
     def test_budget_exceeded_error_renders_brand_voice(self):
         from spectra.entities.errors import BudgetExceededError

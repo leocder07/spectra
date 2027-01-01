@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from spectra.adapters.analyze_options import AnalyzeOptions
 from spectra.adapters.cli_controller import PolicyGateError
 from spectra.entities.models import (
     AnalysisReport,
@@ -104,5 +105,7 @@ async def test_failed_gate_still_writes_the_report(tmp_path, monkeypatch) -> Non
     monkeypatch.setattr(main, "_ingest_workspace", AsyncMock(return_value=(str(tmp_path), [], {})))
     monkeypatch.setattr(main, "_run_and_stamp", AsyncMock(return_value=_report(critical_finding=True)))
     with pytest.raises(PolicyGateError):
-        await main._run_analysis(str(tmp_path), str(output), output_format="json", no_cache=True, no_memory=True)
+        await main._run_analysis(
+            AnalyzeOptions(str(tmp_path), str(output), output_format="json", no_cache=True, no_memory=True)
+        )
     assert output.exists()

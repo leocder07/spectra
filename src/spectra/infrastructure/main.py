@@ -52,6 +52,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
+from spectra.adapters.analyze_options import AnalyzeOptions
 from spectra.adapters.cli_controller import (
     cli_entry,
     set_analyzer_factory,
@@ -133,7 +134,7 @@ from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
 from spectra.use_cases.ai_lint import attach_ai_lint, lint_repository
 from spectra.use_cases.ai_lint_rules import ALL_RULES
-from spectra.use_cases.analyze_repository import CacheVersions, PipelineContext, analyze_repository
+from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
 from spectra.use_cases.identity_resolver import resolve_actor
 from spectra.use_cases.interfaces import ReportStorePort, TracerPort, is_local_path
 from spectra.use_cases.memory_payloads import MAX_ADR_EVENTS, unrecorded_adrs
@@ -148,7 +149,7 @@ from spectra.use_cases.source_file_selection import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable
 
     from spectra.use_cases.interfaces import (
         AuditPort,
@@ -163,7 +164,6 @@ if TYPE_CHECKING:
 # CLI flag default — when --otel-endpoint is omitted, no tracer is wired
 # (NoopTracerAdapter via PipelineContext default). This keeps the install
 # overhead at zero for users who never enable observability.
-_DEFAULT_TEAM = "default"
 
 
 class ReportError(Exception):
@@ -246,6 +246,7 @@ def _wire_dependencies(api_key: str, rate_coordinator: RateCoordinatorPort | Non
 
 
 def _assemble_context(
+    options: AnalyzeOptions,
     *,
     resources: RunResources,
     deps: _DepBundle,
@@ -254,21 +255,11 @@ def _assemble_context(
     git: GitAdapter,
     cache: _CACHE_BACKEND | None,
     source_files: dict[str, str],
-    agent_overrides: dict[str, object] | None,
-    skip_critique: bool,
-    force: bool,
-    audit_sink: str | None,
-    workspace_dir: str,
-    max_cost_per_hour: float | None,
-    max_cost_usd: float | None,
     run_id: str,
     tracer: TracerPort | None,
-    team: str,
-    rate_coordinator: RateCoordinatorPort | None = None,
-    notifier: NotifierPort | None = None,
-    drift_alert_enabled: bool = True,
-    report_url: str | None = None,
-    memory_port: MemoryPort | None = None,
+    rate_coordinator: RateCoordinatorPort | None,
+    notifier: NotifierPort | None,
+    memory_port: MemoryPort | None,
 ) -> PipelineContext:
     """Bundle every input the use-case pipeline needs into a single ctx.
 
@@ -282,17 +273,19 @@ def _assemble_context(
     """
     # First, because a malformed policy must stop the run before any
     # database is opened.
-    policy = _load_policy(workspace_dir)
+    policy = _load_policy(codebase.local_path)
     # Resolve per-role configs once and bind them onto the observer so
     # the terminal display reads the live model + effort (no static
     # AGENT_MODELS dict that drifts whenever defaults change).
-    agent_configs = resolve_agent_configs(agent_overrides or {})
+    agent_configs = resolve_agent_configs(options.agent_overrides or {})
     deps.observer.set_agent_configs(agent_configs)
-    meta_prompter, specialists, critique_agent = _build_agents(deps.gateway, agent_configs, skip_critique=skip_critique)
-    audit_port = _build_audit_port(audit_sink)
+    meta_prompter, specialists, critique_agent = _build_agents(
+        deps.gateway, agent_configs, skip_critique=options.skip_critique
+    )
+    audit_port = _build_audit_port(options.audit_sink)
     actor = resolve_actor()
-    active_waivers, expired_waivers = _load_waivers(workspace_dir)
-    cost_tracker = resources.own(_build_cost_tracker(max_cost_per_hour))
+    active_waivers, expired_waivers = _load_waivers(codebase.local_path)
+    cost_tracker = resources.own(_build_cost_tracker(options.max_cost_per_hour))
     report_store = resources.own(_provision_history_store_safe())
     return PipelineContext(
         request=request,
@@ -307,8 +300,7 @@ def _assemble_context(
         cache_port=cache,
         cache_warmer=cache if isinstance(cache, TieredCacheAdapter) else None,
         cache_key_factory=_make_cache_key_factory() if cache else None,
-        cache_versions=_run_versions(agent_configs),
-        force_cache_bypass=force,
+        force_cache_bypass=options.force,
         audit_port=audit_port,
         actor=actor,
         spectra_version=_SPECTRA_VERSION,
@@ -318,27 +310,18 @@ def _assemble_context(
         protected_rules=policy.forbidden_rule_ids,
         weight_overrides=policy.dimension_overrides,
         cost_tracker=cost_tracker,
-        max_cost_usd=max_cost_usd,
-        max_cost_per_hour=max_cost_per_hour,
+        max_cost_usd=options.max_cost_usd,
+        max_cost_per_hour=options.max_cost_per_hour,
         report_store=report_store,
         tracer=tracer,
-        team=team,
+        team=options.team,
         rate_coordinator=rate_coordinator,
         notifier=notifier,
-        drift_alert_enabled=drift_alert_enabled,
-        report_url=report_url,
+        drift_alert_enabled=not options.no_drift_alert,
+        report_url=_run_page_url(),
         memory_port=memory_port,
         agent_configs=agent_configs,
-    )
-
-
-def _run_versions(agent_configs: Mapping[AgentRole, AgentRunConfig]) -> CacheVersions:
-    """Say which models and prompts this run uses, for its history row."""
-    return CacheVersions(
-        model_versions="|".join(sorted({config.model for config in agent_configs.values()})),
         prompt_versions=_composite_prompt_versions(),
-        schema_version=SCHEMA_VERSION,
-        spectra_version=_SPECTRA_VERSION,
     )
 
 
@@ -528,81 +511,8 @@ def _render_report(
     observer.on_stage_complete("REPORT", "Report generated")
 
 
-async def _run_analysis(
-    repo_url: str,
-    output_path: str,
-    skip_critique: bool = False,
-    output_format: str = "html",
-    verbose: bool = False,
-    force: bool = False,
-    no_cache: bool = False,
-    agent_overrides: dict[str, object] | None = None,
-    *,
-    honor_gitignore: bool = True,
-    allow_secrets: bool = False,
-    audit_sink: str | None = None,
-    classification: str = "confidential",
-    max_cost_usd: float | None = None,
-    max_cost_per_hour: float | None = None,
-    cache_remote: str | None = None,
-    otel_endpoint: str | None = None,
-    team: str = _DEFAULT_TEAM,
-    rate_limit_rpm: int | None = None,
-    rate_coordinator_url: str | None = None,
-    notify_webhook: str | None = None,
-    no_drift_alert: bool = False,
-    memory_dir: str | None = None,
-    no_memory: bool = False,
-) -> AnalysisReport:
+async def _run_analysis(options: AnalyzeOptions) -> AnalysisReport:
     """Run the full pipeline: clone, plan, analyze, critique, report.
-
-    Composition-root orchestrator. Decomposed into helpers so the
-    function body stays small and every concern (DI wiring, ctx
-    assembly, run+stamp, render) reads as a single line.
-
-    Args:
-        repo_url: Git HTTPS URL or local path to analyze.
-        output_path: File path for the rendered report.
-        skip_critique: Skip CritiqueAgent when True.
-        output_format: ``"html"``, ``"json"``, or ``"sarif"``.
-        verbose: Enable debug logging when True (CLI-set, no body usage).
-        force: Bypass cache reads and force a fresh run (still writes the cache).
-        no_cache: Disable cache reads and writes entirely (CI-safe).
-        agent_overrides: Per-agent model/effort overrides from the CLI.
-        honor_gitignore: Honor ``.gitignore`` during pre-flight (default True).
-        allow_secrets: Bypass SPEC-011 on secret detection (default False).
-        audit_sink: Audit sink spec (``stdout``, ``file:<path>``, ``otlp:<url>``).
-        classification: Report classification to stamp (``confidential``/``public``).
-        max_cost_usd: Per-run USD cap.
-        max_cost_per_hour: Rolling-hour USD cap (forces SqliteCostTracker).
-        cache_remote: Optional ``redis://...`` URL for the L2 distributed
-            cache (#21, ADR-021). When set, the local SQLite cache is
-            wrapped in a ``TieredCacheAdapter`` with ``RedisCacheAdapter``
-            as the L2. Falls back to ``SPECTRA_CACHE_REDIS`` env var, then
-            local-only when neither is set.
-        otel_endpoint: OTLP/HTTP endpoint. ``None`` (default) disables
-            tracing; otherwise wires :class:`OtelTracerAdapter` so every
-            stage and per-agent span is exported (#30, ADR-023).
-        team: Team tag stamped on every span for cost attribution
-            (#33, ADR-023 §4). Defaults to ``"default"``.
-        rate_limit_rpm: Optional fleet RPM cap (#22, ADR-013). ``None``
-            disables rate coordination — the orchestrator still relies
-            on its in-process semaphore. When set, every Anthropic call
-            awaits one token from the coordinator first.
-        rate_coordinator_url: Coordinator backend selector. ``None`` or
-            ``"inmemory"`` picks ``InMemoryRateAdapter`` (per-process).
-            ``redis://...`` picks ``RedisRateAdapter`` (fleet-wide).
-            Ignored when ``rate_limit_rpm`` is unset.
-        notify_webhook: Slack/Teams incoming-webhook URL for drift +
-            per-finding alerts (#27 + #34). Auto-detected by host
-            substring (``hooks.slack.com`` vs ``webhook.office.com``).
-            ``None`` (default) disables outbound notifications.
-        no_drift_alert: When True, suppress automatic post-scan drift
-            firing for this run. Per-finding critical alerts are still
-            sent if a notifier is wired.
-
-    Returns:
-        Completed analysis report.
 
     Raises:
         RuntimeError: If ``ANTHROPIC_API_KEY`` is not set.
@@ -616,39 +526,41 @@ async def _run_analysis(
         msg = "ANTHROPIC_API_KEY environment variable is required"
         raise RuntimeError(msg)
 
-    git = GitAdapter(refuse_secrets=not allow_secrets)
+    git = GitAdapter(refuse_secrets=not options.allow_secrets)
     report_renderer = ReportAdapter()
     async with RunResources() as resources:
-        rate_coordinator = resources.own(_build_rate_coordinator(rate_limit_rpm, rate_coordinator_url))
+        rate_coordinator = resources.own(_build_rate_coordinator(options.rate_limit_rpm, options.rate_coordinator_url))
         deps = _wire_dependencies(api_key, rate_coordinator)
         resources.defer(deps.adapter.close)
-        cache = resources.own(_provision_cache(no_cache=no_cache, cache_remote=cache_remote))
-        tracer = _build_tracer(otel_endpoint, team)
-        notifier = _build_notifier_safe(notify_webhook)
-        workspace_dir, owns_workspace = _allocate_workspace(repo_url)
+        cache = resources.own(_provision_cache(no_cache=options.no_cache, cache_remote=options.cache_remote))
+        tracer = _build_tracer(options.otel_endpoint, options.team)
+        notifier = _build_notifier_safe(options.notify_webhook)
+        workspace_dir, owns_workspace = _allocate_workspace(options.repo_url)
         if owns_workspace:
             resources.defer(partial(_remove_workspace, workspace_dir))
         workspace_dir, file_tree, source_files = await _ingest_workspace(
             git,
             deps.observer,
-            repo_url,
+            options.repo_url,
             workspace_dir,
             owns_workspace=owns_workspace,
-            honor_gitignore=honor_gitignore,
-            allow_secrets=allow_secrets,
+            honor_gitignore=options.honor_gitignore,
+            allow_secrets=options.allow_secrets,
         )
         codebase = Codebase(
-            repo_url=repo_url,
-            repo_name=_derive_repo_name(repo_url, workspace_dir),
+            repo_url=options.repo_url,
+            repo_name=_derive_repo_name(options.repo_url, workspace_dir),
             local_path=workspace_dir,
             file_tree=tuple(file_tree),
         )
-        request = AnalysisRequest(repo_url=repo_url, quick=skip_critique, output_format=output_format)
+        request = AnalysisRequest(
+            repo_url=options.repo_url, quick=options.skip_critique, output_format=options.output_format
+        )
         run_id = new_event_id()
         memory_port = _provision_memory_safe(
-            memory_dir=memory_dir,
-            no_memory=no_memory,
-            repo_url=repo_url,
+            memory_dir=options.memory_dir,
+            no_memory=options.no_memory,
+            repo_url=options.repo_url,
         )
         actor_name = resolve_actor().actor
         await _safe_ingest_adrs_at_root(
@@ -657,6 +569,7 @@ async def _run_analysis(
             actor_name=actor_name,
         )
         ctx = _assemble_context(
+            options,
             resources=resources,
             deps=deps,
             request=request,
@@ -664,25 +577,15 @@ async def _run_analysis(
             git=git,
             cache=cache,
             source_files=source_files,
-            agent_overrides=agent_overrides,
-            skip_critique=skip_critique,
-            force=force,
-            audit_sink=audit_sink,
-            workspace_dir=workspace_dir,
-            max_cost_per_hour=max_cost_per_hour,
-            max_cost_usd=max_cost_usd,
             run_id=run_id,
             tracer=tracer,
-            team=team,
             rate_coordinator=rate_coordinator,
             notifier=notifier,
-            drift_alert_enabled=not no_drift_alert,
-            report_url=_run_page_url(),
             memory_port=memory_port,
         )
-        report = await _run_and_stamp(ctx, classification, run_id)
+        report = await _run_and_stamp(ctx, options.classification, run_id)
         # Write the report first: a failed gate must not discard a paid analysis.
-        _render_report(report, output_path, output_format, report_renderer, deps.observer)
+        _render_report(report, options.output_path, options.output_format, report_renderer, deps.observer)
         if report.cost_stop is None:  # a cost cap already fails the run in the CLI
             _enforce_policy(workspace_dir, report)
         return report
@@ -1491,16 +1394,7 @@ def _portfolio_analyzer(repo_url: str) -> Awaitable[AnalysisReport]:
     repo_name = repo_url.rstrip("/").split("/")[-1].removesuffix(".git") or "repo"
     address = blake2b(repo_url.encode("utf-8", "replace"), digest_size=4).hexdigest()
     output_path = f"spectra-{repo_name}-{address}.html"
-    return _run_analysis(
-        repo_url=repo_url,
-        output_path=output_path,
-        skip_critique=False,
-        output_format="html",
-        verbose=False,
-        force=False,
-        no_cache=False,
-        agent_overrides=None,
-    )
+    return _run_analysis(AnalyzeOptions(repo_url=repo_url, output_path=output_path))
 
 
 def cli() -> None:
