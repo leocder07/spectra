@@ -83,6 +83,24 @@ def test_a_subdirectory_uses_its_own_policy(tmp_path: Path) -> None:
     assert Path(result["outputs"]["policy"]).read_text(encoding="utf-8") == "a: 1\n"
 
 
+@pytest.mark.parametrize("prefix", ["", "file://"])
+@pytest.mark.parametrize("root", ["~/work", "{repo}"])
+def test_every_way_to_write_a_local_path_uses_the_base_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str, root: str
+) -> None:
+    repo = _checkout(tmp_path)
+    (repo / "pkg").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    target = f"{prefix}{root.format(repo=repo)}/pkg"
+    result = _result(_run(repo, target, files={"pkg/.spectra-policy.yml": "a: 1\n"}))
+    assert Path(result["outputs"]["policy"]).read_text(encoding="utf-8") == "a: 1\n"
+
+
+@pytest.mark.parametrize("target", ["", "missing", "file://missing", "~someone/app", "FILE:///tmp"])
+def test_a_path_that_cannot_be_read_fails_the_step(tmp_path: Path, target: str) -> None:
+    assert _run(_checkout(tmp_path), target).returncode != 0
+
+
 def test_a_fork_checkout_still_uses_the_base_branch(tmp_path: Path) -> None:
     repo = _checkout(tmp_path, "https://github.com/Fork/app.git")
     assert "policy" in _result(_run(repo))["outputs"]
