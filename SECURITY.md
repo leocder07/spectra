@@ -96,30 +96,17 @@ or a fork, but that maintainers and security reviewers should be aware of.
 - **Exposure.** Spectra's own code uses `cryptography` only for Ed25519
   signatures on receipts and waivers. It never verifies X.509 chains or decrypts PKCS#7.
 
-### `pysqlcipher3` — Python bindings unmaintained since 2019
+### Cache encryption uses `sqlcipher3`
 
-- **What it is.** `pysqlcipher3` provides Python bindings to `libsqlcipher`,
-  the actively maintained C library that backs SQLCipher (a transparent
-  AES-256 extension for SQLite). The C library ships regular releases. The
-  Python wheel bindings have not shipped a new release since 2019.
+- **What changed.** The `[encryption]` extra used `pysqlcipher3`, whose last
+  release was in 2019 and which had to be compiled. It now uses `sqlcipher3`,
+  which is maintained and ships wheels with SQLCipher inside for Linux, macOS
+  and Windows.
 - **How Spectra uses it.** At-rest encryption for the local cache database
-  only (Q2 #13). The cache stores per-file findings, per-batch findings, and
-  full-report write-back rows; it never stores credentials.
-- **Opt-in install.** Since v0.8.1 `pysqlcipher3` is an `[encryption]` extra,
-  not a runtime dependency. The default `pip install spectra-ai` works on a
-  clean macOS without `brew install sqlcipher`; operators who want at-rest
-  encryption install with `pip install "spectra-ai[encryption]"`.
-- **Failure mode is graceful, not fatal.** When `import pysqlcipher3` fails
-  (missing wheel on Windows, libsqlcipher unavailable on the platform, etc.),
-  `SqliteCacheAdapter` degrades to plain SQLite plus a `WARN` on the
-  ProgressObserver. The cache stays functional and the per-row HMAC integrity
-  check (ADR-012) remains active — only at-rest confidentiality is lost.
-- **Mitigation roadmap.** We monitor `sqlcipher3-binary` (community fork,
-  actively maintained) for production-readiness. When the fork has a stable
-  release with maintainers we can reach and a track record on the platforms
-  we support (macOS, Linux, Windows), we will switch in a single Renovate PR
-  + CHANGELOG entry. Until then, the fallback path above is the documented
-  safe behavior.
+  only (Q2 #13). The cache never stores credentials.
+- **Without the extra.** `SqliteCacheAdapter` uses plain SQLite and prints one
+  warning. The per-row HMAC (ADR-012) stays active; only at-rest
+  confidentiality is missing.
 
 ## Hall of Fame
 

@@ -1,15 +1,17 @@
 """Manifest-format detectors for SBOM emission (Layer 2, Q4 #58).
 
 Three detectors in this slice:
-- ``detect_python_components`` — PEP 621 ``pyproject.toml``
-- ``detect_npm_components`` — ``package.json`` (``dependencies`` + ``devDependencies``)
-- ``detect_go_components`` — ``go.mod`` (``require`` block + single-line)
+- ``detect_python_components``: PEP 621 ``pyproject.toml``
+- ``detect_npm_components``: ``package.json``
+- ``detect_go_components``: ``go.mod`` ``require`` lines
 
 Six other formats (``requirements.txt``, ``Cargo.toml``, ``pom.xml``,
 ``build.gradle``, ``Gemfile``, ``composer.json``) and lockfile transitive
-parsing land in follow-up PRs. The aggregator ``detect_all_components``
-runs every detector and isolates failures: a malformed manifest in one
-ecosystem does not prevent the others from running.
+parsing land in follow-up PRs. A manifest that cannot be read or parsed is
+skipped; every other manifest is still listed.
+
+A component carries a version only when the manifest names one. A range such
+as ``>=1,<2``, ``^1.2.3`` or ``1.x`` names none, so its version is ``None``.
 
 Detectors are pure functions taking ``(file_paths, file_reader)`` —
 no I/O of their own; the caller (use case or pipeline stage) threads
@@ -23,7 +25,8 @@ import json
 import logging
 import re
 import tomllib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterator
+from pathlib import PurePosixPath
 from urllib.parse import quote
 
 from spectra.entities.sbom import SbomComponent
@@ -31,190 +34,166 @@ from spectra.entities.sbom import SbomComponent
 _LOG = logging.getLogger("spectra.sbom")
 
 FileReader = Callable[[str], str]
+_Declared = tuple[str, str | None]
+"""One declared dependency: name, and version when the manifest pins one."""
 
-# PEP 508 dependency spec — strip everything after a marker char so
-# the name is extractable. We do NOT try to parse the version
-# constraint; the SBOM records the *declared* version range when one
-# is pinned, otherwise None.
-_PEP508_NAME_RE = re.compile(r"^([A-Za-z0-9_.\-]+)")
-_PEP508_VERSION_RE = re.compile(r"==\s*([A-Za-z0-9_.\-]+)")
-
-# Match three line shapes:
-#   - ``require github.com/x/y v1.0.0``      (single-line require)
-#   - ``\tgithub.com/x/y v1.0.0``            (inside a ``require ( ... )`` block)
-#   - skip ``module foo/bar`` (no v-version follows the name)
-# Optional ``require `` prefix lets both forms hit the same regex.
-_GOMOD_REQUIRE_LINE_RE = re.compile(
-    r"^\s*(?:require\s+)?([\w./\-]+)\s+(v[\w.\-+]+)",
-    re.MULTILINE,
-)
+# Name, optional extras, then the version part. Markers are cut off before.
+_PEP508 = re.compile(r"^([A-Za-z0-9](?:[\w.-]*[A-Za-z0-9])?)\s*(?:\[[^\]]*\])?\s*(.*)$")
+_PEP440_PIN = re.compile(r"^\(?\s*={2,3}\s*([^\s,;*()]+)\s*\)?$")
+_NPM_VERSION = re.compile(r"^=?\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$")
+_NPM_ALIAS = re.compile(r"^npm:(@?[^@]+)(?:@(.*))?$")
+_NPM_SECTIONS = ("dependencies", "devDependencies", "optionalDependencies")
+_GO_BLOCK = re.compile(r"^(\w+)\s*\($")
+_GO_MODULE = re.compile(r'^"?([^\s"]+)"?\s+(v[\w.+-]+)$')
 
 
-def _filter_paths(paths: Iterable[str], suffix: str) -> tuple[str, ...]:
-    """Return paths whose basename matches ``suffix``."""
-    return tuple(p for p in paths if p.endswith(suffix))
+def _collect(
+    manifest: str,
+    file_paths: tuple[str, ...],
+    read_components: Callable[[str], tuple[SbomComponent, ...]],
+) -> tuple[SbomComponent, ...]:
+    """Parse each file named ``manifest``, skipping the ones that fail."""
+    out: list[SbomComponent] = []
+    for path in file_paths:
+        if PurePosixPath(path).name != manifest:
+            continue
+        try:
+            out.extend(read_components(path))
+        except (OSError, ValueError, RecursionError, KeyError) as exc:  # bad TOML, JSON and UTF-8 are ValueErrors
+            _LOG.warning("SBOM: skipped a %s that could not be read: %s", manifest, type(exc).__name__)
+    return tuple(out)
+
+
+def _table(value: object, key: str) -> dict[str, object]:
+    """Return ``value[key]`` when both are mappings, else an empty one."""
+    inner = value.get(key) if isinstance(value, dict) else None
+    return inner if isinstance(inner, dict) else {}
+
+
+def _strings(value: object) -> list[str]:
+    return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+
+def _purl(kind: str, name: str, version: str | None) -> str:
+    """Build a package URL; every part is percent-encoded as the spec asks."""
+    base = f"pkg:{kind}/{quote(name, safe='/')}"
+    return f"{base}@{quote(version, safe='')}" if version else base
 
 
 # ── Python (pyproject.toml) ────────────────────────────────────
 
 
-def detect_python_components(
-    file_paths: tuple[str, ...],
-    file_reader: FileReader,
-) -> tuple[SbomComponent, ...]:
-    """Detect PyPI components from PEP 621 ``[project].dependencies``.
+def detect_python_components(file_paths: tuple[str, ...], file_reader: FileReader) -> tuple[SbomComponent, ...]:
+    """Detect PyPI components from PEP 621 required and optional dependencies."""
 
-    Returns an empty tuple on missing or malformed manifest — never raises.
-    """
-    out: list[SbomComponent] = []
-    for path in _filter_paths(file_paths, "pyproject.toml"):
-        try:
-            doc = tomllib.loads(file_reader(path))
-        except (tomllib.TOMLDecodeError, KeyError, OSError):
-            continue
-        deps = doc.get("project", {}).get("dependencies", [])
-        for dep in deps:
-            if not isinstance(dep, str):
-                continue
-            name_match = _PEP508_NAME_RE.match(dep.strip())
-            if not name_match:
-                continue
-            name = name_match.group(1)
-            ver_match = _PEP508_VERSION_RE.search(dep)
-            version = ver_match.group(1) if ver_match else None
-            purl = f"pkg:pypi/{name}@{version}" if version else f"pkg:pypi/{name}"
-            out.append(
-                SbomComponent(
-                    purl=purl,
-                    name=name,
-                    version=version,
-                    ecosystem="pypi",
-                    evidence_path=path,
-                ),
+    def read(path: str) -> tuple[SbomComponent, ...]:
+        declared = filter(None, map(_parse_pep508, _python_specs(tomllib.loads(file_reader(path)))))
+        return tuple(
+            SbomComponent(
+                purl=_purl("pypi", name, version), name=name, version=version, ecosystem="pypi", evidence_path=path
             )
-    return tuple(out)
+            for name, version in declared
+        )
+
+    return _collect("pyproject.toml", file_paths, read)
+
+
+def _python_specs(doc: dict[str, object]) -> list[str]:
+    project = _table(doc, "project")
+    specs = _strings(project.get("dependencies"))
+    for group in _table(project, "optional-dependencies").values():
+        specs += _strings(group)
+    return specs
+
+
+def _parse_pep508(spec: str) -> _Declared | None:
+    """Return the normalised name, and the version when ``==`` pins exactly one."""
+    match = _PEP508.match(spec.split(";", 1)[0].strip())
+    if match is None:
+        return None
+    pin = _PEP440_PIN.match(match.group(2).strip())
+    name = re.sub(r"[-_.]+", "-", match.group(1)).lower()
+    return name, pin.group(1) if pin else None
 
 
 # ── JavaScript (package.json) ──────────────────────────────────
 
 
-def detect_npm_components(
-    file_paths: tuple[str, ...],
-    file_reader: FileReader,
-) -> tuple[SbomComponent, ...]:
-    """Detect npm components from ``dependencies`` + ``devDependencies``.
+def detect_npm_components(file_paths: tuple[str, ...], file_reader: FileReader) -> tuple[SbomComponent, ...]:
+    """Detect npm components from every dependency section that gets installed."""
 
-    Returns an empty tuple on missing or malformed manifest.
-    """
-    out: list[SbomComponent] = []
-    for path in _filter_paths(file_paths, "package.json"):
-        try:
-            doc = json.loads(file_reader(path))
-        except (json.JSONDecodeError, OSError):
-            continue
-        for section in ("dependencies", "devDependencies"):
-            block = doc.get(section, {})
-            if not isinstance(block, dict):
-                continue
-            for name, version_spec in block.items():
-                if not isinstance(name, str) or not isinstance(version_spec, str):
-                    continue
-                version = _strip_npm_range(version_spec)
-                purl_name = _npm_purl_name(name)
-                purl = f"pkg:npm/{purl_name}@{version}" if version else f"pkg:npm/{purl_name}"
-                out.append(
-                    SbomComponent(
-                        purl=purl,
-                        name=name,
-                        version=version,
-                        ecosystem="npm",
-                        evidence_path=path,
-                    ),
-                )
-    return tuple(out)
+    def read(path: str) -> tuple[SbomComponent, ...]:
+        doc = json.loads(file_reader(path))
+        specs = [item for section in _NPM_SECTIONS for item in _table(doc, section).items()]
+        declared = [_parse_npm(name, spec) for name, spec in specs if name and isinstance(spec, str)]
+        return tuple(
+            SbomComponent(
+                purl=_purl("npm", name, version), name=name, version=version, ecosystem="npm", evidence_path=path
+            )
+            for name, version in declared
+        )
+
+    return _collect("package.json", file_paths, read)
 
 
-def _npm_purl_name(name: str) -> str:
-    """Percent-encode an npm name for a purl: ``@scope/pkg`` → ``%40scope/pkg``.
-
-    The purl spec makes the scope a namespace segment, so its ``@`` is
-    encoded and the ``/`` after it stays a separator.
-    """
-    return quote(name, safe="/")
-
-
-def _strip_npm_range(spec: str) -> str | None:
-    """Drop ``^``, ``~``, ``>=``, ``*`` etc. so we keep a clean version.
-
-    Returns ``None`` when the spec is a tarball URL, git+ref, or other
-    non-semver shape we can't reliably parse.
-    """
-    s = spec.strip()
-    if not s or s.startswith(("file:", "git+", "http://", "https://", "*", "latest")):
-        return None
-    # Strip leading range characters; keep what looks like a version.
-    return s.lstrip("^~>=<")
+def _parse_npm(name: str, spec: str) -> _Declared:
+    """Return the package that gets installed, and its version when ``spec`` names exactly one."""
+    alias = _NPM_ALIAS.match(spec.strip())
+    if alias:
+        name, spec = alias.group(1), alias.group(2) or ""
+    version = _NPM_VERSION.match(spec.strip())
+    return name, version.group(1) if version else None
 
 
 # ── Go (go.mod) ─────────────────────────────────────────────────
 
 
-def detect_go_components(
-    file_paths: tuple[str, ...],
-    file_reader: FileReader,
-) -> tuple[SbomComponent, ...]:
-    """Detect Go modules from ``go.mod`` ``require`` lines.
+def detect_go_components(file_paths: tuple[str, ...], file_reader: FileReader) -> tuple[SbomComponent, ...]:
+    """Detect Go modules from the ``require`` lines of ``go.mod``."""
 
-    Handles both the parenthesised block ``require ( ... )`` and the
-    single-line form ``require <module> <version>``.
-    """
-    out: list[SbomComponent] = []
-    for path in _filter_paths(file_paths, "go.mod"):
-        try:
-            content = file_reader(path)
-        except OSError:
-            continue
-        for match in _GOMOD_REQUIRE_LINE_RE.finditer(content):
-            name = match.group(1)
-            version = match.group(2)
-            # Skip the module declaration line ("module foo/bar") — it
-            # matches the regex but has no leading require keyword. The
-            # heuristic: the first capture group on a "module ..." line
-            # is "module" itself. We filter those.
-            if name == "module":
-                continue
-            out.append(
-                SbomComponent(
-                    purl=f"pkg:golang/{name}@{version}",
-                    name=name,
-                    version=version,
-                    ecosystem="go",
-                    evidence_path=path,
-                ),
+    def read(path: str) -> tuple[SbomComponent, ...]:
+        matches = filter(None, map(_GO_MODULE.match, _go_requirements(file_reader(path))))
+        return tuple(
+            SbomComponent(
+                # The package URL spec lowercases Go names; ``name`` keeps the real one.
+                purl=_purl("golang", match[1].lower(), match[2]),
+                name=match[1],
+                version=match[2],
+                ecosystem="go",
+                evidence_path=path,
             )
-    return tuple(out)
+            for match in matches
+        )
+
+    return _collect("go.mod", file_paths, read)
+
+
+def _go_requirements(text: str) -> Iterator[str]:
+    """Yield ``<module> <version>`` per requirement; ``replace``, ``exclude`` and ``retract`` are left out."""
+    block = ""
+    for raw in text.splitlines():
+        line = raw.split("//", 1)[0].strip()
+        opening = _GO_BLOCK.match(line)
+        if opening:
+            block = opening.group(1)
+        elif line == ")":
+            block = ""
+        elif block == "require":
+            yield line
+        elif not block and line.startswith(("require ", "require\t")):
+            yield line.removeprefix("require").strip()
 
 
 # ── Aggregator ──────────────────────────────────────────────────
 
 
-def detect_all_components(
-    file_paths: tuple[str, ...],
-    file_reader: FileReader,
-) -> tuple[SbomComponent, ...]:
-    """Run every detector; isolate failures so one bad manifest doesn't kill the rest."""
-    detectors = (
-        detect_python_components,
-        detect_npm_components,
-        detect_go_components,
+def detect_all_components(file_paths: tuple[str, ...], file_reader: FileReader) -> tuple[SbomComponent, ...]:
+    """Run every detector and join the results."""
+    return (
+        detect_python_components(file_paths, file_reader)
+        + detect_npm_components(file_paths, file_reader)
+        + detect_go_components(file_paths, file_reader)
     )
-    out: list[SbomComponent] = []
-    for detector in detectors:
-        try:
-            out.extend(detector(file_paths, file_reader))
-        except Exception as exc:
-            _LOG.debug("sbom detector %s failed (%s); skipping", detector.__name__, exc)
-    return tuple(out)
 
 
 __all__ = [
