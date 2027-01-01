@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra-ai"
-version = "0.9.6"
+version = "0.9.7"
 description = "8 AI agents grade your repository on six dimensions and gate your pull requests"
 readme = "README.md"
 license = {text = "MIT"}
