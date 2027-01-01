@@ -123,7 +123,7 @@ from spectra.infrastructure.receipt_signer import ReceiptSigner
 from spectra.infrastructure.redis_cache_adapter import RedisCacheAdapter
 from spectra.infrastructure.regex_secret_scanner import RegexSecretScanner
 from spectra.infrastructure.report_adapter import ReportAdapter
-from spectra.infrastructure.retry_decorator import RetryDecorator
+from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
 from spectra.infrastructure.tiered_cache_adapter import TieredCacheAdapter
 from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
@@ -133,6 +133,7 @@ from spectra.use_cases.ai_lint_rules import ALL_RULES
 from spectra.use_cases.analyze_repository import CacheVersions, PipelineContext, analyze_repository
 from spectra.use_cases.identity_resolver import resolve_actor
 from spectra.use_cases.interfaces import ReportStorePort, TracerPort, is_local_path
+from spectra.use_cases.memory_payloads import MAX_ADR_EVENTS, unrecorded_adrs
 from spectra.use_cases.preflight import PreflightConfig, run_preflight
 from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
 from spectra.use_cases.source_file_selection import (
@@ -236,7 +237,7 @@ def _wire_dependencies(api_key: str, rate_coordinator: RateCoordinatorPort | Non
     """
     observer = RichProgressReporter()
     adapter = AnthropicAdapter(api_key=api_key)
-    retry = RetryDecorator(adapter, max_retries=3, backoff_base=1.0, rate_coordinator=rate_coordinator)
+    retry = RetryDecorator(adapter, RetryPolicy(max_retries=3, backoff_base=1.0), rate_coordinator)
     gateway = LoggingDecorator(retry, observer=observer)
     return _DepBundle(observer=observer, adapter=adapter, gateway=gateway)
 
@@ -394,8 +395,8 @@ async def _safe_ingest_adrs_at_root(
     ADR titles reach the planner's prompt, so only files that passed the
     pre-flight ignore rules and secret scan (``codebase.file_tree``) count.
 
-    Idempotent — re-running on the same workspace is an ``INSERT OR IGNORE``
-    no-op per the adapter contract. Failures degrade silently; the scan
+    Idempotent: an ADR is deposited only when its newest recorded version differs.
+    Failures degrade silently; the scan
     continues without ADR context rather than aborting.
     """
     if memory_port is None:
@@ -403,9 +404,9 @@ async def _safe_ingest_adrs_at_root(
     try:
         approved = frozenset(Path(path).as_posix() for path in codebase.file_tree)
         events = scan_adrs(workspace=Path(codebase.local_path), repo_url=codebase.repo_url, actor=actor_name)
-        for event in events:
-            if event.payload.get("adr_path") not in approved:
-                continue
+        found = [event for event in events if event.payload.get("adr_path") in approved]
+        recorded = await memory_port.query_events(kind="adr_ingested", limit=MAX_ADR_EVENTS)
+        for event in unrecorded_adrs(found, recorded):
             try:
                 await memory_port.append_event(event)
             except Exception as exc:

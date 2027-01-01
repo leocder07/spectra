@@ -2,19 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from datetime import UTC, datetime
 
 import pytest
 
 from spectra.entities.errors import ERRORS, AgentError
-from spectra.entities.models import AgentOutput, AnalysisRequest, FileLocation, Finding, RepoCacheKey, ReportSummary
+from spectra.entities.models import (
+    AgentOutput,
+    AnalysisReport,
+    AnalysisRequest,
+    FileLocation,
+    Finding,
+    NotifierMessage,
+    RepoCacheKey,
+    ReportSummary,
+    alert_key,
+)
 from spectra.infrastructure.observability import InMemoryTracerAdapter
 from spectra.use_cases.alerts import alert_text, finding_message, new_critical_findings
 from spectra.use_cases.analyze_repository import (
+    PipelineContext,
     _coerce_line_start,
     _extract_token_allocations,
     _failure_label,
+    _record_and_alert,
     analyze_repository,
 )
 from spectra.use_cases.digest import RepoDelta, compose_weekly_digest
@@ -39,7 +52,7 @@ def _finding(**changes: object) -> Finding:
     return Finding.model_validate(values | changes)
 
 
-def _quick(ctx, **changes):  # type: ignore[no-untyped-def]
+def _quick(ctx: PipelineContext, **changes: object) -> PipelineContext:
     request = AnalysisRequest(repo_url=ctx.request.repo_url, quick=True)
     return dataclasses.replace(ctx, request=request, **changes)
 
@@ -48,7 +61,7 @@ class _Notifier:
     def __init__(self) -> None:
         self.titles: list[str] = []
 
-    async def send(self, message) -> None:  # type: ignore[no-untyped-def]
+    async def send(self, message: NotifierMessage) -> None:
         self.titles.append(message.title)
 
 
@@ -70,6 +83,29 @@ class TestCriticalAlerts:
         assert len(await _scan(store, (old,))) == 1
         assert await _scan(store, (moved,)) == []
         assert [t.endswith("Weak hash") for t in await _scan(store, (moved, new))] == [True]
+
+    async def test_second_finding_of_the_same_rule_in_a_file_is_announced(self) -> None:
+        store = _CapturingStore()
+        place = FileLocation(file_path="src/main.py", line_start=3)
+        old = _finding(rule_id="sql-injection", location=place)
+        reworded = old.model_copy(update={"title": "SQL built from input"})
+        elsewhere = FileLocation(file_path="src/main.py", line_start=70)
+        other = old.model_copy(update={"id": "sec-2", "title": "SQL injection in search", "location": elsewhere})
+
+        await _scan(store, (old,))
+        assert await _scan(store, (reworded,)) == []
+        await _scan(store, (old,))
+        assert [t.endswith("in search") for t in await _scan(store, (other, old))] == [True]
+
+    async def test_failed_agent_does_not_make_known_findings_new(self) -> None:
+        store = _CapturingStore()
+        finding = _finding(location=FileLocation(file_path="src/main.py", line_start=3))
+        await _scan(store, (finding,))
+        ctx = _quick(_build_ctx(store), notifier=_Notifier())
+        ctx.specialists[1].run.side_effect = RuntimeError("down")
+        await analyze_repository(ctx)
+        assert store.stored[-1].alert_keys == store.stored[0].alert_keys
+        assert await _scan(store, (finding,)) == []
 
     def test_history_row_without_keys_counts_as_unknown(self) -> None:
         row = _summary(overall=50.0, when=datetime.now(UTC), repo_signature="r")
@@ -110,7 +146,7 @@ class TestHistory:
             def compute_repo_signature(self, file_tree: tuple[str, ...]) -> str:
                 return "r"
 
-            def get_full_report(self, key: RepoCacheKey):  # type: ignore[no-untyped-def]
+            def get_full_report(self, key: RepoCacheKey) -> AnalysisReport:
                 return report
 
         key = RepoCacheKey(
@@ -119,6 +155,15 @@ class TestHistory:
         ctx = _quick(_build_ctx(store), cache_port=_Cache(), cache_key_factory=lambda _tree: key)
         assert (await analyze_repository(ctx)).total_cost_usd == 1.25
         assert [row.cost_usd for row in store.stored] == [0.0]
+
+    async def test_cached_report_alerts_before_its_findings_count_as_known(self) -> None:
+        finding = _finding()
+        report = await analyze_repository(_quick(_build_ctx(None)))
+        store, notifier = _CapturingStore(), _Notifier()
+        ctx = _quick(_build_ctx(store), notifier=notifier)
+        await _record_and_alert(ctx, report.model_copy(update={"findings": (finding,)}))
+        assert len(notifier.titles) == 1
+        assert store.stored[0].alert_keys == (alert_key(finding),)
 
     async def test_digest_keeps_only_the_tagged_repositories(self) -> None:
         now = datetime.now(UTC)
@@ -163,6 +208,14 @@ class TestTraces:
         assert span.status.is_ok is False
         assert "private" not in span.to_json()
         assert "ValueError" in span.to_json()
+
+    def test_cancelled_span_is_marked_as_failed(self) -> None:
+        tracer = InMemoryTracerAdapter()
+        with pytest.raises(asyncio.CancelledError), tracer.span("x"):
+            raise asyncio.CancelledError
+        (span,) = tracer.exporter.get_finished_spans()
+        assert span.status.is_ok is False
+        assert "CancelledError" in span.to_json()
 
     def test_failure_label(self) -> None:
         assert _failure_label(AgentError(ERRORS["SPEC-005"])) == "SPEC-005 AgentError"
