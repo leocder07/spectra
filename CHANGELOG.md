@@ -39,6 +39,10 @@ Regions and retention are in
 - A specialist that times out now reports "timed out after 120s" instead of a blank reason.
 - `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
 
+### Changed
+- The `[encryption]` extra uses `sqlcipher3` instead of `pysqlcipher3`. There is
+  nothing to compile any more. Lowest accepted versions: Jinja2 3.1.6, Typer 0.16.
+
 ### Fixed
 - **`spectra history` finds scans by URL.** `history latest`, `history trend`,
   `trend` and the portfolio dashboard looked under a different key than the one
@@ -50,6 +54,10 @@ Regions and retention are in
 - `spectra cache clear <url>` removes that repo's cached reports. It removed none.
 - Two repos with the same files no longer share a cached report, which showed the
   other repo's name and URL.
+- **`spectra history`, the digest's history and drift alerts work on installed
+  copies.** The PyPI package lacked the database setup files.
+- Dependency lists (library only): version ranges are not recorded as versions, and
+  one broken manifest no longer hides the others.
 
 ## [0.9.7] - 2027-01-01
 

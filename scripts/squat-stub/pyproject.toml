@@ -3,5 +3,5 @@
 # SQUAT_NAME environment variable — that's how a single source tree
 # publishes every defensive squat name in one loop.
 [build-system]
-requires = ["setuptools>=75", "wheel"]
+requires = ["setuptools>=78.1.1", "wheel"]
 build-backend = "setuptools.build_meta"
