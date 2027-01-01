@@ -20,10 +20,11 @@ for the at-a-glance ADR index.
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import AbstractContextManager, contextmanager
 from typing import TYPE_CHECKING
 
-from spectra.use_cases.interfaces import Span, TracerPort
+from spectra.use_cases.interfaces import Span, TracerPort, is_local_path
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -119,7 +120,19 @@ def safe_span(
         raise
 
 
+def public_repo_label(repo_url: str, repo_name: str) -> str:
+    """Return the repository address for a trace, without a login or a query.
+
+    A path on this machine becomes the folder name: it often holds the name
+    of the person.
+    """
+    if is_local_path(repo_url):
+        return repo_name
+    return re.sub(r"://[^/@]*@", "://", re.split(r"[?#]", repo_url)[0])
+
+
 __all__ = [
     "NoopTracerAdapter",
+    "public_repo_label",
     "safe_span",
 ]

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 import time
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, cast
@@ -21,7 +22,7 @@ from spectra.use_cases.interfaces import LLMGateway
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["AgentError", "BaseAgent"]
+__all__ = ["AgentError", "BaseAgent", "data_tags"]
 
 _log = logging.getLogger("spectra.parse")
 
@@ -121,15 +122,11 @@ class BaseAgent(ABC):
     def parse_output(self, raw: str) -> dict[str, list[dict[str, str | int | float]]]:
         """Parse JSON from raw LLM output, with fallback extraction."""
         cleaned = strip_code_fence(raw)
-        try:
-            return cast("dict[str, list[dict[str, str | int | float]]]", json.loads(cleaned))
-        except json.JSONDecodeError as e:
-            _log.debug("JSON parse failed for %s: %s", self._role, e)
-        result = _extract_json_object(cleaned)
+        result = _load_object(cleaned) or _extract_json_object(cleaned)
         if result is not None:
             return result
         _log.warning(
-            "All JSON extraction failed for %s (raw=%d, cleaned=%d)",
+            "No JSON object in the answer of %s (raw=%d, cleaned=%d)",
             self._role,
             len(raw),
             len(cleaned),
@@ -187,17 +184,28 @@ class BaseAgent(ABC):
         )
 
 
-def _extract_json_object(
-    text: str,
-) -> dict[str, list[dict[str, str | int | float]]] | None:
+def _extract_json_object(text: str) -> dict[str, list[dict[str, str | int | float]]] | None:
     """Fallback: find the outermost JSON object in text."""
-    start = text.find("{")
-    if start == -1:
-        return None
-    end = text.rfind("}")
-    if end <= start:
-        return None
+    return _load_object(text[max(text.find("{"), 0) : text.rfind("}") + 1])
+
+
+def _load_object(text: str) -> dict[str, list[dict[str, str | int | float]]] | None:
+    """Return the JSON object in ``text``, or None when it holds none.
+
+    An escape such as ``\\ud83d`` on its own is half a character. It becomes
+    a question mark here, because no report file could hold it.
+    """
     try:
-        return cast("dict[str, list[dict[str, str | int | float]]]", json.loads(text[start : end + 1]))
-    except json.JSONDecodeError:
+        loaded = json.loads(text)
+        clean = json.loads(json.dumps(loaded, ensure_ascii=False).encode("utf-8", "replace"))
+    except (ValueError, RecursionError):
         return None
+    if not isinstance(clean, dict):
+        return None
+    return cast("dict[str, list[dict[str, str | int | float]]]", clean)
+
+
+def data_tags(name: str) -> tuple[str, str]:
+    """Return an opening and a closing tag that the wrapped text cannot guess."""
+    tag = f"{name}-{secrets.token_urlsafe(12)}"
+    return f"<{tag}>", f"</{tag}>"

@@ -105,7 +105,7 @@ All three satisfy `LLMGateway` Protocol via structural subtyping — no explicit
 **Wiring code** (`main.py:108-110`):
 ```python
 adapter = AnthropicAdapter(api_key=api_key)
-retry   = RetryDecorator(adapter, max_retries=3, backoff_base=1.0)
+retry   = RetryDecorator(adapter, RetryPolicy(max_retries=3, backoff_base=1.0))
 gateway = LoggingDecorator(retry, observer=observer)
 ```
 
@@ -310,9 +310,10 @@ source → git.prepare_workspace() → repo_dir
 
 **File selection heuristic** (`main.py`):
 1. The root README (first 40,000 characters), entry points, then `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`
-2. Files under `src/`, `lib/`, `app/`, `pkg/` and `cmd/`, then other source files
-3. Each file read up to 1MB, total capped at 100K tokens
-4. Maximum 20 files selected
+2. Up to 5 shell scripts, Dockerfiles and CI files, which keep their places on a large repo
+3. Files under `src/`, `lib/`, `app/`, `pkg/` and `cmd/`, then other source files
+4. Each file read up to 1MB, total capped at 100K tokens
+5. Maximum 20 files selected
 
 ### Stage 2: PLAN
 

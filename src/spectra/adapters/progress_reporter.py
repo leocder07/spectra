@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import (
     BarColumn,
@@ -28,6 +29,7 @@ from rich.theme import Theme
 from spectra.adapters.brand import AMBER, CYAN, GREEN, RED, VIOLET
 from spectra.entities.enums import AgentRole, Dimension
 from spectra.entities.models import AgentRunConfig
+from spectra.use_cases.ai_lint_text import sanitize_untrusted
 
 # ── Theme ────────────────────────────────────────────────────────────────
 
@@ -66,6 +68,8 @@ AGENT_DESCRIPTIONS: dict[AgentRole, str] = {
 
 # ── Stage aesthetics ────────────────────────────────────────────────────
 
+_MAX_MESSAGE_CHARS = 500
+
 _STAGE_TAGS: dict[str, str] = {
     "INGEST": "INIT",
     "PREFLIGHT": "PREF",
@@ -98,6 +102,14 @@ _SPECIALIST_ROLES: list[AgentRole] = [
     "dependency",
     "performance",
 ]
+
+
+def _plain(text: str) -> str:
+    """Make outside text printable: model output and file names can hold markup.
+
+    An unmatched ``[/bold]`` in a file name would otherwise stop the scan.
+    """
+    return escape(sanitize_untrusted(text, limit=_MAX_MESSAGE_CHARS))
 
 
 def _make_bar(pct: float) -> str:
@@ -177,7 +189,7 @@ class RichProgressReporter:
         self._stage_timers[stage] = time.monotonic()
         tag = _STAGE_TAGS.get(stage, stage[:4].upper())
         bar = _STAGE_BARS.get(tag, _STAGE_BARS["INIT"])
-        self._console.print(f"[{VIOLET}][{tag}][/] [{AMBER}]{bar}[/] [bold]{message}[/]")
+        self._console.print(f"[{VIOLET}][{tag}][/] [{AMBER}]{bar}[/] [bold]{_plain(message)}[/]")
 
     def on_stage_complete(self, stage: str, message: str) -> None:
         """Display stage completion with timing."""
@@ -188,7 +200,7 @@ class RichProgressReporter:
             self._console.print(
                 f"[bold {GREEN}][{tag}][/] "
                 f"[{GREEN}]\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593[/] "
-                f"[{CYAN}]{message}[/]"
+                f"[{CYAN}]{_plain(message)}[/]"
             )
             return
 
@@ -197,7 +209,7 @@ class RichProgressReporter:
         self._console.print(
             f"[{GREEN}][{tag}][/] "
             f"[{GREEN}]\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593\u2593[/] "
-            f"[{GREEN}]{message}{time_str}[/]"
+            f"[{GREEN}]{_plain(message)}{time_str}[/]"
         )
 
     # ── Agent lifecycle ──────────────────────────────────────────────
@@ -284,14 +296,14 @@ class RichProgressReporter:
             self._stop_progress()
             self._render_agent_panel()
         else:
-            self._console.print(f"[{RED}]  \u2717[/] {display_name} failed: {error}")
+            self._console.print(f"[{RED}]  \u2717[/] {display_name} failed: {_plain(error)}")
 
     # ── Error / stop ─────────────────────────────────────────────────
 
     def on_error(self, stage: str, error: str) -> None:
         """Display error with tag and explanation."""
         tag = _STAGE_TAGS.get(stage, "ERR!")
-        self._console.print(f"[{RED}][{tag}][/] [{RED}]{error}[/]")
+        self._console.print(f"[{RED}][{tag}][/] [{RED}]{_plain(error)}[/]")
 
     def on_cache_lookup(self, dimension: Dimension, hits: int, total: int) -> None:
         """Surface per-dimension batch-cache hit rate (Phase 3)."""

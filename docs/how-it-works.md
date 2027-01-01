@@ -220,7 +220,7 @@ graph TB
 | CLI Framework | Typer |
 | Terminal UI | Rich |
 | Data Models | Pydantic v2 (frozen) |
-| Git Operations | GitPython |
+| Git Operations | `git` command |
 | Token Counting | tiktoken |
 | Report Rendering | Jinja2 |
 | HTTP Client | httpx |

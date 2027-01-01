@@ -360,7 +360,7 @@ async def test_run_specialists_timeout():
 | Domain Model | `src/spectra/entities/*` | Frozen Pydantic models, Literal enums, error taxonomy |
 | Use Cases | `src/spectra/use_cases/*` | Protocol interfaces, pipeline orchestration, token budgets |
 | CLI & Presentation | `src/spectra/adapters/*`, `templates/*` | Typer CLI, Rich terminal, brand constants |
-| Infrastructure | `src/spectra/infrastructure/*` | Anthropic API, GitPython, Jinja2, decorator chain, agents |
+| Infrastructure | `src/spectra/infrastructure/*` | Anthropic API, git, Jinja2, decorator chain, agents |
 | Tests | `tests/*` | pytest, pytest-asyncio, protocol fakes |
 
 ---

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from spectra.infrastructure.config_reader import read_config_text
 from spectra.infrastructure.ingest_adrs import scan_adrs
 
 
@@ -158,14 +159,13 @@ class TestScanAdrsFailureModes:
         _write(ok_path, "# A\n\n## Status\n\nAccepted")
         bad_path = tmp_path / "docs/architecture/adr/ADR-002.md"
         _write(bad_path, "# B\n\n## Status\n\nAccepted")
-        original_read = Path.read_text
 
-        def fake_read(self: Path, *args: object, **kwargs: object) -> str:
-            if "ADR-002" in str(self):
+        def fake_read(path: Path, *, follow_link: bool) -> str:
+            if "ADR-002" in str(path):
                 raise OSError("simulated read failure")
-            return original_read(self, *args, **kwargs)  # type: ignore[arg-type]
+            return read_config_text(path, follow_link=follow_link)
 
-        monkeypatch.setattr(Path, "read_text", fake_read)
+        monkeypatch.setattr("spectra.infrastructure.ingest_adrs.read_config_text", fake_read)
         events = scan_adrs(workspace=tmp_path, repo_url="r", actor="x")
         # ADR-001 still parses; ADR-002 is skipped silently
         titles = [e.payload["title"] for e in events]

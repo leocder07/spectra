@@ -271,7 +271,7 @@ Spectra uses 11+ documented design patterns across all 4 layers:
 | LLM API | Anthropic Claude Opus 5.5 (all 8 agents) | One model family; per-role `effort` tunes cost/quality |
 | CLI | Typer + Rich | Type-safe CLI with beautiful terminal output |
 | Models | Pydantic v2 (`frozen=True`) | Validation, serialization, immutability |
-| Git | GitPython | Clone + file tree extraction (HTTPS only) |
+| Git | `git` command | Clone + file tree extraction (HTTPS only) |
 | Tokens | tiktoken (`cl100k_base`) | Accurate token counting for budget management |
 | Reports | Jinja2 | HTML report templating |
 | Cache | SQLite stdlib + WAL mode | Single-file local cache, ACID, indexed lookups |

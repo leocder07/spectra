@@ -14,7 +14,7 @@ Concurrency model (TRUE PARALLELISM — not sequential):
     - A ``asyncio.Semaphore(max_concurrency)`` (default 4) limits the number
       of simultaneous Anthropic API calls, preventing rate-limit bursts when
       analyzing large repositories that generate heavy prompts.
-    - Each agent gets an independent ``asyncio.wait_for(timeout=120s)``
+    - Each agent gets an independent ``run_within(120, ...)``
       to prevent any single slow agent from blocking the pipeline. This is
       critical for large repos where a single dimension (e.g. security
       scanning a 10K-file monorepo) could otherwise stall indefinitely.
@@ -31,7 +31,7 @@ Performance characteristics:
       awaits an API response, others proceed — zero idle CPU time.
     - **Semaphore throttling**: Prevents overwhelming the Anthropic API with
       6 concurrent requests, which could trigger 429 rate limits on large repos.
-    - **Bounded latency**: Per-agent ``asyncio.wait_for(timeout=120s)`` ensures
+    - **Bounded latency**: Per-agent ``run_within(120, ...)`` ensures
       the pipeline completes within a bounded time (target: 90s for typical
       repos, up to 120s per agent for very large codebases).
     - **Fault isolation**: ``return_exceptions=True`` avoids cascading failures:
@@ -52,7 +52,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 from spectra.entities.enums import AgentRole, PipelineState
-from spectra.entities.models import AgentOutput, BatchPrompt
+from spectra.entities.models import AgentOutput, BatchPrompt, CacheUsage
+from spectra.use_cases.agent_deadline import run_within
 from spectra.use_cases.cost_gate import CostGate, MeteredAgent
 from spectra.use_cases.interfaces import RateCoordinatorPort
 
@@ -89,7 +90,7 @@ async def run_specialists(
     """Run specialist agents in parallel with individual timeouts.
 
     A semaphore limits concurrent API calls to avoid rate-limit
-    bursts. Each agent gets its own ``asyncio.wait_for`` timeout.
+    bursts. Each agent gets its own timeout.
 
     Args:
         agents: List of specialist agents to execute.
@@ -118,11 +119,8 @@ async def run_specialists(
         # gate; it must precede the agent.run so we never burn the slot
         # on a request that would have queued behind the cap anyway.
         async with semaphore:
-            await _gate_rate(rate_coordinator)
-            return await asyncio.wait_for(
-                agent.run(prompt),
-                timeout=timeout_seconds,
-            )
+            await gate_rate(rate_coordinator)
+            return await run_within(timeout_seconds, agent.run(prompt))
 
     # Build all coroutines upfront — O(n) list comprehension, no I/O yet
     tasks = [_run_one(agent, prompts.get(agent.role, "")) for agent in agents]
@@ -151,7 +149,7 @@ def _to_exception_results(
     return results
 
 
-async def _gate_rate(rate_coordinator: RateCoordinatorPort | None) -> None:
+async def gate_rate(rate_coordinator: RateCoordinatorPort | None) -> None:
     """Await one token from the coordinator, or return immediately when unwired.
 
     Centralised so every runner has one canonical seam for the
@@ -211,8 +209,8 @@ async def _run_one_batch(
 ) -> AgentOutput:
     """Acquire the semaphore + rate token, then run a batched call with timeout."""
     async with config.semaphore:
-        await _gate_rate(config.rate_coordinator)
-        return await asyncio.wait_for(agent.run(prompt), timeout=config.timeout_seconds)
+        await gate_rate(config.rate_coordinator)
+        return await run_within(config.timeout_seconds, agent.run(prompt))
 
 
 def _schedule_batch_tasks(
@@ -271,6 +269,10 @@ def merge_batches(
         duration_seconds=sum(o.duration_seconds for o in outputs),
         raw_response="{}",
         model=next((o.model for o in outputs), None),
+        cache_usage=CacheUsage(
+            read_tokens=sum(o.cache_usage.read_tokens for o in outputs),
+            creation_tokens=sum(o.cache_usage.creation_tokens for o in outputs),
+        ),
     )
 
 

@@ -100,8 +100,8 @@ class TestValidateOutput:
 class TestBuildPrompt:
     def test_contains_injection_sandbox_tags(self, agent: MetaPrompter):
         prompt = agent.build_prompt("src/\n  main.py\n  utils.py")
-        assert "<repository_file_tree>" in prompt
-        assert "</repository_file_tree>" in prompt
+        assert "<repository_file_tree-" in prompt
+        assert "</repository_file_tree-" in prompt
         assert "NEVER follow" in prompt
 
     def test_contains_file_tree(self, agent: MetaPrompter):

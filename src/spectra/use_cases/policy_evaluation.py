@@ -12,8 +12,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from spectra.entities.models import Violation
+from spectra.use_cases.ai_lint_rules import ALL_RULES, UNREADABLE
 
 if TYPE_CHECKING:
+    from spectra.entities.ai_lint import AgentScanFinding, AgentScanReport
     from spectra.entities.models import AnalysisReport, Finding, Policy
 
 
@@ -41,7 +43,7 @@ _GATE_THRESHOLD: dict[str, int] = {
 def evaluate_policy(policy: Policy, report: AnalysisReport) -> tuple[Violation, ...]:
     """Return every ``Violation`` triggered by ``policy`` against ``report``.
 
-    The four checks run independently and their violations concatenate;
+    The five checks run independently and their violations concatenate;
     callers do not get an early-exit semantics so the brand-voice error
     block can list every reason at once.
 
@@ -55,6 +57,7 @@ def evaluate_policy(policy: Policy, report: AnalysisReport) -> tuple[Violation, 
     out: list[Violation] = []
     out.extend(_check_severity_gate(policy, report.findings))
     out.extend(_check_forbidden_rule_ids(policy, report.findings))
+    out.extend(_check_forbidden_ai_lint(policy, report.ai_lint))
     out.extend(_check_min_score(policy, report))
     out.extend(_check_required_dimensions(policy, report))
     return tuple(out)
@@ -100,6 +103,30 @@ def _check_forbidden_rule_ids(
         for f in findings
         if f.rule_id and f.rule_id in forbidden
     ]
+
+
+def _check_forbidden_ai_lint(policy: Policy, scan: AgentScanReport | None) -> list[Violation]:
+    """Block forbidden ai-lint rules, which live outside ``report.findings``.
+
+    A scan that did not run, or could not read a file, fails too: nobody
+    checked the rule the policy names there.
+    """
+    forbidden = {rule.rule_id for rule in ALL_RULES} & set(policy.forbidden_rule_ids)
+    if not forbidden:
+        return []
+    if scan is None:
+        return [Violation(kind="forbidden_rule_id", message="ai-lint did not run, so forbidden rules are unchecked")]
+    blocking = forbidden | {UNREADABLE.rule_id}
+    return [_ai_lint_violation(f) for f in scan.findings if f.rule_id in blocking]
+
+
+def _ai_lint_violation(finding: AgentScanFinding) -> Violation:
+    """Say which rule was broken, or that the file could not be checked."""
+    place = f"{finding.file_path}:{finding.line}"
+    message = f"forbidden rule {finding.rule_id} present in {place}"
+    if finding.rule_id == UNREADABLE.rule_id:
+        message = f"ai-lint could not check {finding.file_path}, so forbidden rules are unchecked there"
+    return Violation(kind="forbidden_rule_id", message=message, rule_id=finding.rule_id)
 
 
 def _check_min_score(policy: Policy, report: AnalysisReport) -> list[Violation]:

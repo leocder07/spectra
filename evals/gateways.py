@@ -19,12 +19,12 @@ from evals.models import EvalError, SetKind, StoredResponse
 from spectra.use_cases.interfaces import LLMGateway
 
 # SpecialistAgent mints a random fence token per call (ADR-011).
-_NONCE = re.compile(r"SPECTRA-DATA-[A-Za-z0-9_-]+(?=>>>)")
+_NONCE = re.compile(r"(SPECTRA-DATA|findings_data|repository_file_tree|prior_context)-[A-Za-z0-9_-]+(?=>)")
 
 
 def prompt_sha256(system_prompt: str, user_prompt: str) -> str:
     """Hash both prompts, ignoring the per-call fence token."""
-    stable = _NONCE.sub("SPECTRA-DATA-NONCE", user_prompt)
+    stable = _NONCE.sub(r"\1-NONCE", user_prompt)
     return hashlib.sha256(json.dumps([system_prompt, stable]).encode()).hexdigest()
 
 
