@@ -392,3 +392,14 @@ class TestJsonClassificationPublic:
         assert payload["repo_name"] == "repo"
         assert payload["repo_url"]  # URL is metadata, kept
         assert payload["analysis_duration_seconds"] == 5.0
+
+
+def test_sarif_says_when_a_dimension_is_missing() -> None:
+    from spectra.adapters.sarif_report import build_sarif
+
+    def succeeded(report: AnalysisReport) -> object:
+        return build_sarif(report)["runs"][0]["invocations"][0]["executionSuccessful"]
+
+    report = _minimal_report()
+    assert succeeded(report) is True
+    assert succeeded(report.model_copy(update={"degraded_dimensions": ("security",)})) is False

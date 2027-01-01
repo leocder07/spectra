@@ -6,11 +6,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -c 'import sys,json,subprocess as sp;d=json.load(sys.stdin);sys.exit(sp.call([\"bash\",\".claude-plugin/hooks/dependency-guard.sh\",d.get(\"file_path\",\"\")]))'  "
+            "command": "bash .claude-plugin/hooks/dependency-guard.sh"
           },
           {
             "type": "command",
-            "command": "python3 -c 'import sys,json,subprocess as sp;d=json.load(sys.stdin);sys.exit(sp.call([\"bash\",\".claude-plugin/hooks/no-any-types.sh\",d.get(\"file_path\",\"\")]))'  "
+            "command": "bash .claude-plugin/hooks/no-any-types.sh"
           }
         ]
       }
