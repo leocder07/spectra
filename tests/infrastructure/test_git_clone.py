@@ -102,3 +102,38 @@ def test_error_text_hides_the_login(tmp_path: Path, fake_git) -> None:
         clone_shallow("https://me:pw@example.com/r", str(tmp_path / "out"), threading.Event())
 
     assert str(error.value) == "fatal: unable to access https://example.com/r"
+
+
+def test_endless_server_messages_are_not_kept(tmp_path: Path, fake_git) -> None:
+    fake_git("head -c 3000000 /dev/zero | tr '\\0' x >&2; echo ' the last words' >&2; exit 128")
+
+    with pytest.raises(CloneError) as error:
+        clone_shallow("https://example.com/r", str(tmp_path / "out"), threading.Event())
+
+    assert str(error.value).endswith("the last words")
+    assert len(str(error.value)) == git_clone._MAX_ERROR_CHARS
+
+
+def test_only_the_tail_of_a_stream_is_kept(tmp_path: Path) -> None:
+    (tmp_path / "log").write_bytes(b"x" * 300_000 + b"end")
+
+    kept = git_clone._Tail((tmp_path / "log").open("rb")).read()
+
+    assert len(kept) == git_clone._MAX_ERROR_BYTES
+    assert kept.endswith(b"end")
+
+
+def test_the_size_walk_stops_when_the_time_is_up(tmp_path: Path) -> None:
+    for name in ("a", "b", "c"):
+        (tmp_path / name).touch()
+    calls = []
+
+    def check() -> None:
+        calls.append(1)
+        if len(calls) == 2:
+            raise CloneError("time is up")
+
+    with pytest.raises(CloneError):
+        git_clone._is_larger_than(tmp_path, 1000, check)
+
+    assert len(calls) == 2
