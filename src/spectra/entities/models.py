@@ -1092,7 +1092,7 @@ class Policy(BaseModel, frozen=True):
     # A misspelt key must fail the run: ignored, its gate would never apply.
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    version: int = 1
+    version: Literal[1] = 1
     severity_gate: SeverityGate = "none"
     dimension_overrides: dict[Dimension, float] = Field(default_factory=dict)
     min_score_overall: float | None = Field(default=None, ge=0.0, le=100.0)

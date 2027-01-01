@@ -1171,7 +1171,8 @@ async def _hash_planned_files(
     """Hash every file mentioned in the MetaPrompter plan."""
     if ctx.git_port is None:
         return {}
-    paths = sorted(_extract_plan_files(plan_output.raw_response))
+    # The plan is model output: a path outside the filtered tree is never read.
+    paths = sorted(_extract_plan_files(plan_output.raw_response) & set(ctx.codebase.file_tree))
     return await compute_file_hashes(ctx.git_port, ctx.codebase, paths)
 
 
