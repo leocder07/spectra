@@ -43,6 +43,7 @@ async def adapter(fake_redis: fakeredis.aioredis.FakeRedis) -> RedisRateAdapter:
     """RedisRateAdapter pinned to the in-test bucket key + 60 RPM."""
     return RedisRateAdapter(
         client=fake_redis,
+        allow_emulation=True,
         rate_per_minute=60,
         bucket_key="spectra:test:rpm",
     )
@@ -54,9 +55,9 @@ async def adapter(fake_redis: fakeredis.aioredis.FakeRedis) -> RedisRateAdapter:
 def test_construction_requires_positive_rate(fake_redis: fakeredis.aioredis.FakeRedis) -> None:
     """Negative or zero RPM is a config bug — fail at construction time."""
     with pytest.raises(ValueError):
-        RedisRateAdapter(client=fake_redis, rate_per_minute=0, bucket_key="x")
+        RedisRateAdapter(client=fake_redis, allow_emulation=True, rate_per_minute=0, bucket_key="x")
     with pytest.raises(ValueError):
-        RedisRateAdapter(client=fake_redis, rate_per_minute=-1, bucket_key="x")
+        RedisRateAdapter(client=fake_redis, allow_emulation=True, rate_per_minute=-1, bucket_key="x")
 
 
 # ── Single-process happy path ─────────────────────────────────
@@ -78,6 +79,7 @@ async def test_second_acquire_against_drained_bucket_waits_for_refill(
     """At 60 RPM (1 RPS) the second call waits ~1s for the next refill tick."""
     adapter = RedisRateAdapter(
         client=fake_redis,
+        allow_emulation=True,
         rate_per_minute=60,
         bucket_key="spectra:test:rpm:drain",
         capacity=1,
@@ -104,6 +106,7 @@ async def test_n_tokens_exceeding_capacity_raises(
 ) -> None:
     adapter = RedisRateAdapter(
         client=fake_redis,
+        allow_emulation=True,
         rate_per_minute=60,
         bucket_key="spectra:test:rpm:cap",
         capacity=2,
@@ -129,7 +132,8 @@ async def test_fleet_stampede_five_workers_share_one_bucket(
     """
     bucket_key = "spectra:test:rpm:stampede"
     adapters = [
-        RedisRateAdapter(client=fake_redis, rate_per_minute=60, bucket_key=bucket_key, capacity=1) for _ in range(5)
+        RedisRateAdapter(client=fake_redis, allow_emulation=True, rate_per_minute=60, bucket_key=bucket_key, capacity=1)
+        for _ in range(5)
     ]
     completion_times: list[float] = []
     start = time.monotonic()
@@ -156,8 +160,8 @@ async def test_two_adapters_share_bucket_state(
 ) -> None:
     """Adapter B observes the bucket state Adapter A drained."""
     bucket_key = "spectra:test:rpm:shared"
-    a = RedisRateAdapter(client=fake_redis, rate_per_minute=60, bucket_key=bucket_key, capacity=1)
-    b = RedisRateAdapter(client=fake_redis, rate_per_minute=60, bucket_key=bucket_key, capacity=1)
+    a = RedisRateAdapter(client=fake_redis, allow_emulation=True, rate_per_minute=60, bucket_key=bucket_key, capacity=1)
+    b = RedisRateAdapter(client=fake_redis, allow_emulation=True, rate_per_minute=60, bucket_key=bucket_key, capacity=1)
 
     await a.acquire(1)  # A drains the shared bucket
     start = time.monotonic()

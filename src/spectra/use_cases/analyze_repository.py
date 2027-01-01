@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -28,7 +29,7 @@ from typing import TYPE_CHECKING, Literal, cast, get_args
 
 from spectra.entities.audit import AuditEvent, AuditTarget, Identity, new_event_id
 from spectra.entities.enums import AgentRole, Dimension, coerce_severity
-from spectra.entities.errors import ERRORS, AgentError, BudgetExceededError, strip_code_fence
+from spectra.entities.errors import ERRORS, AgentError, BudgetExceededError, SpectraError, strip_code_fence
 from spectra.entities.models import (
     DEFAULT_DIMENSION_SCORE,
     INJECTION_RULE_ID,
@@ -53,6 +54,8 @@ from spectra.entities.models import (
     estimate_cost,
     score_to_grade,
 )
+from spectra.use_cases.ai_lint_text import sanitize_untrusted
+from spectra.use_cases.alerts import alert_text, finding_message, keep_unchecked_keys, new_critical_findings
 from spectra.use_cases.audit import safe_emit, safe_flush
 from spectra.use_cases.cache_identity import (
     ReportInputs,
@@ -78,6 +81,7 @@ from spectra.use_cases.interfaces import (
     RateCoordinatorPort,
     ReportStorePort,
     Span,
+    TokenPort,
     TracerPort,
 )
 from spectra.use_cases.manage_token_budget import (
@@ -86,11 +90,12 @@ from spectra.use_cases.manage_token_budget import (
     check_budget_remaining,
 )
 from spectra.use_cases.memory_context import build_prior_context_paragraph
-from spectra.use_cases.memory_payloads import build_scan_completed_event
+from spectra.use_cases.memory_payloads import MAX_ADR_EVENTS, build_scan_completed_event
 from spectra.use_cases.notifications import safe_send
 from spectra.use_cases.orchestrate_agents import (
     AnalysisAgent,
     evaluate_results,
+    gate_rate,
     merge_batches,
     run_specialists,
     run_specialists_batched,
@@ -98,7 +103,13 @@ from spectra.use_cases.orchestrate_agents import (
 )
 from spectra.use_cases.policy_evaluation import SEVERITY_RANK
 from spectra.use_cases.repo_identity import repo_identity
-from spectra.use_cases.tracing import safe_span
+from spectra.use_cases.source_file_selection import (
+    MAX_PLANNED_FILES,
+    add_planned_files,
+    is_ops_file,
+    is_root_readme,
+)
+from spectra.use_cases.tracing import public_repo_label, safe_span
 from spectra.use_cases.waiver_filter import (
     InlinePragma,
     drop_ignored_findings,
@@ -152,6 +163,8 @@ class PipelineContext:
     specialists: list[AnalysisAgent]
     critique_agent: AnalysisAgent | None = None
     git_port: GitPort | None = None
+    token_port: TokenPort | None = None
+    """Counts the tokens of files the plan adds. ``None`` uses a high estimate."""
     observer: ProgressObserver | None = None
     source_files: dict[str, str] | None = None
     cache_port: CachePort | None = None
@@ -175,6 +188,9 @@ class PipelineContext:
     protected_rules: tuple[str, ...] = ()
     """``forbidden_rule_ids`` of the active policy: an ignore comment cannot
     hide them, because a pull request can add one."""
+    weight_overrides: Mapping[Dimension, float] = field(default_factory=dict)
+    """``dimension_overrides`` of the active policy: they replace the default
+    weight of the dimensions they name."""
     cost_tracker: CostTrackerPort | None = None
     """SPEC-014: ledger behind the two caps below. ``None`` (the default)
     disables both."""
@@ -236,6 +252,8 @@ class _PipelineState:
     tokens_used: int = 0
     start_time: float = 0.0
     source_files: dict[str, str] | None = None
+    planned_only: frozenset[str] = frozenset()
+    """Files that were read only because the plan asked for them."""
     analysis: _AnalysisResult | None = None
     flagged_files: tuple[str, ...] = ()
     """ADR-011 §3: paths whose content matched a prompt-injection marker
@@ -382,6 +400,8 @@ async def _run_pipeline_body(
             root.set_attribute("cache.short_circuit", value=True)
             with safe_span(ctx.tracer, "spectra.stage.cache_short_circuit"):
                 await _emit_audit(ctx, "cache.hit", {"served_from_cache": True})
+                # The scan cost nothing, so history must not count its price twice.
+                await _record_and_alert(ctx, cached.model_copy(update={"total_cost_usd": 0.0}))
                 await _emit_scan_completed(ctx, cached)
                 await _safe_deposit_scan_completed(ctx, cached)
             _stamp_report_attrs(root, cached)
@@ -391,6 +411,7 @@ async def _run_pipeline_body(
         state.analysis = await _run_analyze_stage(ctx, plan, state)
         _abort_if_cap_left_nothing(state)
         _abort_if_all_failed(state.analysis)
+        _abort_if_nothing_counts(state.analysis, ctx.weight_overrides)
         with safe_span(ctx.tracer, "spectra.stage.merge"):
             findings = _run_merge_stage(state, ctx)
         output = await _run_critique_pipeline(ctx, findings, state)
@@ -409,16 +430,14 @@ async def _run_pipeline_body(
                 expired_count=len(ctx.expired_waivers),
             )
             _store_in_cache(ctx, state, report)
-            previous_summary = await _try_fetch_latest_history(ctx)
-            await _safe_persist_history(ctx, report)
-            await _safe_post_scan_alerts(ctx, report, previous_summary=previous_summary)
+            await _record_and_alert(ctx, report)
             await _emit_scan_completed(ctx, report)
             await _safe_deposit_scan_completed(ctx, report)
         _stamp_report_attrs(root, report)
         return report
     except Exception as exc:
         root.record_exception(exc)
-        await _emit_audit(ctx, "scan.failed", {"error": _truncate(str(exc), 200)})
+        await _emit_audit(ctx, "scan.failed", {"error": _failure_label(exc)})
         raise
 
 
@@ -426,7 +445,7 @@ def _root_span_attrs(ctx: PipelineContext) -> dict[str, str | int | float | bool
     """Build the root-span attribute set (ADR-023 §4 cost-attribution tags)."""
     attrs: dict[str, str | int | float | bool] = {
         "spectra.team": ctx.team,
-        "spectra.repo_url": ctx.request.repo_url,
+        "spectra.repo_url": public_repo_label(ctx.request.repo_url, ctx.codebase.repo_name),
         "spectra.repo_name": ctx.codebase.repo_name,
         "spectra.version": ctx.spectra_version,
     }
@@ -519,9 +538,10 @@ def _try_cache_signature(ctx: PipelineContext) -> str | None:
         return None
 
 
-def _truncate(text: str, limit: int) -> str:
-    """Cap ``text`` at ``limit`` chars for audit-payload bounds."""
-    return text if len(text) <= limit else text[: limit - 3] + "..."
+def _failure_label(exc: Exception) -> str:
+    """Name an exception without its text, which can quote code or a login."""
+    error = getattr(exc, "error", None)
+    return f"{error.code} {type(exc).__name__}" if isinstance(error, SpectraError) else type(exc).__name__
 
 
 @dataclass(frozen=True)
@@ -570,9 +590,17 @@ def _scan_pragmas(source_files: dict[str, str] | None) -> tuple[InlinePragma, ..
 # ── #25 + ADR-022: history-store persistence ─────────────────
 
 
+async def _record_and_alert(ctx: PipelineContext, report: AnalysisReport) -> None:
+    """Save the scan to history, and alert about what the previous one did not have."""
+    previous = await _try_fetch_latest_history(ctx)
+    await _safe_persist_history(ctx, report, previous)
+    await _safe_post_scan_alerts(ctx, report, previous_summary=previous)
+
+
 async def _safe_persist_history(
     ctx: PipelineContext,
     report: AnalysisReport,
+    previous: ReportSummary | None,
 ) -> None:
     """Best-effort write of a ``ReportSummary`` to the history store.
 
@@ -593,7 +621,7 @@ async def _safe_persist_history(
             prompt_versions=_history_prompt_versions(ctx),
             spectra_version=ctx.spectra_version,
         )
-        await ctx.report_store.store(summary)
+        await ctx.report_store.store(keep_unchecked_keys(summary, report.degraded_dimensions, previous))
     except Exception as exc:
         _log.warning("Report store write failed (non-fatal): %s: %s", type(exc).__name__, exc)
 
@@ -642,6 +670,7 @@ async def _safe_drift_alert(
         return
     body = render_drift_message(repo_name=repo_name, events=events)
     overall = next((e for e in events if e.dimension == "overall"), events[0])
+    repo_name = alert_text(repo_name)
     title = (
         f"Spectra: {repo_name} dropped from {overall.previous_grade} to {overall.current_grade}"
         if overall.dimension == "overall"
@@ -670,26 +699,12 @@ async def _safe_critical_finding_alert(
     """Fire one notifier message per NEW critical/high finding (#34).
 
     Idempotency lives at the call site: the orchestrator passes only
-    the findings that are NEW relative to the previous scan (computed
-    via finding signature). Best-effort and non-fatal.
+    the findings that the previous scan did not have. Best-effort and non-fatal.
     """
     if notifier is None or not new_critical_findings:
         return
     for finding in new_critical_findings:
-        body_lines = [
-            f"**{finding.title}** ({finding.severity})",
-            "",
-            f"`{finding.location.file_path}:{finding.location.line_start}` — {finding.description}",
-        ]
-        if finding.recommendation:
-            body_lines.extend(["", f"**Fix:** {finding.recommendation}"])
-        msg = NotifierMessage(
-            title=f"Spectra: {repo_name} — {finding.title}",
-            body_markdown="\n".join(body_lines),
-            severity=finding.severity,
-            link_url=report_url,
-        )
-        await safe_send(notifier, msg)
+        await safe_send(notifier, finding_message(finding, repo_name, report_url))
 
 
 async def _try_fetch_latest_history(ctx: PipelineContext) -> ReportSummary | None:
@@ -720,10 +735,7 @@ async def _safe_post_scan_alerts(
             repo_name=ctx.codebase.repo_name,
             report_url=ctx.report_url,
         )
-    new_criticals = _new_critical_findings_since(
-        current=report.findings,
-        previous_summary=previous_summary,
-    )
+    new_criticals = new_critical_findings(report.findings, previous_summary)
     if new_criticals:
         await _safe_critical_finding_alert(
             notifier=ctx.notifier,
@@ -731,31 +743,6 @@ async def _safe_post_scan_alerts(
             repo_name=ctx.codebase.repo_name,
             report_url=ctx.report_url,
         )
-
-
-def _new_critical_findings_since(
-    *,
-    current: tuple[Finding, ...],
-    previous_summary: ReportSummary | None,
-) -> tuple[Finding, ...]:
-    """Return findings (critical/high) absent from the previous scan's signatures.
-
-    The previous summary does NOT carry findings, only severity counts —
-    so the comparison is conservative: when no previous scan exists, the
-    set of "new" criticals is ALL criticals. The first scan ever for a
-    repo will fire a ping per critical, which is the right behaviour
-    (operators have not yet seen them).
-
-    When a previous scan IS present, every current critical/high is
-    treated as "new" because the summary cannot dedupe by signature.
-    A future PR can swap in a per-finding history table; the entire
-    contract above stays intact.
-    """
-    if previous_summary is None:
-        return tuple(f for f in current if f.severity in ("critical", "high"))
-    # Until per-finding history lands, the safer choice is to suppress
-    # repeat alerts entirely — operators see them in the digest instead.
-    return ()
 
 
 # ── Phase 2: repo-level cache short-circuit ───────────────────
@@ -857,6 +844,7 @@ async def _collect_report_inputs(ctx: PipelineContext) -> ReportInputs:
         waived=tuple(w.finding_signature for w in ctx.waivers),
         expired=tuple(w.finding_signature for w in ctx.expired_waivers),
         protected_rules=ctx.protected_rules,
+        weights=ctx.weight_overrides,
     )
 
 
@@ -903,7 +891,7 @@ async def _safe_build_memory_context(ctx: PipelineContext) -> str:
     try:
         scans = await ctx.memory_port.query_events(kind="scan_completed", limit=10)
         waivers = await ctx.memory_port.query_events(kind="waiver_added", limit=20)
-        adrs = await ctx.memory_port.query_events(kind="adr_ingested", limit=50)
+        adrs = await ctx.memory_port.query_events(kind="adr_ingested", limit=MAX_ADR_EVENTS)
     except Exception as exc:
         _log.warning("SPEC-010: memory unavailable; planning without prior context: %s", exc)
         return ""
@@ -925,6 +913,7 @@ async def _run_plan_stage(
         if state.cost_gate
         else nullcontext()
     )
+    await gate_rate(ctx.rate_coordinator)
     with booking, safe_span(ctx.tracer, "spectra.stage.plan", _stage_attrs(ctx, "plan")) as span:
         if prior_context:
             plan_output = await ctx.meta_prompter.run(  # type: ignore[call-arg]
@@ -968,16 +957,20 @@ async def _resolve_source_files(
     plan_output: AgentOutput,
     state: _PipelineState,
 ) -> None:
-    """Read source files via git_port if not already provided."""
-    if state.source_files:
-        return
+    """Read the files the plan names, and put them ahead of the preloaded ones."""
     if ctx.git_port is None:
         return
-    state.source_files = await _read_planned_files(
-        ctx.git_port,
-        ctx.codebase,
-        plan_output.raw_response,
-    )
+    preloaded = state.source_files or {}
+    wanted = _extract_plan_files(plan_output.raw_response) & set(ctx.codebase.file_tree)
+    paths = sorted(wanted - set(preloaded))
+    if preloaded:
+        paths = paths[:MAX_PLANNED_FILES]
+        state.planned_only = frozenset(paths)
+    planned = await _read_planned_files(ctx.git_port, ctx.codebase, paths)
+    if preloaded:
+        planned |= {path: preloaded[path] for path in sorted(wanted & set(preloaded))}
+        planned = add_planned_files(preloaded, planned, ctx.token_port.count if ctx.token_port else None)
+    state.source_files = planned
 
 
 # ── Stage 3: ANALYZE ─────────────────────────────────────────
@@ -1018,6 +1011,17 @@ def _abort_if_all_failed(analysis: _AnalysisResult) -> None:
         return
     count = len(analysis.failed_roles)
     raise AgentError(replace(ERRORS["SPEC-007"], message=f"all {count} specialist agents failed: no grade, no report"))
+
+
+def _abort_if_nothing_counts(analysis: _AnalysisResult, overrides: Mapping[Dimension, float]) -> None:
+    """Raise SPEC-007 when the policy gives no weight to any dimension that finished.
+
+    The score would be 0, an F, whatever the agents found.
+    """
+    if sum(_compute_active_weights(analysis.failed_roles, overrides).values()) > 0:
+        return
+    detail = "no agent finished that the policy gives a weight: no grade, no report"
+    raise AgentError(replace(ERRORS["SPEC-007"], message=detail))
 
 
 def _emit_per_agent_spans(ctx: PipelineContext, analysis: _AnalysisResult) -> None:
@@ -1170,7 +1174,8 @@ async def _hash_planned_files(
     """Hash every file mentioned in the MetaPrompter plan."""
     if ctx.git_port is None:
         return {}
-    paths = sorted(_extract_plan_files(plan_output.raw_response))
+    # The plan is model output: a path outside the filtered tree is never read.
+    paths = sorted(_extract_plan_files(plan_output.raw_response) & set(ctx.codebase.file_tree))
     return await compute_file_hashes(ctx.git_port, ctx.codebase, paths)
 
 
@@ -1409,26 +1414,43 @@ def _focus_area_batches(
     file_hashes: dict[str, str],
 ) -> dict[AgentRole, list[BatchPrompt]]:
     """Build one BatchPrompt per focus area, each with its own files and concerns."""
-    source_ctx = _build_source_context(state.source_files)
     wired = {spec.role for spec in ctx.specialists}
     out: dict[AgentRole, list[BatchPrompt]] = {}
     for area in _parse_focus_areas(plan_output.raw_response):
         if area.role in wired and area.files:
+            source_ctx = _build_source_context(_sources_for(area, state))
             prompt = _specialist_prompt(ctx.codebase.file_tree, [area], source_ctx)
-            out.setdefault(area.role, []).append(_make_batch_prompt(area.files, prompt, file_hashes))
+            out.setdefault(area.role, []).append(_make_batch_prompt(area, prompt, file_hashes))
     return out
 
 
+def _sources_for(area: _FocusArea, state: _PipelineState) -> dict[str, str]:
+    """Leave out the files that were read only because another area asked for them.
+
+    The cache key of this area's batch would not notice when such a file changes.
+    """
+    left_out = state.planned_only - set(area.files)
+    return {path: text for path, text in (state.source_files or {}).items() if path not in left_out}
+
+
 def _make_batch_prompt(
-    paths: tuple[str, ...],
+    area: _FocusArea,
     base_prompt: str,
     file_hashes: dict[str, str],
 ) -> BatchPrompt:
-    """Build a single BatchPrompt with deterministic batch_id."""
-    hashes = tuple(file_hashes.get(p, "") for p in paths)
+    """Build a single BatchPrompt with deterministic batch_id.
+
+    Some files reach a specialist even when the plan leaves them out of the
+    area, so their text is part of the id too: deploy and CI files for every
+    role, and the README for documentation, which compares it with the code.
+    """
+    hashes = tuple(file_hashes.get(p, "") for p in area.files)
+    pairs = list(zip(area.files, hashes, strict=True))
+    extra = [p for p in file_hashes if is_ops_file(p) or (area.role == "documentation" and is_root_readme(p))]
+    pairs += [(p, file_hashes[p]) for p in extra if p not in area.files]
     return BatchPrompt(
-        batch_id=batch_signature(zip(paths, hashes, strict=True)),
-        file_paths=paths,
+        batch_id=batch_signature(pairs),
+        file_paths=area.files,
         file_hashes=hashes,
         prompt_text=base_prompt,
     )
@@ -1543,6 +1565,7 @@ async def _execute_critique(
     if state.cost_gate:
         critique_agent = MeteredAgent(critique_agent, state.cost_gate)
     _notify(ctx.observer, "on_stage_start", "CRITIQUE", "Validating findings")
+    await gate_rate(ctx.rate_coordinator)
     with safe_span(ctx.tracer, "spectra.stage.critique", _stage_attrs(ctx, "critique")) as span:
         filtered, insights, out = await _run_critique_stage(
             critique_agent,
@@ -1584,11 +1607,8 @@ def _build_report(
         waived_count: How many findings were suppressed by waivers/pragmas.
         expired_count: How many waivers were past ``expires_at``.
     """
-    score_card = _compute_scorecard(
-        output.findings,
-        _require_analysis(state).failed_roles,
-        state.agent_outputs,
-    )
+    weights = _compute_active_weights(_require_analysis(state).failed_roles, ctx.weight_overrides)
+    score_card = _compute_scorecard(output.findings, weights, state.agent_outputs)
     meta = _report_metadata(ctx, state)
     return AnalysisReport(
         repo_url=ctx.request.repo_url,
@@ -1810,22 +1830,25 @@ def _extract_token_allocations(
         plan = json.loads(strip_code_fence(raw_plan))
     except (json.JSONDecodeError, IndexError):
         return None
-    allocs = plan.get("token_allocation")
-    if isinstance(allocs, dict) and allocs:
-        return allocs
-    return None
+    allocs = plan.get("token_allocation") if isinstance(plan, dict) else None
+    if not isinstance(allocs, dict):
+        return None
+    valid = {
+        str(dim): int(share)
+        for dim, share in allocs.items()
+        if isinstance(share, (int, float)) and math.isfinite(share) and share > 0
+    }
+    return valid or None
 
 
 async def _read_planned_files(
     git_port: GitPort,
     codebase: Codebase,
-    raw_plan: str,
+    paths: list[str],
 ) -> dict[str, str]:
-    """Read source files recommended by the MetaPrompter plan."""
-    plan_files = _extract_plan_files(raw_plan)
-    tree_set = set(codebase.file_tree)
+    """Read the files the MetaPrompter plan recommends, skipping unreadable ones."""
     source: dict[str, str] = {}
-    for path in sorted(plan_files & tree_set):
+    for path in paths:
         try:
             source[path] = await git_port.read_file(
                 codebase.local_path,
@@ -1907,11 +1930,7 @@ def _is_valid_path(finding: Finding, file_set: set[str]) -> bool:
     suffix = f"/{path}"
     if any(ft.endswith(suffix) for ft in file_set):
         return True
-    _log.warning(
-        "Hallucinated path removed: %s (finding: %s)",
-        path,
-        finding.id,
-    )
+    _log.warning("Finding dropped: it names a file that does not exist: %s", sanitize_untrusted(path, limit=200))
     return False
 
 
@@ -2003,8 +2022,8 @@ def _coerce_line_start(value: object) -> int:
     if isinstance(value, bool):
         return 1
     if isinstance(value, (int, float)):
-        return int(value) or 1
-    if isinstance(value, str) and value.strip().isdigit():
+        return max(int(value), 1) if math.isfinite(value) else 1
+    if isinstance(value, str) and value.strip().isdecimal() and len(value) < 10:
         return int(value) or 1
     return 1
 
@@ -2101,9 +2120,18 @@ def _apply_severity_adjustments(
 ) -> tuple[Finding, ...]:
     """Apply severity overrides from critique agent."""
     adj_map = _build_severity_map(critique)
-    if not adj_map:
-        return findings
-    return tuple(_adjust_finding(f, adj_map) for f in findings)
+    confirmed = _collect_confirmed_ids(critique)
+    adjusted = (_adjust_finding(f, adj_map) for f in findings)
+    return tuple(f.model_copy(update={"validated_by_critique": True}) if f.id in confirmed else f for f in adjusted)
+
+
+def _collect_confirmed_ids(critique: dict[str, object]) -> set[str]:
+    """Return the findings the critique checked and kept as they were."""
+    return {
+        str(entry["id"])
+        for entry in _as_list(critique.get("validated_findings"))
+        if isinstance(entry, dict) and "id" in entry and entry.get("validated") is True
+    }
 
 
 def _build_severity_map(critique: dict[str, object]) -> dict[str, str]:
@@ -2194,11 +2222,10 @@ def _extract_plan_files(raw_plan: str) -> set[str]:
 
 def _compute_scorecard(
     findings: tuple[Finding, ...],
-    failed_roles: list[AgentRole],
+    active_weights: dict[Dimension, float],
     agent_outputs: list[AgentOutput] | None = None,
 ) -> ScoreCard:
     """Build ScoreCard from findings + LLM scores."""
-    active_weights = _compute_active_weights(failed_roles)
     llm_scores = _build_llm_score_map(agent_outputs)
     dimensions = _score_dimensions(
         findings,
@@ -2215,9 +2242,10 @@ def _finalize_scorecard(
     """Compute overall score and build the ScoreCard."""
     # Weights are rounded, so after an agent failure they can sum to just over 1.
     total_weight = sum(d.weight for d in dimensions) or 1.0
-    overall = sum(d.score * d.weight for d in dimensions) / total_weight
+    # Grade the score that is shown: 94.97 is printed as 95.0, which is an A+.
+    overall = round(sum(d.score * d.weight for d in dimensions) / total_weight, 1)
     return ScoreCard(
-        overall_score=round(overall, 1),
+        overall_score=overall,
         overall_grade=score_to_grade(overall),
         dimensions=tuple(dimensions),
         total_findings=len(findings),
@@ -2226,9 +2254,11 @@ def _finalize_scorecard(
 
 def _compute_active_weights(
     failed_roles: list[AgentRole],
+    overrides: Mapping[Dimension, float] | None = None,
 ) -> dict[Dimension, float]:
-    """Filter dimension weights to exclude failed agents."""
-    return {dim: w for dim, w in DIMENSION_WEIGHTS.items() if _dimension_to_role(dim) not in failed_roles}
+    """Return the weight of every dimension whose agent finished."""
+    weights = DIMENSION_WEIGHTS | dict(overrides or {})
+    return {dim: w for dim, w in weights.items() if _dimension_to_role(dim) not in failed_roles}
 
 
 def _build_llm_score_map(

@@ -3,7 +3,7 @@
 Precedence — first non-empty source wins:
 
     1. ``SPECTRA_ACTOR`` env var (alias: legacy ``SPECTRA_USER_ID``)
-    2. OIDC provider claims when ``GITHUB_ACTIONS=true`` (high confidence)
+    2. GitHub Actions variables when ``GITHUB_ACTIONS=true`` (medium confidence)
     3. ``git config user.email`` (medium confidence — dev laptops)
     4. ``getpass.getuser()@hostname`` fallback (low confidence)
 
@@ -30,6 +30,10 @@ HASHED_ID_LEN: Final[int] = 16
 """Length of the ``hash_actor`` digest in hex chars."""
 
 
+_MAX_ACTOR_LEN: Final[int] = 200
+"""Longest name :class:`Identity` accepts; a longer one is cut, not refused."""
+
+
 def resolve_actor() -> Identity:
     """Return the resolved :class:`Identity` for this process.
 
@@ -37,16 +41,16 @@ def resolve_actor() -> Identity:
     repeated calls — use the result as a process-lifetime singleton.
     """
     env = _env_actor()
-    if env is not None:
+    if env:
         return Identity(actor=env, source="env", confidence="medium")
-    oidc = _oidc_actor()
-    if oidc is not None:
-        return Identity(actor=oidc, source="oidc", confidence="high")
+    ci = _ci_actor()
+    if ci is not None:
+        return Identity(actor=ci, source="env", confidence="medium")
     git = _git_email()
     if git:
         return Identity(actor=git, source="git", confidence="medium")
     return Identity(
-        actor=f"{_login_user()}@{_hostname()}",
+        actor=f"{_login_user()}@{_hostname()}"[:_MAX_ACTOR_LEN],
         source="hostname",
         confidence="low",
     )
@@ -67,12 +71,15 @@ def hash_actor(actor: str) -> str:
 
 def _env_actor() -> str | None:
     """Return the value of the ``SPECTRA_ACTOR`` (or legacy) env var."""
-    actor = os.environ.get("SPECTRA_ACTOR") or os.environ.get("SPECTRA_USER_ID")
-    return actor.strip() if actor else None
+    names = (os.environ.get(name, "").strip() for name in ("SPECTRA_ACTOR", "SPECTRA_USER_ID"))
+    return next((name[:_MAX_ACTOR_LEN] for name in names if name), None)
 
 
-def _oidc_actor() -> str | None:
-    """Return the GitHub Actions OIDC-derived actor string, if applicable."""
+def _ci_actor() -> str | None:
+    """Name the GitHub Actions run, if this is one.
+
+    Any process can set these variables, so this is no proof of identity.
+    """
     if os.environ.get("GITHUB_ACTIONS", "").lower() != "true":
         return None
     repo = os.environ.get("GITHUB_REPOSITORY", "")
@@ -80,7 +87,7 @@ def _oidc_actor() -> str | None:
     if not repo:
         return None
     branch = ref.removeprefix("refs/heads/") or ref or "unknown"
-    return f"ci:gh-actions:{repo}@{branch}"
+    return f"ci:gh-actions:{repo}@{branch}"[:_MAX_ACTOR_LEN]
 
 
 def _git_email() -> str | None:
@@ -96,7 +103,7 @@ def _git_email() -> str | None:
     except (FileNotFoundError, subprocess.SubprocessError):
         return None
     email = result.stdout.strip()
-    return email or None
+    return email[:_MAX_ACTOR_LEN] or None
 
 
 def _login_user() -> str:

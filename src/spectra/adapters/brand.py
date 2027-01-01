@@ -51,6 +51,10 @@ def dim_label(dimension: Dimension) -> str:
     return DIMENSION_LABELS.get(dimension, dimension.capitalize())
 
 
+_NO_GAP_SCORE = 90.0
+"""Lowest A: a dimension at or above it is not called a gap."""
+
+
 def build_verdict(report: object) -> str:
     """Generate a one-line executive verdict from an analysis report.
 
@@ -72,6 +76,7 @@ def build_verdict(report: object) -> str:
         return f"Your codebase scores {grade} ({score:.0f}/100)"
     top = dim_label(dims[0].dimension).lower()
     bottom = dim_label(dims[-1].dimension).lower()
-    if top == bottom:
+    # Equal scores have no strongest side, and an A in every dimension no gap.
+    if dims[0].score == dims[-1].score or dims[-1].score >= _NO_GAP_SCORE:
         return f"Your codebase scores {grade} ({score:.0f}/100)"
     return f"Your codebase scores {grade} ({score:.0f}/100) \u2014 strong {top} with {bottom} gaps"

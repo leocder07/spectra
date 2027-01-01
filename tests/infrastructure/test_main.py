@@ -802,7 +802,9 @@ class TestBuildSarif:
         note = disclaimer_notes[0]
         assert note["message"]["text"] == DISCLAIMER_TEXT
         # Help URI surfaces the docs link to consumers that respect it.
-        assert note.get("descriptor", {}).get("helpUri") == DISCLAIMER_URL
+        declared = run["tool"]["driver"]["notifications"]
+        assert note["descriptor"] == {"id": declared[0]["id"]}
+        assert declared[0]["helpUri"] == DISCLAIMER_URL
 
     def test_sarif_invocation_marks_execution_successful(self):
         """The synthetic invocation must report executionSuccessful=True
@@ -844,8 +846,7 @@ class TestBuildSarif:
     def test_resolve_cache_secret_returns_none_on_keyring_failure(self):
         """When keyring is unavailable the composition root returns None.
 
-        ADR-012 — the run continues with cache_port enabled but MAC
-        enforcement off. SPEC-010 is logged once; nothing is fatal.
+        ADR-012 — the run continues without a cache. SPEC-010 is logged once; nothing is fatal.
         """
         from spectra.entities.errors import ERRORS, AgentError
         from spectra.infrastructure.main import _resolve_cache_secret
@@ -873,6 +874,7 @@ class TestBuildSarif:
 
     def test_build_cache_adapter_drops_legacy_cache_db(self, tmp_path):
         """ADR-012 migration: pre-PR cache.db is removed at startup."""
+        from spectra.entities.models import CacheSecret
         from spectra.infrastructure.main import _build_cache_adapter
 
         legacy = tmp_path / "spectra" / "cache.db"
@@ -888,7 +890,7 @@ class TestBuildSarif:
             ),
             patch(
                 "spectra.infrastructure.main._resolve_cache_secret",
-                return_value=None,
+                return_value=CacheSecret(value=b"s" * 32),
             ),
         ):
             cache = _build_cache_adapter()
@@ -1599,6 +1601,25 @@ class TestWireDependenciesHelper:
         bundle = _wire_dependencies("test-api-key")
         with pytest.raises(FrozenInstanceError):
             bundle.observer = None  # type: ignore[misc]
+
+
+class TestPolicyIsLoadedFirst:
+    def test_a_malformed_policy_opens_no_database(self, tmp_path, monkeypatch):
+        import inspect
+        from unittest.mock import MagicMock
+
+        from spectra.entities.errors import AgentError
+        from spectra.infrastructure import main
+
+        (tmp_path / ".spectra-policy.yml").write_text("severity_gat: high\n", encoding="utf-8")
+        opened = MagicMock()
+        for name in ("_build_audit_port", "_build_cost_tracker", "_provision_history_store_safe"):
+            monkeypatch.setattr(main, name, opened)
+        params = inspect.signature(main._assemble_context).parameters
+        kwargs = {n: MagicMock() for n, p in params.items() if p.default is inspect.Parameter.empty}
+        with pytest.raises(AgentError):
+            main._assemble_context(**{**kwargs, "agent_overrides": None, "workspace_dir": str(tmp_path)})
+        opened.assert_not_called()
 
 
 class TestRunAnalysisDecomposition:

@@ -60,7 +60,16 @@ def test_an_identity_is_returned_as_is() -> None:
 
 @pytest.mark.parametrize(
     ("source", "relative"),
-    [(".", True), ("./repo", True), ("repo", True), ("/srv/repo", False), (_URL, False), ("git@host:a/b", False)],
+    [
+        (".", True),
+        ("./repo", True),
+        ("repo", True),
+        ("~/repo", True),
+        ("file://~/repo", True),
+        ("/srv/repo", False),
+        (_URL, False),
+        ("git@host:a/b", False),
+    ],
 )
 def test_relative_sources(source: str, relative: bool) -> None:
     assert is_relative_source(source) is relative

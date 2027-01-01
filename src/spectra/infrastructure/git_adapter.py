@@ -1,4 +1,4 @@
-"""Git adapter — implements GitPort using GitPython.
+"""Git adapter — implements GitPort with the ``git`` command.
 
 Security hardening applied at multiple layers:
 
@@ -29,10 +29,9 @@ Security hardening applied at multiple layers:
    are capped at 10 000 files and 100 MB total to prevent resource
    exhaustion (zip-bomb style repos).
 
-7. **Clone hardening** — Clones are shallow (``depth=1``), disable Git
-   hooks (``core.hooksPath=/dev/null``), skip submodules, enforce a
-   60-second timeout, AND run with a scrubbed environment via
-   ``_hardened_git_env()``. The subprocess cannot prompt the user, invoke
+7. **Clone hardening** — see ``git_clone.py``. Clones are shallow, disable
+   Git hooks, skip submodules, and are stopped after 60 seconds or 250 MB.
+   The subprocess cannot prompt the user, invoke
    ``ssh-askpass`` / Git Credential Manager, read ``~/.netrc`` /
    ``~/.gitconfig`` / ``credential.helper``, or silently disable TLS.
 
@@ -47,15 +46,18 @@ import ipaddress
 import logging
 import os
 import socket
-import tempfile
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin, urlparse
 
-import git
 import httpx
 
 from spectra.entities.errors import ERRORS, GitError
+from spectra.infrastructure.config_reader import read_repo_text
+from spectra.infrastructure.git_clone import CloneError, clone_shallow
+from spectra.infrastructure.regex_secret_scanner import holds_secret
+from spectra.use_cases.ai_lint_text import sanitize_untrusted
 from spectra.use_cases.interfaces import is_local_path
 
 __all__ = ["GitAdapter", "GitError"]
@@ -67,8 +69,6 @@ _LOG = logging.getLogger("spectra.git")
 
 _MAX_FILE_COUNT = 10_000
 _MAX_TOTAL_BYTES = 100 * 1024 * 1024  # 100 MB
-_MAX_FILE_SIZE = 1_048_576  # 1 MB per file
-_CLONE_TIMEOUT = 60  # seconds
 _READ_TIMEOUT = 5.0  # seconds — prevent hanging on device files
 _MAX_URL_LENGTH = 2048  # prevent abuse via extremely long URLs
 _MAX_REDIRECTS = 5
@@ -171,38 +171,11 @@ def _resolve_redirects(url: str) -> str:
     raise GitError(ERRORS["SPEC-001"])
 
 
-def _hardened_git_env() -> dict[str, str]:
-    """Return a scrubbed env for ``git clone`` subprocesses.
-
-    Neutralizes credential prompts, helper invocations, and configuration
-    inheritance so a malicious URL cannot:
-
-    - trigger a terminal prompt for credentials,
-    - invoke ``ssh-askpass`` or Git Credential Manager UI,
-    - read ``~/.netrc``, ``~/.gitconfig``, or any ``credential.helper``,
-    - weaken TLS verification through config (see ``_warn_if_tls_disabled``).
-
-    HOME and XDG_CONFIG_HOME are pointed at a fresh tmpdir so user-level
-    git config is invisible to the subprocess.
-    """
-    sandbox = tempfile.mkdtemp(prefix="spectra-git-home-")
-    return {
-        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_ASKPASS": "/bin/true",
-        "SSH_ASKPASS": "/bin/true",
-        "GCM_INTERACTIVE": "Never",
-        "HOME": sandbox,
-        "XDG_CONFIG_HOME": sandbox,
-    }
-
-
 def _warn_if_tls_disabled() -> None:
     """Log a warning when the caller's own environment turns off TLS checks.
 
     Git disables certificate checks when ``GIT_SSL_NO_VERIFY`` exists, whatever
-    its value, so Spectra must never set it. GitPython merges our env over
-    ``os.environ`` and cannot unset a key, so a user's own setting still wins.
+    its value, so Spectra must never set it. A user's own setting still wins.
     """
     if "GIT_SSL_NO_VERIFY" in os.environ:
         _LOG.warning("GIT_SSL_NO_VERIFY is set: git will not check the server's TLS certificate")
@@ -233,6 +206,21 @@ def _reject_symlinks_in_path(target: Path, root: Path, requested: str) -> None:
         current = current.parent
 
 
+def _warn_unlisted(exc: OSError) -> None:
+    """Say which folder the review will not cover."""
+    _LOG.warning("Folder not readable, so it is not reviewed: %s", sanitize_untrusted(str(exc.filename)))
+
+
+def _is_text_name(path: Path) -> bool:
+    """Return False for a name that is not UTF-8: no request or report can hold it."""
+    try:
+        str(path).encode("utf-8")
+    except UnicodeEncodeError:
+        _LOG.warning("File name is not UTF-8, so the file is not reviewed: %r", path.name)
+        return False
+    return True
+
+
 def _iter_real_files(root: Path) -> Iterator[Path]:
     """Yield every real file under ``root`` without following symlinked dirs.
 
@@ -246,11 +234,11 @@ def _iter_real_files(root: Path) -> Iterator[Path]:
     Yields:
         ``Path`` objects for each non-symlink file outside ``.git/``.
     """
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=_warn_unlisted):
         dirnames[:] = [d for d in dirnames if d != ".git"]
         for name in filenames:
             candidate = Path(dirpath) / name
-            if candidate.is_symlink() or not candidate.is_file():
+            if candidate.is_symlink() or not candidate.is_file() or not _is_text_name(candidate):
                 continue
             yield candidate
 
@@ -286,11 +274,21 @@ def _resolve_local_repo(source: str) -> Path:
 
 
 class GitAdapter:
-    """Async wrapper around GitPython implementing the GitPort protocol.
+    """Async wrapper around git implementing the GitPort protocol.
 
     All public methods are hardened against untrusted input — see the
     module docstring for the full security model.
     """
+
+    def __init__(self, *, refuse_secrets: bool = False) -> None:
+        """Create the adapter.
+
+        Args:
+            refuse_secrets: Refuse to read a file that holds a credential. The
+                pre-flight scan reads each file earlier, and an editor or another
+                process can change it in between.
+        """
+        self._refuse_secrets = refuse_secrets
 
     async def prepare_workspace(self, source: str, target_dir: str) -> str:
         """Resolve ``source`` to a usable repo dir (clone or local).
@@ -322,39 +320,22 @@ class GitAdapter:
             3. Hostname resolved and checked against private/loopback IPs,
                again for every redirect.
             4. Shallow clone (``depth=1``), Git hooks disabled, no submodules.
-            5. 60-second timeout via ``asyncio.wait_for``.
+            5. Git is stopped after 60 seconds or 250 MB on disk.
 
         Raises:
             GitError: SPEC-001 on any validation or clone failure.
         """
         loop = asyncio.get_running_loop()
         clone_url = await loop.run_in_executor(None, _resolve_redirects, repo_url)
-        env = _hardened_git_env()
         _warn_if_tls_disabled()
+        stop = threading.Event()
         try:
-            await asyncio.wait_for(
-                loop.run_in_executor(
-                    None,
-                    lambda: git.Repo.clone_from(
-                        clone_url,
-                        target_dir,
-                        depth=1,
-                        env=env,
-                        allow_unsafe_options=True,
-                        multi_options=[
-                            "--config core.hooksPath=/dev/null",
-                            "--config http.sslVerify=true",
-                            "--config http.followRedirects=false",
-                            "--no-recurse-submodules",
-                        ],
-                    ),
-                ),
-                timeout=_CLONE_TIMEOUT,
-            )
-        except TimeoutError:
-            raise GitError(ERRORS["SPEC-001"]) from None
-        except git.GitCommandError as exc:
+            await loop.run_in_executor(None, clone_shallow, clone_url, target_dir, stop)
+        except CloneError as exc:
+            _LOG.warning("Clone failed: %s", exc)
             raise GitError(ERRORS["SPEC-001"]) from exc
+        finally:
+            stop.set()
 
     async def get_file_tree(self, repo_dir: str) -> list[str]:
         """Return a sorted list of all file paths in the repository.
@@ -375,11 +356,14 @@ class GitAdapter:
             1. Reject null bytes and absolute paths.
             2. Reject if any path component (leaf OR intermediate) is a symlink.
             3. Verify the resolved path stays within ``repo_dir``.
-            4. Reject files larger than 1 MB.
+            4. Reject git's own files, and anything but a regular file of at
+               most 1 MB, checked on the open file.
             5. 5-second read timeout.
+            6. With ``refuse_secrets``, reject text that holds a credential.
 
         Raises:
-            ValueError: On any security violation or size limit breach.
+            ValueError: On any path or secret check.
+            OSError: Not a regular file, too large, or unreadable.
         """
         if "\0" in file_path or file_path.startswith("/"):
             msg = f"Invalid file path: {file_path!r}"
@@ -391,14 +375,22 @@ class GitAdapter:
         if not full.is_relative_to(root):
             msg = f"Path traversal blocked: {file_path}"
             raise ValueError(msg)
-        if full.stat().st_size > _MAX_FILE_SIZE:
-            msg = f"File exceeds {_MAX_FILE_SIZE} byte limit: {file_path}"
+        if ".git" in full.relative_to(root).parts:
+            msg = f"Git's own files are not read: {file_path}"
             raise ValueError(msg)
-        loop = asyncio.get_running_loop()
-        return await asyncio.wait_for(
-            loop.run_in_executor(None, full.read_text, "utf-8"),
+        text = await asyncio.wait_for(
+            asyncio.to_thread(read_repo_text, root, full.relative_to(root)),
             timeout=_READ_TIMEOUT,
         )
+        self._check_for_secrets(text, file_path)
+        return text
+
+    def _check_for_secrets(self, text: str, file_path: str) -> None:
+        """Raise when ``text`` gained a credential after the pre-flight scan."""
+        if self._refuse_secrets and holds_secret(text, file_path):
+            _LOG.warning("Skipped %s: it holds a credential the secret scan did not see", sanitize_untrusted(file_path))
+            msg = f"Credential found after the secret scan: {file_path}"
+            raise ValueError(msg)
 
     async def validate_repo_size(self, repo_dir: str) -> None:
         """Reject repos exceeding file count or total size limits.

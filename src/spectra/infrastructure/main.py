@@ -14,10 +14,10 @@ Dependency Injection (DI) wiring:
 
     2. **Agent factory**: ``AgentFactory`` receives the fully-decorated
        gateway and creates all 8 agents (MetaPrompter, 6 specialists,
-       CritiqueAgent). The factory pattern ensures agents are constructed
+       CritiqueAgent; ``--quick`` leaves the last one out). The factory pattern ensures agents are constructed
        consistently with the same gateway instance.
 
-    3. **Pipeline orchestration**: After cloning the repo (Stage 1: INGEST),
+    3. **Pipeline orchestration**: After cloning or opening the repo (Stage 1: INGEST),
        control is handed to ``analyze_repository()`` which runs Stages 2-5.
        Stage 6 (REPORT) is handled here via ``ReportAdapter`` or JSON output.
 
@@ -85,6 +85,7 @@ from spectra.entities.models import (
 from spectra.entities.rule_ids import SPECIALIST_RULE_IDS
 from spectra.infrastructure.agents.agent_factory import AgentFactory
 from spectra.infrastructure.agents.critique_agent import _SYSTEM_PROMPT as _CRITIQUE_PROMPT
+from spectra.infrastructure.agents.meta_prompter import _SYSTEM_PROMPT as _PLANNER_PROMPT
 from spectra.infrastructure.agents.specialist_prompts import (
     _SHARED_GUIDANCE,
     SPECIALIST_CONFIGS,
@@ -123,16 +124,18 @@ from spectra.infrastructure.receipt_signer import ReceiptSigner
 from spectra.infrastructure.redis_cache_adapter import RedisCacheAdapter
 from spectra.infrastructure.regex_secret_scanner import RegexSecretScanner
 from spectra.infrastructure.report_adapter import ReportAdapter
-from spectra.infrastructure.retry_decorator import RetryDecorator
+from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
 from spectra.infrastructure.run_resources import RunResources
 from spectra.infrastructure.tiered_cache_adapter import TieredCacheAdapter
 from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
 from spectra.use_cases.ai_lint import attach_ai_lint, lint_repository
-from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
+from spectra.use_cases.ai_lint_rules import ALL_RULES
+from spectra.use_cases.analyze_repository import CacheVersions, PipelineContext, analyze_repository
 from spectra.use_cases.identity_resolver import resolve_actor
 from spectra.use_cases.interfaces import ReportStorePort, TracerPort, is_local_path
+from spectra.use_cases.memory_payloads import MAX_ADR_EVENTS, unrecorded_adrs
 from spectra.use_cases.preflight import PreflightConfig, run_preflight
 from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
 from spectra.use_cases.source_file_selection import (
@@ -144,7 +147,7 @@ from spectra.use_cases.source_file_selection import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from spectra.use_cases.interfaces import (
         AuditPort,
@@ -192,7 +195,7 @@ def _build_agents(
     effort: the same map is bound onto ``RichProgressReporter`` so the
     terminal display reads the live config (no static ``AGENT_MODELS``
     dict that drifts whenever defaults change — see
-    ``docs/architecture/INDEX.md#ADR-013``).
+    ``docs/architecture/adr/INDEX.md``).
 
     Returns:
         ``(meta_prompter, specialists, critique_agent)``. ``critique_agent``
@@ -221,7 +224,7 @@ class _DepBundle:
     gateway: LLMGateway
 
 
-def _wire_dependencies(api_key: str) -> _DepBundle:
+def _wire_dependencies(api_key: str, rate_coordinator: RateCoordinatorPort | None = None) -> _DepBundle:
     """Build the LLM decorator chain and bundle it with the observer.
 
     Decorator chain (innermost → outermost):
@@ -236,7 +239,7 @@ def _wire_dependencies(api_key: str) -> _DepBundle:
     """
     observer = RichProgressReporter()
     adapter = AnthropicAdapter(api_key=api_key)
-    retry = RetryDecorator(adapter, max_retries=3, backoff_base=1.0)
+    retry = RetryDecorator(adapter, RetryPolicy(max_retries=3, backoff_base=1.0), rate_coordinator)
     gateway = LoggingDecorator(retry, observer=observer)
     return _DepBundle(observer=observer, adapter=adapter, gateway=gateway)
 
@@ -276,6 +279,9 @@ def _assemble_context(
         - Loads + verifies signed waivers from the workspace root.
         - Builds the cost tracker (in-memory or SQLite per max-cost flags).
     """
+    # First, because a malformed policy must stop the run before any
+    # database is opened.
+    policy = _load_policy(workspace_dir)
     # Resolve per-role configs once and bind them onto the observer so
     # the terminal display reads the live model + effort (no static
     # AGENT_MODELS dict that drifts whenever defaults change).
@@ -294,11 +300,13 @@ def _assemble_context(
         specialists=specialists,
         critique_agent=critique_agent,
         git_port=git,
+        token_port=TiktokenAdapter(),
         observer=deps.observer,
         source_files=source_files,
         cache_port=cache,
         cache_warmer=cache if isinstance(cache, TieredCacheAdapter) else None,
         cache_key_factory=_make_cache_key_factory() if cache else None,
+        cache_versions=_run_versions(agent_configs),
         force_cache_bypass=force,
         audit_port=audit_port,
         actor=actor,
@@ -306,7 +314,8 @@ def _assemble_context(
         run_id=run_id,
         waivers=active_waivers,
         expired_waivers=expired_waivers,
-        protected_rules=_load_policy(workspace_dir).forbidden_rule_ids,
+        protected_rules=policy.forbidden_rule_ids,
+        weight_overrides=policy.dimension_overrides,
         cost_tracker=cost_tracker,
         max_cost_usd=max_cost_usd,
         max_cost_per_hour=max_cost_per_hour,
@@ -319,6 +328,16 @@ def _assemble_context(
         report_url=report_url,
         memory_port=memory_port,
         agent_configs=agent_configs,
+    )
+
+
+def _run_versions(agent_configs: Mapping[AgentRole, AgentRunConfig]) -> CacheVersions:
+    """Say which models and prompts this run uses, for its history row."""
+    return CacheVersions(
+        model_versions="|".join(sorted({config.model for config in agent_configs.values()})),
+        prompt_versions=_composite_prompt_versions(),
+        schema_version=SCHEMA_VERSION,
+        spectra_version=_SPECTRA_VERSION,
     )
 
 
@@ -379,8 +398,8 @@ async def _safe_ingest_adrs_at_root(
     ADR titles reach the planner's prompt, so only files that passed the
     pre-flight ignore rules and secret scan (``codebase.file_tree``) count.
 
-    Idempotent — re-running on the same workspace is an ``INSERT OR IGNORE``
-    no-op per the adapter contract. Failures degrade silently; the scan
+    Idempotent: an ADR is deposited only when its newest recorded version differs.
+    Failures degrade silently; the scan
     continues without ADR context rather than aborting.
     """
     if memory_port is None:
@@ -388,9 +407,9 @@ async def _safe_ingest_adrs_at_root(
     try:
         approved = frozenset(Path(path).as_posix() for path in codebase.file_tree)
         events = scan_adrs(workspace=Path(codebase.local_path), repo_url=codebase.repo_url, actor=actor_name)
-        for event in events:
-            if event.payload.get("adr_path") not in approved:
-                continue
+        found = [event for event in events if event.payload.get("adr_path") in approved]
+        recorded = await memory_port.query_events(kind="adr_ingested", limit=MAX_ADR_EVENTS)
+        for event in unrecorded_adrs(found, recorded):
             try:
                 await memory_port.append_event(event)
             except Exception as exc:
@@ -467,8 +486,8 @@ async def _ingest_workspace(
     observer.on_stage_complete("INGEST", f"{len(file_tree)} files indexed")
 
     # Stage 1.5: PREFLIGHT — honor .gitignore + .spectraignore, then secret scan.
-    # Filtered tree is the canonical input to every downstream stage so
-    # an excluded path can never leak into a prompt or the cache key.
+    # Only files left in the tree reach a prompt or the cache key. The ai-lint
+    # scan is the exception: it reads its own files and sends them nowhere.
     file_tree = _run_preflight_stage(
         workspace_dir,
         file_tree,
@@ -596,14 +615,14 @@ async def _run_analysis(
         msg = "ANTHROPIC_API_KEY environment variable is required"
         raise RuntimeError(msg)
 
-    git = GitAdapter()
+    git = GitAdapter(refuse_secrets=not allow_secrets)
     report_renderer = ReportAdapter()
     async with RunResources() as resources:
-        deps = _wire_dependencies(api_key)
+        rate_coordinator = resources.own(_build_rate_coordinator(rate_limit_rpm, rate_coordinator_url))
+        deps = _wire_dependencies(api_key, rate_coordinator)
         resources.defer(deps.adapter.close)
         cache = resources.own(_provision_cache(no_cache=no_cache, cache_remote=cache_remote))
         tracer = _build_tracer(otel_endpoint, team)
-        rate_coordinator = resources.own(_build_rate_coordinator(rate_limit_rpm, rate_coordinator_url))
         notifier = _build_notifier_safe(notify_webhook)
         workspace_dir, owns_workspace = _allocate_workspace(repo_url)
         if owns_workspace:
@@ -657,7 +676,7 @@ async def _run_analysis(
             rate_coordinator=rate_coordinator,
             notifier=notifier,
             drift_alert_enabled=not no_drift_alert,
-            report_url=output_path,
+            report_url=_run_page_url(),
             memory_port=memory_port,
         )
         report = await _run_and_stamp(ctx, classification, run_id)
@@ -724,6 +743,7 @@ def _load_policy(workspace_dir: str) -> Policy:
 def _warn_unknown_rules(policy: Policy) -> None:
     """Say when a forbidden rule can never match a finding."""
     known = {INJECTION_RULE_ID, *(name for names in SPECIALIST_RULE_IDS.values() for name in names)}
+    known |= {rule.rule_id for rule in ALL_RULES}
     unknown = sorted(set(policy.forbidden_rule_ids) - known)
     if unknown:
         logging.getLogger("spectra.policy").warning("forbidden_rule_ids has unknown rules: %s", ", ".join(unknown))
@@ -814,11 +834,13 @@ def _build_rate_coordinator(
 
     Selection rules:
         - ``rate_limit_rpm is None``     → no coordinator (fast path).
-        - ``coordinator_url`` starts with ``redis://`` → ``RedisRateAdapter``.
-        - Anything else (or unset)       → ``InMemoryRateAdapter``.
+        - ``coordinator_url`` is a ``redis://``, ``rediss://`` (TLS) or
+          ``unix://`` address → ``RedisRateAdapter``.
+        - Unset or ``inmemory`` → ``InMemoryRateAdapter``.
+        - Anything else → ``InMemoryRateAdapter``, with a warning.
 
     Returns ``None`` when no rate cap is configured so the orchestrator
-    short-circuits ``_gate_rate`` entirely. A misconfigured Redis URL
+    short-circuits ``gate_rate`` entirely. A misconfigured Redis URL
     (auth failure, DNS) does NOT abort here — the adapter degrades to
     its in-process fallback at first ``acquire`` (SPEC-010).
 
@@ -832,8 +854,13 @@ def _build_rate_coordinator(
     """
     if rate_limit_rpm is None:
         return None
-    if coordinator_url and coordinator_url.startswith("redis://"):
+    if coordinator_url and coordinator_url.startswith(("redis://", "rediss://", "unix://")):
         return _build_redis_rate_coordinator(rate_limit_rpm, coordinator_url)
+    if coordinator_url and coordinator_url != "inmemory":
+        logging.getLogger("spectra.rate").warning(
+            "Rate coordinator address not recognised: use redis://, rediss://, unix:// or inmemory; "
+            "only this run's own requests are limited"
+        )
     from spectra.infrastructure.inmemory_rate_adapter import InMemoryRateAdapter
 
     return InMemoryRateAdapter(rate_per_minute=rate_limit_rpm)
@@ -889,11 +916,10 @@ def _provision_cache(
     local = _build_cache_adapter()
     if local is None:
         return None
-    cache = _build_cache_with_remote(
-        remote_url=_resolve_cache_remote_url(cache_remote),
-        local=local,
-        secret=_resolve_cache_secret(),
-    )
+    remote_url = _resolve_cache_remote_url(cache_remote)
+    # Only the remote layer needs the secret here; the local cache has its own.
+    secret = _resolve_cache_secret() if remote_url else None
+    cache = _build_cache_with_remote(remote_url=remote_url, local=local, secret=secret)
     _bind_cache_run_context(cache)
     return cache
 
@@ -958,6 +984,8 @@ def _build_cache_adapter() -> SqliteCacheAdapter | None:
             "Legacy cache.db removed; new per-user cache will be cold-warmed",
         )
     secret = _resolve_cache_secret()
+    if secret is None:
+        return None
     try:
         return SqliteCacheAdapter(db_path=usable_cache_path(), secret=secret)
     except AgentError as exc:
@@ -968,18 +996,21 @@ def _build_cache_adapter() -> SqliteCacheAdapter | None:
         return None
 
 
+def _keyring_account() -> str:
+    """Name this user's keyring entry; Windows has no UID but a keyring per user."""
+    geteuid = getattr(os, "geteuid", None)
+    return "win" if geteuid is None else str(geteuid())
+
+
 def _resolve_cache_secret() -> CacheSecret | None:
     """Fetch the per-user HMAC secret from the OS keyring; degrade to None."""
-    geteuid = getattr(os, "geteuid", None)
-    if geteuid is None:
-        # Windows: per-user file isolation degraded; secret unavailable.
-        return None
-    uid = str(geteuid())
+    uid = _keyring_account()
     try:
         return KeyringSecretAdapter(uid=uid).get()
     except AgentError as exc:
         logging.getLogger("spectra").warning(
-            "Cache MAC disabled (%s); keyring unavailable for UID %s",
+            "Cache disabled (%s): no system keyring for user %s, so cached results "
+            "could not be protected; analysis runs without a cache",
             exc.error.code,
             uid,
         )
@@ -1003,15 +1034,16 @@ def _shred_cache_and_keys() -> Path:
     Returns the cache path that was shredded. Composes two destructive
     primitives (file shred + keyring entry deletion) so the CLI keeps
     a single ``shred_executor`` setter and never touches infrastructure.
-    Raises SPEC-010 when the keys stay behind, so the command cannot report
-    a shred that did not happen.
+    Raises SPEC-010 when the keys stay behind, or OSError when a file does,
+    so the command cannot report a shred that did not happen.
     """
     db_path, plain_path = all_cache_paths()
     shred_cache_file(plain_path, passes=3)
     shred_cache_file(db_path, passes=3)
-    geteuid = getattr(os, "geteuid", None)
-    if geteuid is not None:
-        KeyringSecretAdapter(uid=str(geteuid())).shred()
+    KeyringSecretAdapter(uid=_keyring_account()).shred()
+    left = [path for path in (plain_path, db_path) if path.exists()]
+    if left:
+        raise OSError(f"could not delete {left[0]}")
     return db_path
 
 
@@ -1087,6 +1119,7 @@ def _composite_prompt_versions() -> str:
         digest.update(role.encode("utf-8"))
         digest.update(SPECIALIST_CONFIGS[role][2].encode("utf-8"))
     digest.update(_CRITIQUE_PROMPT.encode("utf-8"))
+    digest.update(_PLANNER_PROMPT.encode("utf-8"))
     return digest.hexdigest()
 
 
@@ -1175,6 +1208,18 @@ def _allocate_workspace(source: str) -> tuple[str, bool]:
     workspace = tempfile.mkdtemp(prefix="spectra-")
     os.chmod(workspace, 0o700)
     return workspace, True
+
+
+def _run_page_url() -> str | None:
+    """Return the web page of this GitHub Actions run, for the link in alerts.
+
+    Elsewhere there is none: the report is a file on this machine, and its
+    path is no use to the people in the channel.
+    """
+    server, repo, run = (os.environ.get(f"GITHUB_{name}", "") for name in ("SERVER_URL", "REPOSITORY", "RUN_ID"))
+    if not (server.startswith("https://") and repo and run.isdigit()):
+        return None
+    return f"{server}/{repo}/actions/runs/{run}"
 
 
 def _derive_repo_name(source: str, workspace_dir: str) -> str:
@@ -1383,7 +1428,7 @@ def _provision_history_store() -> ReportStorePort:
     if backend == "postgres":
         url = os.environ.get(_HISTORY_POSTGRES_URL_ENV, "").strip()
         if not url:
-            msg = "SPECTRA_POSTGRES_URL is required when --history-backend postgres"
+            msg = "SPECTRA_POSTGRES_URL is required when SPECTRA_HISTORY_BACKEND=postgres"
             raise RuntimeError(msg)
         pool = build_pool(url)
         return PostgresReportStoreAdapter(pool=pool)
@@ -1411,7 +1456,7 @@ def _apply_history_migrations() -> tuple[str, ...]:
     if backend == "postgres":
         url = os.environ.get(_HISTORY_POSTGRES_URL_ENV, "").strip()
         if not url:
-            msg = "SPECTRA_POSTGRES_URL is required when --history-backend postgres"
+            msg = "SPECTRA_POSTGRES_URL is required when SPECTRA_HISTORY_BACKEND=postgres"
             raise RuntimeError(msg)
         pool = build_pool(url)
         return apply_postgres_migrations(pool=pool)
@@ -1437,13 +1482,14 @@ def _provision_portfolio_registry() -> RepoRegistryPort:
 def _portfolio_analyzer(repo_url: str) -> Awaitable[AnalysisReport]:
     """Adapt ``_run_analysis`` to the single-arg shape ``portfolio scan`` expects.
 
-    Output filename is derived from the repo's last URL segment so
-    multiple repos in one portfolio scan don't overwrite each other.
+    The file name holds the repo's last URL segment and a hash of the whole
+    address: two owners can both have a repo called ``api``.
     Defaults match a typical portfolio overnight run: HTML output,
     confidential classification, full pipeline (no ``--quick``).
     """
     repo_name = repo_url.rstrip("/").split("/")[-1].removesuffix(".git") or "repo"
-    output_path = f"spectra-{repo_name}.html"
+    address = blake2b(repo_url.encode("utf-8", "replace"), digest_size=4).hexdigest()
+    output_path = f"spectra-{repo_name}-{address}.html"
     return _run_analysis(
         repo_url=repo_url,
         output_path=output_path,

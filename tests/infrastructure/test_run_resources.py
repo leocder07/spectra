@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from spectra.entities.errors import AgentError
 from spectra.infrastructure.main import _run_analysis
 from spectra.infrastructure.run_resources import RunResources
 
@@ -92,8 +91,7 @@ class TestRunAnalysisCleanup:
         (root / "app.py").write_text("print('hi')\n")
         return root
 
-    async def test_a_malformed_policy_leaves_nothing_open(self, repo: Path) -> None:
-        (repo / ".spectra-policy.yml").write_text("no_such_setting: 1\n")
+    async def test_a_late_setup_failure_leaves_nothing_open(self, repo: Path) -> None:
         store, tracker, cache, coordinator = MagicMock(), MagicMock(), MagicMock(), MagicMock()
         for closable in (store, tracker, cache):
             del closable.aclose
@@ -106,7 +104,8 @@ class TestRunAnalysisCleanup:
             patch(f"{main}._build_rate_coordinator", return_value=coordinator),
             patch(f"{main}._provision_history_store_safe", return_value=store),
             patch(f"{main}._build_cost_tracker", return_value=tracker),
-            pytest.raises(AgentError, match="SPEC-012"),
+            patch(f"{main}.PipelineContext", side_effect=RuntimeError("bad wiring")),
+            pytest.raises(RuntimeError, match="bad wiring"),
         ):
             await _run_analysis(str(repo), str(repo.parent / "out.html"), no_memory=True)
 
