@@ -6,6 +6,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -137,3 +138,17 @@ def test_the_size_walk_stops_when_the_time_is_up(tmp_path: Path) -> None:
         git_clone._is_larger_than(tmp_path, 1000, check)
 
     assert len(calls) == 2
+
+
+def test_server_text_cannot_steer_the_terminal() -> None:
+    shown = git_clone._last_words(b"remote: \x1b[2Jgone\r\nfatal: \xc2\x9b31m https://me:pw@host/x\n")
+    assert shown == "remote: ?[2Jgone fatal: ?31m https://host/x"
+
+
+def test_windows_ends_the_helpers_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    commands: list[list[str]] = []
+    monkeypatch.setattr(git_clone.subprocess, "run", lambda command, **_: commands.append(command))
+    process = MagicMock(pid=42)
+    git_clone._kill_tree(process)
+    assert commands == [["taskkill", "/F", "/T", "/PID", "42"]]
+    process.kill.assert_called_once()

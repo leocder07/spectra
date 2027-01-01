@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import suppress
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -123,8 +124,20 @@ def _end(process: subprocess.Popen[bytes]) -> None:
         if os.name == "posix":
             os.killpg(process.pid, signal.SIGKILL)
         else:
-            process.kill()
+            _kill_tree(process)
     process.wait()
+
+
+def _kill_tree(process: subprocess.Popen[bytes]) -> None:
+    """Windows has no process groups: end git's helpers by their parent, then git."""
+    with suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(  # noqa: S603 — no shell; the only argument from outside is a number
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],  # noqa: S607 — part of Windows
+            capture_output=True,
+            timeout=_DRAIN_SECONDS,
+            check=False,
+        )
+    process.kill()
 
 
 def _is_larger_than(folder: Path, limit: int, check: Callable[[], None]) -> bool:
@@ -163,9 +176,13 @@ def _hardened_env(home: str) -> dict[str, str]:
 
 
 def _last_words(output: bytes) -> str:
-    """Return the end of git's error text, without a login that was in the URL."""
-    text = output.decode("utf-8", errors="replace").strip()
-    return _LOGIN_IN_URL.sub("://", text)[-_MAX_ERROR_CHARS:]
+    """Return the end of git's error text on one line, without a login that was in the URL.
+
+    Part of the text comes from the server, so nothing in it may steer the terminal.
+    """
+    text = " ".join(output.decode("utf-8", errors="replace").split())
+    shown = "".join(char if char.isprintable() else "?" for char in text)
+    return _LOGIN_IN_URL.sub("://", shown)[-_MAX_ERROR_CHARS:]
 
 
 __all__ = ["CloneError", "clone_shallow"]
