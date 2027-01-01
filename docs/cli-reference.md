@@ -111,9 +111,8 @@ Spectra writes a SQLite cache to `${XDG_CACHE_HOME:-~/.cache}/spectra/$UID/cache
 > **At-rest encryption is optional.** The default install uses plain SQLite
 > plus the per-row HMAC, and prints one WARN at startup. To encrypt cache
 > contents with SQLCipher (AES-256), install the extra:
-> `pip install "spectra-ai[encryption]"`. It pulls `pysqlcipher3`, which
-> builds against `libsqlcipher`: run `brew install sqlcipher` on macOS or
-> `apt-get install libsqlcipher-dev` on Debian/Ubuntu first.
+> `pip install "spectra-ai[encryption]"`. Its `sqlcipher3` package includes
+> SQLCipher, so there is nothing else to install on Linux, macOS or Windows.
 
 | Subcommand | What it does |
 |------------|--------------|
