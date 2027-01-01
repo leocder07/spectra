@@ -297,6 +297,7 @@ def _assemble_context(
         specialists=specialists,
         critique_agent=critique_agent,
         git_port=git,
+        token_port=TiktokenAdapter(),
         observer=deps.observer,
         source_files=source_files,
         cache_port=cache,

@@ -17,7 +17,7 @@ from spectra.entities.models import (
     ScoreCard,
     score_to_grade,
 )
-from spectra.infrastructure import tiktoken_adapter
+from spectra.infrastructure import first_run_lock, tiktoken_adapter
 
 
 def _tiktoken_data_available() -> bool:
@@ -50,6 +50,13 @@ def _byte_level_encoding(name: str) -> tiktoken.Encoding:
         mergeable_ranks={bytes([i]): i for i in range(256)},
         special_tokens={},
     )
+
+
+@pytest.fixture(autouse=True)
+def _own_first_run_lock(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the lock file of tests that create a key out of the user's own cache folder."""
+    folder = tmp_path_factory.getbasetemp() / "first-run"
+    monkeypatch.setattr(first_run_lock, "default_cache_path", lambda: folder / "cache.db")
 
 
 @pytest.fixture(autouse=True)

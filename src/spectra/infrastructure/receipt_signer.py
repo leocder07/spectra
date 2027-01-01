@@ -29,6 +29,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.entities.audit import new_event_id
 from spectra.entities.receipt import ScanReceipt, compute_report_hash
+from spectra.infrastructure.first_run_lock import first_run_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -164,12 +165,16 @@ class ReceiptSigner:
         """Load the stored keypair or mint a fresh one."""
         key = self._keystore.load_private_key()
         if key is None:
-            fresh = Ed25519PrivateKey.generate()
-            self._keystore.save_private_key(fresh)
-            # Another first run may have stored its key meanwhile; use the kept one.
-            key = self._keystore.load_private_key() or fresh
+            with first_run_lock():
+                key = self._keystore.load_private_key() or self._mint()
         self._publish(key.public_key())
         return key
+
+    def _mint(self) -> Ed25519PrivateKey:
+        """Save a new key and return the one the store kept."""
+        fresh = Ed25519PrivateKey.generate()
+        self._keystore.save_private_key(fresh)
+        return self._keystore.load_private_key() or fresh
 
     def _publish(self, public_key: Ed25519PublicKey) -> None:
         """Write the public key when the file is missing or holds another key.
