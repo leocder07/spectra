@@ -129,6 +129,7 @@ from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
 from spectra.use_cases.ai_lint import attach_ai_lint, lint_repository
+from spectra.use_cases.ai_lint_rules import ALL_RULES
 from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
 from spectra.use_cases.identity_resolver import resolve_actor
 from spectra.use_cases.interfaces import ReportStorePort, TracerPort, is_local_path
@@ -723,6 +724,7 @@ def _load_policy(workspace_dir: str) -> Policy:
 def _warn_unknown_rules(policy: Policy) -> None:
     """Say when a forbidden rule can never match a finding."""
     known = {INJECTION_RULE_ID, *(name for names in SPECIALIST_RULE_IDS.values() for name in names)}
+    known |= {rule.rule_id for rule in ALL_RULES}
     unknown = sorted(set(policy.forbidden_rule_ids) - known)
     if unknown:
         logging.getLogger("spectra.policy").warning("forbidden_rule_ids has unknown rules: %s", ", ".join(unknown))
