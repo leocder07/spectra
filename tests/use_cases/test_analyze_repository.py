@@ -28,6 +28,7 @@ from spectra.use_cases.analyze_repository import (
     PipelineContext,
     _apply_critique,
     _build_source_context,
+    _compute_active_weights,
     _compute_scorecard,
     _estimate_score,
     _extract_cross_cutting_insights,
@@ -392,13 +393,20 @@ class TestEstimateScore:
 
 
 class TestComputeScorecard:
+    def test_policy_weights_replace_the_defaults(self):
+        weights = _compute_active_weights([], {"security": 3.0, "documentation": 0.0})
+        shares = {d.dimension: d.weight for d in _compute_scorecard((), weights).dimensions}
+        assert shares["documentation"] == 0
+        assert shares["security"] == 0.822  # 3.0 of 3.65
+        assert shares["architecture"] == 0.068
+
     def test_no_findings_all_dimensions(self):
-        card = _compute_scorecard((), [])
+        card = _compute_scorecard((), _compute_active_weights([]))
         assert len(card.dimensions) == 6
         assert card.overall_score > 0
 
     def test_with_failed_roles(self):
-        card = _compute_scorecard((), ["architecture"])
+        card = _compute_scorecard((), _compute_active_weights(["architecture"]))
         dims = {d.dimension for d in card.dimensions}
         assert "architecture" not in dims
         assert len(card.dimensions) == 5
@@ -408,10 +416,10 @@ class TestComputeScorecard:
         roles = ["architecture", "security", "quality", "documentation", "dependency", "performance"]
         for count in range(len(roles)):
             for failed in combinations(roles, count):
-                assert _compute_scorecard((), list(failed)).overall_score == 100.0
+                assert _compute_scorecard((), _compute_active_weights(list(failed))).overall_score == 100.0
 
     def test_weights_rebalanced(self):
-        card = _compute_scorecard((), ["architecture"])
+        card = _compute_scorecard((), _compute_active_weights(["architecture"]))
         total_weight = sum(d.weight for d in card.dimensions)
         assert abs(total_weight - 1.0) < 0.01
 
@@ -420,7 +428,7 @@ class TestComputeScorecard:
             _finding("security", "high", line=1),
             _finding("security", "medium", line=2),
         )
-        card = _compute_scorecard(findings, [])
+        card = _compute_scorecard(findings, _compute_active_weights([]))
         sec_dim = next(d for d in card.dimensions if d.dimension == "security")
         assert sec_dim.findings_count == 2
 
@@ -1278,12 +1286,12 @@ class TestEstimateScoreEdgeCases:
 class TestComputeScorecardEdgeCases:
     def test_all_roles_failed(self):
         failed = ["architecture", "security", "quality", "documentation", "dependency", "performance"]
-        card = _compute_scorecard((), failed)
+        card = _compute_scorecard((), _compute_active_weights(failed))
         assert len(card.dimensions) == 0
 
     def test_single_dimension_remaining(self):
         failed = ["architecture", "quality", "documentation", "dependency", "performance"]
-        card = _compute_scorecard((), failed)
+        card = _compute_scorecard((), _compute_active_weights(failed))
         assert len(card.dimensions) == 1
         assert card.dimensions[0].dimension == "security"
 
@@ -1296,7 +1304,7 @@ class TestComputeScorecardEdgeCases:
             raw_response="{}",
             dimension_score=90.0,
         )
-        card = _compute_scorecard((), [], agent_outputs=[output])
+        card = _compute_scorecard((), _compute_active_weights([]), agent_outputs=[output])
         sec_dim = next(d for d in card.dimensions if d.dimension == "security")
         # Should blend llm_score with penalty score
         assert sec_dim.score > 0

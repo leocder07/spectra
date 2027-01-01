@@ -44,6 +44,8 @@ Regions and retention are in
   after the upgrade alerts once about all of them.
 - Portfolio report file names end with a short code, so two repositories with the
   same name no longer overwrite each other's report.
+- `dimension_overrides` in `.spectra-policy.yml` now changes the score. It was
+  read and checked, but never applied. If your policy sets it, your grade can move.
 
 ### Fixed
 - **`spectra history` finds scans by URL.** `history latest`, `history trend`,
@@ -70,6 +72,12 @@ Regions and retention are in
 - Traces, audit events and logs no longer hold error text or private addresses.
 - The shared rate limit uses the Redis server's clock, also counts the planner, the
   critique and retries, and stops waiting after 10 minutes.
+- Scans also read up to 10 files that the planner asks for. They were left out before.
+- The Action does not upload SARIF when an agent failed, because GitHub would close
+  the alerts of the missing dimension. A PR comment from an earlier commit is
+  marked out of date when the latest run did not finish.
+- Postgres history is stored in UTC whatever the server's time zone. Run
+  `spectra history migrate` once to correct the times of older scans.
 
 ## [0.9.7] - 2027-01-01
 

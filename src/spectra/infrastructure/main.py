@@ -85,6 +85,7 @@ from spectra.entities.models import (
 from spectra.entities.rule_ids import SPECIALIST_RULE_IDS
 from spectra.infrastructure.agents.agent_factory import AgentFactory
 from spectra.infrastructure.agents.critique_agent import _SYSTEM_PROMPT as _CRITIQUE_PROMPT
+from spectra.infrastructure.agents.meta_prompter import _SYSTEM_PROMPT as _PLANNER_PROMPT
 from spectra.infrastructure.agents.specialist_prompts import (
     _SHARED_GUIDANCE,
     SPECIALIST_CONFIGS,
@@ -299,6 +300,7 @@ def _assemble_context(
         specialists=specialists,
         critique_agent=critique_agent,
         git_port=git,
+        token_port=TiktokenAdapter(),
         observer=deps.observer,
         source_files=source_files,
         cache_port=cache,
@@ -313,6 +315,7 @@ def _assemble_context(
         waivers=active_waivers,
         expired_waivers=expired_waivers,
         protected_rules=policy.forbidden_rule_ids,
+        weight_overrides=policy.dimension_overrides,
         cost_tracker=cost_tracker,
         max_cost_usd=max_cost_usd,
         max_cost_per_hour=max_cost_per_hour,
@@ -1152,6 +1155,7 @@ def _composite_prompt_versions() -> str:
         digest.update(role.encode("utf-8"))
         digest.update(SPECIALIST_CONFIGS[role][2].encode("utf-8"))
     digest.update(_CRITIQUE_PROMPT.encode("utf-8"))
+    digest.update(_PLANNER_PROMPT.encode("utf-8"))
     return digest.hexdigest()
 
 

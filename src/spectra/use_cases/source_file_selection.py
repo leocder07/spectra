@@ -33,6 +33,10 @@ from __future__ import annotations
 
 from itertools import zip_longest
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 # Public caps — callers in the composition root layer enforce them
 # against the ranked output (file-count cap on slicing, token cap as
@@ -42,6 +46,8 @@ MAX_HEURISTIC_TOKENS: int = 100_000
 # Slots kept for deploy and CI files, which would otherwise come after all code
 # and never be read on a large repository.
 MAX_OPS_FILES: int = 5
+# Files the plan may add on top of the ranking. They push out the lowest-ranked.
+MAX_PLANNED_FILES: int = 10
 # About 10K tokens. A longer README must not crowd out the source code.
 MAX_README_CHARS: int = 40_000
 
@@ -178,6 +184,52 @@ def prioritize_source_files(file_tree: list[str]) -> list[str]:
     return _with_ops_files(head, tiers[2] + tiers[3], _pick_ops_files(file_tree))
 
 
+def add_planned_files(
+    ranked: dict[str, str],
+    planned: dict[str, str],
+    count: Callable[[str], int] | None = None,
+) -> dict[str, str]:
+    """Add the files the plan asked for, dropping the lowest-ranked to make room.
+
+    The result keeps to ``MAX_HEURISTIC_FILES`` and ``MAX_HEURISTIC_TOKENS``.
+
+    Args:
+        ranked: Files already loaded, best first.
+        planned: Files the plan asked for. Those also in ``ranked`` are kept.
+            New ones get at most half of the tokens.
+        count: Counts the tokens of a text. Without it, they are estimated.
+    """
+    sizes = {path: (count or _estimate_tokens)(text) for path, text in (planned | ranked).items()}
+    extra = _pick_extra({path: text for path, text in planned.items() if path not in ranked}, sizes)
+    kept = dict(ranked)
+    droppable = [path for path in ranked if path not in planned]
+    while droppable and _too_much(kept | extra, sizes):
+        del kept[droppable.pop()]
+    while extra and _too_much(kept | extra, sizes):
+        extra.popitem()
+    return kept | extra
+
+
+def _pick_extra(wanted: dict[str, str], sizes: dict[str, int]) -> dict[str, str]:
+    """Take up to ``MAX_PLANNED_FILES`` files that fit half of the token cap."""
+    extra: dict[str, str] = {}
+    room = MAX_HEURISTIC_TOKENS // 2
+    for path, text in wanted.items():
+        if len(extra) < MAX_PLANNED_FILES and sizes[path] <= room:
+            extra[path] = text
+            room -= sizes[path]
+    return extra
+
+
+def _too_much(files: dict[str, str], sizes: dict[str, int]) -> bool:
+    return len(files) > MAX_HEURISTIC_FILES or sum(sizes[path] for path in files) > MAX_HEURISTIC_TOKENS
+
+
+def _estimate_tokens(text: str) -> int:
+    """Count high: two bytes of UTF-8 per token."""
+    return len(text.encode("utf-8", "replace")) // 2 + 1
+
+
 def _with_ops_files(head: list[str], source: list[str], ops: list[str]) -> list[str]:
     """Put ``ops`` after ``head``, but always inside the files that get read."""
     ranked = head + source
@@ -189,7 +241,9 @@ __all__ = [
     "MAX_HEURISTIC_FILES",
     "MAX_HEURISTIC_TOKENS",
     "MAX_OPS_FILES",
+    "MAX_PLANNED_FILES",
     "MAX_README_CHARS",
+    "add_planned_files",
     "is_ops_file",
     "is_root_readme",
     "prioritize_source_files",

@@ -62,7 +62,7 @@ def build_sarif(report: AnalysisReport) -> dict[str, object]:
     rules = ai_rules if is_public else [*_finding_rules(report), *ai_rules]
     run = {
         "tool": _sarif_tool(rules),
-        "invocations": [_sarif_invocation()],
+        "invocations": [_sarif_invocation(report)],
         "results": [] if is_public else [*_sarif_results(report), *ai_results],
         "properties": _sarif_run_properties(report),
     }
@@ -82,10 +82,15 @@ def _sarif_tool(rules: list[dict[str, object]]) -> dict[str, object]:
     }
 
 
-def _sarif_invocation() -> dict[str, object]:
-    """Record a successful run that carries the disclaimer."""
+def _sarif_invocation(report: AnalysisReport) -> dict[str, object]:
+    """Record whether every dimension was checked, plus the disclaimer.
+
+    The Action does not upload an unfinished run: code scanning would close
+    the alerts of every dimension that is missing from the file.
+    """
+    complete = not (report.is_degraded or report.degraded_dimensions)
     return {
-        "executionSuccessful": True,
+        "executionSuccessful": complete,
         "toolExecutionNotifications": [_sarif_disclaimer_notification()],
     }
 

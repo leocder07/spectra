@@ -9,11 +9,11 @@ everything that varies per run is composed here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import blake2b
 from typing import TYPE_CHECKING
 
-from spectra.entities.enums import AgentRole
+from spectra.entities.enums import AgentRole, Dimension
 from spectra.entities.models import AgentRunConfig, BatchPrompt, Finding
 
 if TYPE_CHECKING:
@@ -34,6 +34,7 @@ class ReportInputs:
         waived: Finding signatures suppressed by active waivers.
         expired: Finding signatures whose waivers have expired.
         protected_rules: Rules an ignore comment cannot hide.
+        weights: Dimension weights the policy overrides.
     """
 
     file_tree: tuple[str, ...]
@@ -42,6 +43,7 @@ class ReportInputs:
     waived: tuple[str, ...] = ()
     expired: tuple[str, ...] = ()
     protected_rules: tuple[str, ...] = ()
+    weights: Mapping[Dimension, float] = field(default_factory=dict)
 
 
 def report_signature(inputs: ReportInputs) -> str:
@@ -52,6 +54,7 @@ def report_signature(inputs: ReportInputs) -> str:
     parts += [f"waived:{sig}" for sig in sorted(inputs.waived)]
     parts += [f"expired:{sig}" for sig in sorted(inputs.expired)]
     parts += [f"protected:{rule}" for rule in sorted(inputs.protected_rules)]
+    parts += [f"weight:{dim}={weight}" for dim, weight in sorted(inputs.weights.items())]
     return _digest(parts, size=16)
 
 
