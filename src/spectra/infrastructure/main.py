@@ -133,7 +133,7 @@ from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
 from spectra.use_cases.ai_lint import attach_ai_lint, lint_repository
 from spectra.use_cases.ai_lint_rules import ALL_RULES
-from spectra.use_cases.analyze_repository import CacheVersions, PipelineContext, analyze_repository
+from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
 from spectra.use_cases.identity_resolver import resolve_actor
 from spectra.use_cases.interfaces import ReportStorePort, TracerPort, is_local_path
 from spectra.use_cases.memory_payloads import MAX_ADR_EVENTS, unrecorded_adrs
@@ -148,7 +148,7 @@ from spectra.use_cases.source_file_selection import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable
 
     from spectra.use_cases.interfaces import (
         AuditPort,
@@ -299,7 +299,6 @@ def _assemble_context(
         cache_port=cache,
         cache_warmer=cache if isinstance(cache, TieredCacheAdapter) else None,
         cache_key_factory=_make_cache_key_factory() if cache else None,
-        cache_versions=_run_versions(agent_configs),
         force_cache_bypass=options.force,
         audit_port=audit_port,
         actor=actor,
@@ -321,16 +320,7 @@ def _assemble_context(
         report_url=_run_page_url(),
         memory_port=memory_port,
         agent_configs=agent_configs,
-    )
-
-
-def _run_versions(agent_configs: Mapping[AgentRole, AgentRunConfig]) -> CacheVersions:
-    """Say which models and prompts this run uses, for its history row."""
-    return CacheVersions(
-        model_versions="|".join(sorted({config.model for config in agent_configs.values()})),
         prompt_versions=_composite_prompt_versions(),
-        schema_version=SCHEMA_VERSION,
-        spectra_version=_SPECTRA_VERSION,
     )
 
 
