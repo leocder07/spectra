@@ -274,6 +274,9 @@ def _assemble_context(
         - Loads + verifies signed waivers from the workspace root.
         - Builds the cost tracker (in-memory or SQLite per max-cost flags).
     """
+    # First, because a malformed policy must stop the run before any
+    # database is opened.
+    policy = _load_policy(workspace_dir)
     # Resolve per-role configs once and bind them onto the observer so
     # the terminal display reads the live model + effort (no static
     # AGENT_MODELS dict that drifts whenever defaults change).
@@ -304,7 +307,7 @@ def _assemble_context(
         run_id=run_id,
         waivers=active_waivers,
         expired_waivers=expired_waivers,
-        protected_rules=_load_policy(workspace_dir).forbidden_rule_ids,
+        protected_rules=policy.forbidden_rule_ids,
         cost_tracker=cost_tracker,
         max_cost_usd=max_cost_usd,
         max_cost_per_hour=max_cost_per_hour,
