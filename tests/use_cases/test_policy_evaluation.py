@@ -242,3 +242,11 @@ class TestForbiddenAiLintRules:
         unrelated = Policy(severity_gate="none", forbidden_rule_ids=("hardcoded-secret",))
         assert "did not run" in evaluate_policy(named, report)[0].message
         assert evaluate_policy(unrelated, report) == ()
+
+    def test_an_unread_file_fails_only_when_a_rule_is_named(self) -> None:
+        unread = self._scan().findings[0].model_copy(update={"rule_id": "ai-lint-unreadable"})
+        report = _report().model_copy(update={"ai_lint": AgentScanReport(findings=(unread,), files_scanned=1)})
+        named = Policy(severity_gate="none", forbidden_rule_ids=(self.RULE,))
+        unrelated = Policy(severity_gate="none", forbidden_rule_ids=("hardcoded-secret",))
+        assert "could not check .github/workflows/triage.yml" in evaluate_policy(named, report)[0].message
+        assert evaluate_policy(unrelated, report) == ()
