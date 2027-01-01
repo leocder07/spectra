@@ -61,21 +61,19 @@ if TYPE_CHECKING:
 
 # ── SQLCipher backend selection (Roadmap #13) ─────────────────
 #
-# pysqlcipher3 ships SQLCipher-flavoured ``sqlite3`` API symbols. When
-# unavailable (no system libsqlcipher, Windows wheel gap, etc.) we fall
-# back to the stdlib ``sqlite3`` module + log SPEC-010 once. The cache
-# still works; HMAC still authenticates; only at-rest encryption is
-# disabled. This degradation is documented in CHANGELOG and surfaced
-# by ``spectra cache doctor`` so users see it.
+# sqlcipher3 ships SQLCipher-flavoured ``sqlite3`` API symbols, with wheels
+# for Linux, macOS and Windows. When it is not installed we fall back to the
+# stdlib ``sqlite3`` module and log SPEC-010 once. The cache still works and
+# the HMAC still authenticates; only at-rest encryption is off.
 
 try:
-    from pysqlcipher3 import dbapi2 as _sqlcipher
+    from sqlcipher3 import dbapi2 as _sqlcipher
 except ImportError:  # pragma: no cover — exercised on platforms without SQLCipher
     _sqlcipher = None  # type: ignore[assignment, unused-ignore]
 
 
 def is_sqlcipher_available() -> bool:
-    """Return True when ``pysqlcipher3`` imports cleanly on this platform.
+    """Return True when ``sqlcipher3`` imports cleanly on this platform.
 
     Used by ``spectra cache doctor`` and the test suite's xfail marker so
     CI without SQLCipher still passes the rest of the cache tests.
@@ -244,7 +242,7 @@ def _spec_010(cause: BaseException, *, detail: str | None = None) -> AgentError:
 
 _DOWNGRADE_SHRED_ENV = "SPECTRA_SHRED_ON_DOWNGRADE"
 _DOWNGRADE_DETAIL = (
-    "cache file appears encrypted (no SQLite magic header) but pysqlcipher3 "
+    "cache file appears encrypted (no SQLite magic header) but sqlcipher3 "
     "is unavailable — likely an upgrade from a prior install that included "
     "the [encryption] extra. Either reinstall with the extra "
     '(pip install "spectra-ai[encryption]") to read the existing cache, '
@@ -319,9 +317,9 @@ def _rekey_row(
 
 
 def _sqlite_error_types() -> tuple[type[BaseException], ...]:
-    """Return both stdlib ``sqlite3.Error`` and pysqlcipher3's flavour.
+    """Return both stdlib ``sqlite3.Error`` and sqlcipher3's flavour.
 
-    pysqlcipher3 ships its own ``Error`` class hierarchy that does NOT
+    sqlcipher3 ships its own ``Error`` class hierarchy that does NOT
     inherit from ``sqlite3.Error`` (separate ``_sqlite3`` C ext build).
     We catch both so the same ``_guard_io`` works for both backends.
     """
@@ -394,7 +392,7 @@ class SqliteCacheAdapter:
     ) -> None:
         """Open ``db_path``, enable WAL, ensure schema exists.
 
-        Roadmap #13 — when ``secret`` is supplied AND pysqlcipher3 is
+        Roadmap #13 — when ``secret`` is supplied AND sqlcipher3 is
         importable, the connection issues ``PRAGMA key=...`` immediately
         after open. The encryption key is derived from the same per-user
         keyring secret as the HMAC, but with a different HKDF info string
@@ -405,7 +403,7 @@ class SqliteCacheAdapter:
         fresh encrypted DB before continuing. The legacy file is shredded
         on success. Migration is one-shot and logs an INFO event.
 
-        Failure mode — when pysqlcipher3 is unavailable we degrade to
+        Failure mode — when sqlcipher3 is unavailable we degrade to
         plain SQLite and log a one-time WARN. Cache still works; HMAC
         still active. Surfaced via ``encryption_status`` for ``cache
         doctor``.
@@ -455,13 +453,13 @@ class SqliteCacheAdapter:
 
     @staticmethod
     def _log_sqlcipher_fallback_once() -> None:
-        """Emit a single WARN per process when pysqlcipher3 is missing."""
+        """Emit a single WARN per process when sqlcipher3 is missing."""
         global _SQLCIPHER_FALLBACK_LOGGED  # noqa: PLW0603
         if _SQLCIPHER_FALLBACK_LOGGED:
             return
         _LOG.warning(
-            "SPEC-010: pysqlcipher3 unavailable; cache falling back to plain SQLite "
-            "(HMAC still active). Install pysqlcipher3 to enable at-rest encryption.",
+            "SPEC-010: sqlcipher3 unavailable; cache falling back to plain SQLite "
+            '(HMAC still active). Install "spectra-ai[encryption]" to encrypt it.',
         )
         _SQLCIPHER_FALLBACK_LOGGED = True
 
@@ -474,7 +472,7 @@ class SqliteCacheAdapter:
         platforms where ``chmod`` is a no-op (Windows).
 
         Roadmap #13 — when ``encryption_status == 'sqlcipher'`` the
-        connection is opened via pysqlcipher3 and ``PRAGMA key`` is
+        connection is opened via sqlcipher3 and ``PRAGMA key`` is
         applied immediately. A canary ``SELECT count(*) FROM
         sqlite_master`` confirms the key matches the on-disk DB; a
         mismatch raises SPEC-010 so the caller can decide whether to
@@ -503,8 +501,8 @@ class SqliteCacheAdapter:
             isolation_level=None,
         )
 
-    def _connect_encrypted(self) -> Any:  # noqa: ANN401 — pysqlcipher3 connection
-        """Open the cache via pysqlcipher3 and apply ``PRAGMA key``.
+    def _connect_encrypted(self) -> Any:  # noqa: ANN401 — sqlcipher3 connection
+        """Open the cache via sqlcipher3 and apply ``PRAGMA key``.
 
         Raises SPEC-010 when the supplied key does not decrypt the file.
         """
@@ -527,7 +525,7 @@ class SqliteCacheAdapter:
         """Symmetric counterpart to ``_maybe_migrate_unencrypted`` for the
         downgrade direction (#79).
 
-        Triggered when an operator who used pysqlcipher3 in v0.7.0/v0.8.0
+        Triggered when an operator who used SQLCipher in v0.7.0/v0.8.0
         upgrades to v0.8.1 without the ``[encryption]`` extra: status is
         ``plain`` but the on-disk file is in SQLCipher format. Without
         intervention, ``sqlite3`` succeeds at ``connect`` and raises
@@ -610,7 +608,7 @@ class SqliteCacheAdapter:
 
         We read the source via stdlib ``sqlite3`` (the source IS plain
         SQLite) and write into a freshly created encrypted SQLCipher DB
-        opened by pysqlcipher3 with our HKDF-derived key. The encrypted
+        opened by sqlcipher3 with our HKDF-derived key. The encrypted
         target is created at ``<db>.migrating``, atomically swapped into
         place via ``Path.replace``, and the plaintext is shredded
         post-swap so a partial migration cannot leave both files visible.
@@ -1526,7 +1524,7 @@ def _read_header(path: Path) -> bytes:
 def plain_sqlite_path(path: Path) -> Path:
     """Return ``path``, or a sibling when ``path`` is not a plain SQLite file.
 
-    An encrypted ``cache.db`` cannot be opened without pysqlcipher3. Using a
+    An encrypted ``cache.db`` cannot be opened without sqlcipher3. Using a
     second file keeps the cache working and leaves the encrypted one intact
     for when the ``[encryption]`` extra is installed again.
     """

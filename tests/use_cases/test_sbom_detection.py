@@ -98,7 +98,7 @@ class TestNpmDetector:
 {
   "name": "x",
   "version": "1.0.0",
-  "dependencies": {"@anthropic-ai/sdk": "^0.30.0"}
+  "dependencies": {"@anthropic-ai/sdk": "0.30.0"}
 }
 """,
         }
