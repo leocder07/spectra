@@ -212,7 +212,7 @@ class BatchSubmitterPort(Protocol):
 class GitPort(Protocol):
     """Port for repository operations.
 
-    Implemented by ``GitAdapter`` using GitPython.
+    Implemented by ``GitAdapter`` with the ``git`` command.
     """
 
     async def prepare_workspace(self, source: str, target_dir: str) -> str:
