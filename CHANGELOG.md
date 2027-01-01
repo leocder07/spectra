@@ -7,11 +7,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-**A scan can now fail where it used to pass.** Until now, `spectra analyze`
-exited 0 when agents failed, so CI gates passed on code nobody had checked.
+### Added
+- **`claude-opus-5-5` and `claude-opus-5-6`** can be picked with every model
+  flag. Opus 5.6 needs 30-day data retention on your Anthropic organization.
 
-**The cost limits did not limit much.** If you rely on `--max-cost-usd` or
-`--max-cost-per-hour`, expect scans to stop earlier than before.
+### Changed
+- **All 8 agents now default to Claude Opus 5.5** (was Opus 4.7), with
+  specialists and critique at `medium` effort and the planner at `low`.
+  Opus 5.5 always thinks, and its list price is 20% lower ($4 / $20 per
+  million tokens). Findings and grades may shift: the two models have not
+  been compared on real scans. Existing cached results are not reused. To
+  stay on Opus 4.7, see `docs/cli-reference.md`; it keeps its old effort.
+- **Costs follow the model that ran.** Estimates, `--max-cost-usd` and cache
+  savings used Opus 4.7 prices for every model.
+
+### Fixed
+- **Refused or cut-off replies are explained.** The log now says when the
+  model declined a request or hit the output limit, before SPEC-005.
+
+## [0.9.7] - 2027-01-01
+
+**This release fixes security problems, so upgrade soon:
+`pip install --upgrade spectra-ai`.** The GitHub Action installs the latest
+version by itself, unless you set `spectra-version`. If you pin the Action to a
+full version or a commit instead of `v1`, move the pin too, because some fixes
+are in the Action itself.
+
+**Scans that used to pass can now fail, or stop early:**
+
+- **Failed agents:** a scan with two or more failed agents exited 0, so CI gates
+  passed on code nobody had checked. It now exits 1.
+- **Policy files:** an unknown or misspelt key in `.spectra-policy.yml` now stops
+  the scan, and `forbidden_rule_ids` now matches what the agents find. Both used
+  to be ignored.
+- **Waivers:** a waiver only counts if it is signed with the key of the approver
+  it names.
+- **Cost limits:** `--max-cost-usd` was ignored on normal runs, and
+  `--max-cost-per-hour` was never applied. Both now work. If a scan stops too
+  early, raise the limit.
+- **Secrets:** the scan before the first API call knows more kinds of keys and
+  tokens, and stops with SPEC-011 when it finds one.
+- **Private git servers:** clones now check the server's certificate. If yours
+  comes from a private certificate authority, set `GIT_SSL_CAINFO` to its
+  certificate file.
+
+**Grades can change even if your code did not.** Agents now read the README,
+dimensions that nobody checked no longer score 100, and different problems on
+one line all count. If a CI gate or trend line depends on the score, take a new
+baseline with 0.9.7. Some scans also make more model calls, so they cost more.
+
+**Replace your webhook URL if other people could read Spectra's output**, for
+example in public CI logs, and you ran `spectra digest --notify`, or
+`spectra analyze --verbose` with `--notify-webhook`. Versions 0.8.0 to 0.9.6
+printed the full Slack or Teams URL there, and anyone who has it can post to
+your channel. Create a new webhook and delete the old one. GitHub Actions
+normally masks URLs stored as secrets.
 
 ### Security
 - **Webhook URLs are no longer printed.** `spectra digest --notify` printed the
@@ -21,9 +71,9 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   the host.
 - Error messages for a wrong webhook URL show its host, not the full URL, and a
   crash no longer prints local variables with older Typer versions.
-- **HTTPS clones check the server's certificate again.** Spectra set
-  `GIT_SSL_NO_VERIFY=false`, and git turns the check off whenever that variable
-  exists. If your git server uses a private certificate authority, set
+- **HTTPS clones check the server's certificate.** Versions up to 0.9.6 did not:
+  Spectra set `GIT_SSL_NO_VERIFY=false`, and git turns the check off whenever
+  that variable exists. If your git server uses a private certificate authority, set
   `GIT_SSL_CAINFO` to its certificate file.
 - **GitHub Action:** files in the scanned repo can no longer run code in the
   grade step or replace the report, inputs are no longer pasted into scripts,
@@ -40,7 +90,8 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   further down could be sent to the model.
 - **`spectra verify` covers the whole report.** The receipt only signed the
   score card, so findings could be edited unnoticed. Older reports still
-  verify, with a note that their findings are not covered.
+  verify, with a note that their findings are not covered. Version 0.9.6 and
+  older call the new receipts invalid, so upgrade wherever you run `verify`.
 - `SPECTRA_POLICY_FILE` names a trusted policy file outside the scanned repo, so
   a pull request cannot relax the policy that judges it.
 - **ADRs follow the ignore rules.** Decision records hidden by `.gitignore` or
@@ -70,28 +121,7 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
   workflow's `env` as an AI job, and no longer accepts any mention of
   `github.actor` as an access check.
 
-### Added
-- **`claude-opus-5-5` and `claude-opus-5-6`** can be picked with every model
-  flag. Opus 5.6 needs 30-day data retention on your Anthropic organization.
-
-### Changed
-- **All 8 agents now default to Claude Opus 5.5** (was Opus 4.7), with
-  specialists and critique at `medium` effort and the planner at `low`.
-  Opus 5.5 always thinks, and its list price is 20% lower ($4 / $20 per
-  million tokens). Findings and grades may shift: the two models have not
-  been compared on real scans. Existing cached results are not reused. To
-  stay on Opus 4.7, see `docs/cli-reference.md`; it keeps its old effort.
-- **Costs follow the model that ran.** Estimates, `--max-cost-usd` and cache
-  savings used Opus 4.7 prices for every model.
-- **Reaching a limit no longer throws away finished analyses.** You get a partial
-  report that names what is missing, and exit code 1. It used to end with
-  SPEC-014 and no report. If no specialist fits, there is still no report.
-- With a limit set, specialists always run one at a time, so the scan takes
-  longer. JSON reports have a new `cost_stop` field, `null` when no limit was hit.
-
 ### Fixed
-- **Refused or cut-off replies are explained.** The log now says when the
-  model declined a request or hit the output limit, before SPEC-005.
 - **Reports no longer say the README is missing when the repo has one.** Agents
   saw it in the file list but never got its text. The main README is now read
   first, up to 40,000 characters, and agents are told that they see a selection
@@ -163,6 +193,13 @@ exited 0 when agents failed, so CI gates passed on code nobody had checked.
 - SARIF: file paths are valid URIs, and the disclaimer uses the field the format
   defines for it.
 - The banner and help text no longer promise a scan time. Real runs take longer.
+
+### Changed
+- **Reaching a limit no longer throws away finished analyses.** You get a partial
+  report that names what is missing, and exit code 1. It used to end with
+  SPEC-014 and no report. If no specialist fits, there is still no report.
+- With a limit set, specialists always run one at a time, so the scan takes
+  longer. JSON reports have a new `cost_stop` field, `null` when no limit was hit.
 
 ### Internal
 - The JSON and SARIF report code moved out of `infrastructure/main.py` into
