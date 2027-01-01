@@ -58,6 +58,7 @@ import httpx
 from spectra.entities.errors import ERRORS, GitError
 from spectra.infrastructure.config_reader import read_repo_text
 from spectra.infrastructure.regex_secret_scanner import holds_secret
+from spectra.use_cases.ai_lint_text import sanitize_untrusted
 from spectra.use_cases.interfaces import is_local_path
 
 __all__ = ["GitAdapter", "GitError"]
@@ -236,7 +237,7 @@ def _reject_symlinks_in_path(target: Path, root: Path, requested: str) -> None:
 
 def _warn_unlisted(exc: OSError) -> None:
     """Say which folder the review will not cover."""
-    _LOG.warning("Folder not readable, so it is not reviewed: %s", exc.filename)
+    _LOG.warning("Folder not readable, so it is not reviewed: %s", sanitize_untrusted(str(exc.filename)))
 
 
 def _iter_real_files(root: Path) -> Iterator[Path]:
@@ -423,7 +424,7 @@ class GitAdapter:
     def _check_for_secrets(self, text: str, file_path: str) -> None:
         """Raise when ``text`` gained a credential after the pre-flight scan."""
         if self._refuse_secrets and holds_secret(text, file_path):
-            _LOG.warning("Skipped %s: it holds a credential the secret scan did not see", file_path)
+            _LOG.warning("Skipped %s: it holds a credential the secret scan did not see", sanitize_untrusted(file_path))
             msg = f"Credential found after the secret scan: {file_path}"
             raise ValueError(msg)
 
