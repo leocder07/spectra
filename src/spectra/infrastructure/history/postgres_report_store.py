@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from spectra.entities.models import ReportSummary
 from spectra.infrastructure.history.migrations_runner import (
     IDENTITY_MIGRATION,
+    UTC_MIGRATION,
     identity_updates,
     list_migrations,
     read_migration_sql,
@@ -41,6 +42,8 @@ from spectra.infrastructure.history.migrations_runner import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from contextlib import AbstractContextManager
+
+    from psycopg import Connection
 
 _LOG = logging.getLogger("spectra.history.postgres")
 
@@ -114,7 +117,17 @@ def build_pool(
             "Install via: pip install 'psycopg[pool]>=3.1,<4.0'"
         )
         raise RuntimeError(msg) from exc
-    return ConnectionPool(conninfo=url, min_size=min_size, max_size=max_size, open=True)
+    return ConnectionPool(conninfo=url, min_size=min_size, max_size=max_size, configure=_use_utc, open=True)
+
+
+def _use_utc(conn: Connection[tuple[object, ...]]) -> None:
+    """Make the session store UTC: the columns hold no time zone.
+
+    Postgres turns an aware time into the session's local time, which is the
+    server's own zone unless the client sets one.
+    """
+    conn.execute("SET TIME ZONE 'UTC'")
+    conn.commit()
 
 
 def apply_postgres_migrations(*, pool: _PoolLike) -> tuple[str, ...]:
@@ -143,9 +156,10 @@ def apply_postgres_migrations(*, pool: _PoolLike) -> tuple[str, ...]:
                     (version, datetime.now(UTC)),
                 )
             applied.append(version)
-        if IDENTITY_MIGRATION not in seen:
-            _refile_by_identity(conn)
-            applied.append(IDENTITY_MIGRATION)
+        for version, rewrite in ((IDENTITY_MIGRATION, _refile_by_identity), (UTC_MIGRATION, _rewrite_in_utc)):
+            if version not in seen:
+                rewrite(conn)
+                applied.append(version)
     return tuple(applied)
 
 
@@ -157,6 +171,16 @@ def _refile_by_identity(conn: _ConnectionLike) -> None:
         cur.execute(
             "INSERT INTO schema_migrations (version, applied_at) VALUES (%s, %s) ON CONFLICT DO NOTHING",
             (IDENTITY_MIGRATION, datetime.now(UTC)),
+        )
+
+
+def _rewrite_in_utc(conn: _ConnectionLike) -> None:
+    """Run ``UTC_MIGRATION``. Rows that already hold UTC keep their values."""
+    with conn.cursor() as cur:
+        cur.execute(_REWRITE_IN_UTC_PG_SQL)
+        cur.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (UTC_MIGRATION, datetime.now(UTC)),
         )
 
 
@@ -345,6 +369,18 @@ VALUES (%s, %s, %s, %s, %s)
 _INSERT_SEV_PG_SQL = """
 INSERT INTO report_severity_counts (scan_id, severity, count)
 VALUES (%s, %s, %s)
+"""
+
+# ``summary_json`` keeps each scan's time with its zone. ``created_at`` was
+# written in the same session as ``ts``, so it is off by the same amount.
+_REWRITE_IN_UTC_PG_SQL = """
+UPDATE reports
+SET ts = saved.utc, created_at = reports.created_at + (saved.utc - reports.ts)
+FROM (
+    SELECT scan_id, (summary_json::jsonb ->> 'timestamp')::timestamptz AT TIME ZONE 'UTC' AS utc
+    FROM reports
+) AS saved
+WHERE saved.scan_id = reports.scan_id AND saved.utc <> reports.ts
 """
 
 _REFILE_SCAN_PG_SQL = """

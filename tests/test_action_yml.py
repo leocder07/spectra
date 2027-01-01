@@ -11,6 +11,7 @@ shelling out to ``yq`` so they run anywhere ``pyyaml`` is installed
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -275,3 +276,85 @@ def test_run_step_discards_a_committed_report(action_manifest, tmp_path):
 def test_pr_comment_only_reuses_bot_comments(action_manifest):
     script = _step(action_manifest, "Post or update PR comment")["with"]["script"]
     assert "c.user?.type === 'Bot'" in script
+
+
+@pytest.mark.parametrize(
+    ("run", "complete"),
+    [
+        ('{"invocations": [{"executionSuccessful": true}]}', "True"),
+        ('{"invocations": [{"executionSuccessful": false}]}', "False"),
+        ("{}", "True"),
+    ],
+)
+def test_unfinished_sarif_is_not_uploaded(action_manifest, tmp_path, run, complete):
+    (tmp_path / "r.sarif").write_text(f'{{"runs": [{run}]}}', encoding="utf-8")
+    output = tmp_path / "out"
+    step = _step(action_manifest, "Check that the SARIF file covers every dimension")
+    result = _run_script(step["run"], tmp_path, {"REPORT": "r.sarif", "GITHUB_OUTPUT": str(output)})
+    assert result.returncode == 0, result.stderr
+    assert output.read_text(encoding="utf-8") == f"complete={complete}\n"
+    assert _step(action_manifest, "Upload SARIF to the Security tab")["if"].count("steps.sarif.outputs.complete") == 1
+
+
+_FAKE_GITHUB = """
+const updates = [];
+const comments = JSON.parse(process.argv[2]);
+const github = {
+  paginate: async () => comments,
+  rest: { issues: { listComments: null, updateComment: async (u) => updates.push(u) } },
+};
+const context = { repo: { owner: "o", repo: "r" }, issue: { number: 1 }, serverUrl: "https://github.com", runId: 7 };
+const core = { info: () => null };
+(async () => { SCRIPT })().then(() => console.log(JSON.stringify(updates)));
+"""
+
+
+def test_old_comment_is_marked_whenever_it_was_not_updated(action_manifest):
+    """GitHub skips a step after a failed one unless its condition has a status check."""
+    condition = _step(action_manifest, "Mark an older PR comment as out of date")["if"]
+    assert "!cancelled()" in condition
+    assert "steps.pr_comment.outcome != 'success'" in condition
+    assert _step(action_manifest, "Post or update PR comment")["id"] == "pr_comment"
+
+
+def _comment_updates(script: str, tmp_path, comment: dict) -> list[dict]:
+    """Run a github-script step as run 7 against one saved comment."""
+    (tmp_path / "s.cjs").write_text(_FAKE_GITHUB.replace("SCRIPT", script), encoding="utf-8")
+    (tmp_path / "body.md").write_text("<!-- SPECTRA -->\nNew grade", encoding="utf-8")
+    done = subprocess.run(  # noqa: S603
+        ["node", str(tmp_path / "s.cjs"), json.dumps([{"id": 5, **comment}])],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "BODY_FILE": str(tmp_path / "body.md")},
+    )
+    return json.loads(done.stdout)
+
+
+def _bot(body: str) -> dict:
+    return {"user": {"type": "Bot"}, "body": body}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+def test_old_comment_names_the_latest_failed_run_once(action_manifest, tmp_path):
+    script = _step(action_manifest, "Mark an older PR comment as out of date")["with"]["script"]
+    (update,) = _comment_updates(script, tmp_path, _bot("<!-- SPECTRA -->\nGrade A"))
+    assert "actions/runs/7" in update["body"]
+    assert update["body"].endswith("\n\n<!-- SPECTRA -->\nGrade A")
+    older = update["body"].replace("runs/7", "runs/6").replace("RUN:7", "RUN:6")
+    (again,) = _comment_updates(script, tmp_path, _bot(older))
+    assert again["body"] == update["body"]
+    assert _comment_updates(script, tmp_path, {"user": {"type": "User"}, "body": "<!-- SPECTRA -->"}) == []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
+@pytest.mark.parametrize("step", ["Mark an older PR comment as out of date", "Post or update PR comment"])
+def test_an_older_run_leaves_the_comment_of_a_newer_one(action_manifest, tmp_path, step):
+    script = _step(action_manifest, step)["with"]["script"]
+    saved = "<!-- SPECTRA -->\nGrade A\n<!-- SPECTRA-RUN:{} -->"
+    assert _comment_updates(script, tmp_path, _bot(saved.format(8))) == []
+    assert len(_comment_updates(script, tmp_path, _bot(saved.format(6)))) == 1
+
+
+def test_the_comment_names_its_run(action_manifest):
+    assert "<!-- SPECTRA-RUN:%s -->" in _step(action_manifest, "Render safe PR comment body")["run"]
