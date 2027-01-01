@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "spectra-ai"
-version = "0.9.6"
+version = "0.9.7"
 description = "8 AI agents grade your repository on six dimensions and gate your pull requests"
 readme = "README.md"
 license = {text = "MIT"}
@@ -122,9 +122,9 @@ Changelog = "https://github.com/leocder07/spectra/releases"
 where = ["src"]
 
 [tool.setuptools.package-data]
-# Ship Jinja2 HTML report template inside the wheel so end users
-# (who pip install spectra-ai) get a working report renderer.
-spectra = ["templates/*.j2"]
+# Files the code reads at run time. Anything missing here works in a checkout
+# and fails for people who install from PyPI (tests/test_package_data.py).
+spectra = ["templates/*.j2", "infrastructure/history/migrations/*.sql"]
 
 [tool.ruff]
 line-length = 120

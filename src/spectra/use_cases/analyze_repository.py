@@ -97,6 +97,8 @@ from spectra.use_cases.orchestrate_agents import (
     run_specialists_with_budget,
 )
 from spectra.use_cases.policy_evaluation import SEVERITY_RANK
+from spectra.use_cases.repo_identity import repo_identity
+from spectra.use_cases.source_file_selection import is_root_readme
 from spectra.use_cases.tracing import safe_span
 from spectra.use_cases.waiver_filter import (
     InlinePragma,
@@ -582,7 +584,7 @@ async def _safe_persist_history(
     if ctx.report_store is None:
         return
     try:
-        repo_signature = _repo_signature_for_history(ctx)
+        repo_signature = repo_identity(ctx.request.repo_url)
         summary = ReportSummary.from_report(
             report=report,
             scan_id=ctx.run_id or new_event_id(),
@@ -595,11 +597,6 @@ async def _safe_persist_history(
         await ctx.report_store.store(summary)
     except Exception as exc:
         _log.warning("Report store write failed (non-fatal): %s: %s", type(exc).__name__, exc)
-
-
-def _repo_signature_for_history(ctx: PipelineContext) -> str:
-    """Reuse the audit signature helper so history + audit + cache agree."""
-    return _repo_signature_for_audit(ctx)
 
 
 def _history_model_versions(ctx: PipelineContext) -> str:
@@ -701,8 +698,7 @@ async def _try_fetch_latest_history(ctx: PipelineContext) -> ReportSummary | Non
     if ctx.report_store is None:
         return None
     try:
-        repo_signature = _repo_signature_for_history(ctx)
-        return await ctx.report_store.latest(repo_signature)
+        return await ctx.report_store.latest(repo_identity(ctx.request.repo_url))
     except Exception as exc:
         _log.debug("Latest-history lookup failed (non-fatal): %s: %s", type(exc).__name__, exc)
         return None
@@ -717,12 +713,11 @@ async def _safe_post_scan_alerts(
     """Run the drift hook + per-finding critical alert hook (#27 + #34)."""
     if ctx.notifier is None:
         return
-    repo_signature = _repo_signature_for_history(ctx)
     if ctx.drift_alert_enabled:
         await _safe_drift_alert(
             notifier=ctx.notifier,
             history=ctx.report_store,
-            repo_signature=repo_signature,
+            repo_signature=repo_identity(ctx.request.repo_url),
             repo_name=ctx.codebase.repo_name,
             report_url=ctx.report_url,
         )
@@ -837,13 +832,13 @@ def _store_in_cache(ctx: PipelineContext, state: _PipelineState, report: Analysi
 async def _resolve_cache_key(ctx: PipelineContext) -> RepoCacheKey | None:
     """Build the ``RepoCacheKey`` for this run, or ``None`` if disabled.
 
-    ``repo_signature`` here is ``<repo>:<inputs>``: the path-only signature
-    that history and audit use, so ``cache clear <repo_sig>`` still finds the
-    row, then a digest of file contents and run settings.
+    ``repo_signature`` here is ``<repo>:<inputs>``: the identity that history
+    uses, so ``cache clear <url>`` finds the row and two repos with the same
+    files never share a report, then a digest of file contents and run settings.
     """
     if ctx.cache_port is None or ctx.cache_key_factory is None:
         return None
-    repo = ctx.cache_port.compute_repo_signature(ctx.codebase.file_tree)
+    repo = repo_identity(ctx.request.repo_url)
     key = ctx.cache_key_factory(f"{repo}:{report_signature(await _collect_report_inputs(ctx))}")
     if ctx.agent_configs is None:
         return key
@@ -1421,20 +1416,27 @@ def _focus_area_batches(
     for area in _parse_focus_areas(plan_output.raw_response):
         if area.role in wired and area.files:
             prompt = _specialist_prompt(ctx.codebase.file_tree, [area], source_ctx)
-            out.setdefault(area.role, []).append(_make_batch_prompt(area.files, prompt, file_hashes))
+            out.setdefault(area.role, []).append(_make_batch_prompt(area, prompt, file_hashes))
     return out
 
 
 def _make_batch_prompt(
-    paths: tuple[str, ...],
+    area: _FocusArea,
     base_prompt: str,
     file_hashes: dict[str, str],
 ) -> BatchPrompt:
-    """Build a single BatchPrompt with deterministic batch_id."""
-    hashes = tuple(file_hashes.get(p, "") for p in paths)
+    """Build a single BatchPrompt with deterministic batch_id.
+
+    Documentation findings compare code with the README, so its text is part
+    of their id even when the plan leaves it out of the area.
+    """
+    hashes = tuple(file_hashes.get(p, "") for p in area.files)
+    pairs = list(zip(area.files, hashes, strict=True))
+    if area.role == "documentation":
+        pairs += [(p, h) for p, h in file_hashes.items() if is_root_readme(p) and p not in area.files]
     return BatchPrompt(
-        batch_id=batch_signature(zip(paths, hashes, strict=True)),
-        file_paths=paths,
+        batch_id=batch_signature(pairs),
+        file_paths=area.files,
         file_hashes=hashes,
         prompt_text=base_prompt,
     )

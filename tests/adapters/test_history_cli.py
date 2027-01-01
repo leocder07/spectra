@@ -24,6 +24,7 @@ from spectra.entities.models import (
     ScoreCard,
     score_to_grade,
 )
+from spectra.use_cases.repo_identity import repo_identity
 
 runner = CliRunner()
 
@@ -49,20 +50,10 @@ def _scorecard() -> ScoreCard:
 _REPO_URL = "https://github.com/octocat/spoon-knife"
 
 
-def _signature_for(url: str) -> str:
-    """Replicate the CLI's URL→signature shape so the stub can match."""
-    from hashlib import blake2b
-
-    digest = blake2b(digest_size=16)
-    digest.update(url.encode("utf-8"))
-    digest.update(b"\x00")
-    return digest.hexdigest()
-
-
 def _summary(scan_id: str, *, ts: datetime | None = None, score: float = 82.5) -> ReportSummary:
     return ReportSummary(
         scan_id=scan_id,
-        repo_signature=_signature_for(_REPO_URL),
+        repo_signature=repo_identity(_REPO_URL),
         repo_url="https://github.com/octocat/spoon-knife",
         repo_name="spoon-knife",
         timestamp=ts or datetime(2026, 4, 30, 12, 0, 0, tzinfo=UTC),
