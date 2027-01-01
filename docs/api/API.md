@@ -21,12 +21,15 @@ Complete reference for using Spectra as a Python library. All public classes, fu
 
 ```python
 import asyncio
+from spectra.adapters.analyze_options import AnalyzeOptions
 from spectra.infrastructure.main import _run_analysis
 
 async def main():
     report = await _run_analysis(
-        repo_url="https://github.com/expressjs/express",
-        output_path="spectra-report.html",
+        AnalyzeOptions(
+            repo_url="https://github.com/expressjs/express",
+            output_path="spectra-report.html",
+        )
     )
     print(f"Grade: {report.score_card.overall_grade}")
     print(f"Score: {report.score_card.overall_score}/100")
