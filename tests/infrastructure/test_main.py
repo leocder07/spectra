@@ -1601,6 +1601,25 @@ class TestWireDependenciesHelper:
             bundle.observer = None  # type: ignore[misc]
 
 
+class TestPolicyIsLoadedFirst:
+    def test_a_malformed_policy_opens_no_database(self, tmp_path, monkeypatch):
+        import inspect
+        from unittest.mock import MagicMock
+
+        from spectra.entities.errors import AgentError
+        from spectra.infrastructure import main
+
+        (tmp_path / ".spectra-policy.yml").write_text("severity_gat: high\n", encoding="utf-8")
+        opened = MagicMock()
+        for name in ("_build_audit_port", "_build_cost_tracker", "_provision_history_store_safe"):
+            monkeypatch.setattr(main, name, opened)
+        params = inspect.signature(main._assemble_context).parameters
+        kwargs = {n: MagicMock() for n, p in params.items() if p.default is inspect.Parameter.empty}
+        with pytest.raises(AgentError):
+            main._assemble_context(**{**kwargs, "agent_overrides": None, "workspace_dir": str(tmp_path)})
+        opened.assert_not_called()
+
+
 class TestRunAnalysisDecomposition:
     """The decomposed ``_run_analysis`` body must stay below the PLR0915
     statement-count threshold so we can drop the legacy ``# noqa: PLR0915``.
