@@ -317,7 +317,7 @@ def test_old_comment_is_marked_whenever_it_was_not_updated(action_manifest):
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
-def test_failed_run_marks_the_old_comment_once(action_manifest, tmp_path):
+def test_old_comment_names_the_latest_failed_run_once(action_manifest, tmp_path):
     script = _step(action_manifest, "Mark an older PR comment as out of date")["with"]["script"]
     (tmp_path / "s.cjs").write_text(_FAKE_GITHUB.replace("SCRIPT", script), encoding="utf-8")
 
@@ -334,5 +334,6 @@ def test_failed_run_marks_the_old_comment_once(action_manifest, tmp_path):
     (update,) = updates("Bot", "<!-- SPECTRA -->\nGrade A")
     assert "actions/runs/7" in update["body"]
     assert update["body"].endswith("\n\n<!-- SPECTRA -->\nGrade A")
-    assert updates("Bot", update["body"]) == []
+    (again,) = updates("Bot", update["body"].replace("runs/7", "runs/6"))
+    assert again["body"] == update["body"]
     assert updates("User", "<!-- SPECTRA -->") == []

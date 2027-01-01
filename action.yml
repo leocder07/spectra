@@ -324,14 +324,19 @@ runs:
           const existing = comments.find(
             c => c.user?.type === 'Bot' && c.body && c.body.includes(MARKER)
           );
-          if (existing && !existing.body.includes(NOTE)) {
+          if (existing) {
+            // An earlier failed run may have left its own note. Replace it, so
+            // the link leads to this run.
+            const report = existing.body.startsWith(NOTE)
+              ? existing.body.slice(existing.body.indexOf('\n\n') + 2)
+              : existing.body;
             const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const note = `${NOTE}\n> **Out of date.** [The latest run](${run}) did not finish, so this grade is for an earlier commit.\n\n`;
             await github.rest.issues.updateComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
               comment_id: existing.id,
-              body: note + existing.body,
+              body: note + report,
             });
           }
 

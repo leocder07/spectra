@@ -167,7 +167,7 @@ class TestPostgresAdapterImports:
             PostgresReportStoreAdapter,
         )
 
-        adapter = PostgresReportStoreAdapter(pool=fake_pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=fake_pool)
         assert adapter is not None
 
 
@@ -182,7 +182,7 @@ class TestPostgresAdapterStoresAndQueries:
             PostgresReportStoreAdapter,
         )
 
-        adapter = PostgresReportStoreAdapter(pool=fake_pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=fake_pool)
         await adapter.store(_summary(scan_id="A1"))
 
         # First execute is the report INSERT; subsequent are dim+sev rows.
@@ -202,7 +202,7 @@ class TestPostgresAdapterStoresAndQueries:
         cursor_with_row = _FakeCursor(fetchone_result=(s.model_dump_json(),))
         pool = _FakePool(_FakeConn(cursor_with_row))
 
-        adapter = PostgresReportStoreAdapter(pool=pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=pool)
         result = await adapter.latest(s.repo_signature)
 
         assert result is not None
@@ -213,7 +213,7 @@ class TestPostgresAdapterStoresAndQueries:
             PostgresReportStoreAdapter,
         )
 
-        adapter = PostgresReportStoreAdapter(pool=fake_pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=fake_pool)
         result = await adapter.latest("never-seen")
 
         assert result is None
@@ -228,7 +228,7 @@ class TestPostgresAdapterStoresAndQueries:
         cursor = _FakeCursor(fetchall_result=[(a.model_dump_json(),), (b.model_dump_json(),)])
         pool = _FakePool(_FakeConn(cursor))
 
-        adapter = PostgresReportStoreAdapter(pool=pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=pool)
         result = await adapter.history(
             "any",
             since=datetime(2026, 1, 1, tzinfo=UTC),
@@ -248,7 +248,7 @@ class TestPostgresAdapterStoresAndQueries:
         cursor = _FakeCursor(fetchall_result=[("rA" * 16,), ("rB" * 16,)])
         pool = _FakePool(_FakeConn(cursor))
 
-        adapter = PostgresReportStoreAdapter(pool=pool)  # type: ignore[arg-type]
+        adapter = PostgresReportStoreAdapter(pool=pool)
         sigs = await adapter.list_signatures_in_window(
             since=datetime(2026, 1, 1, tzinfo=UTC),
             until=datetime(2027, 1, 1, tzinfo=UTC),
@@ -287,7 +287,7 @@ class TestPostgresMigrations:
         cursor = _FakeCursor(fetchall_result=[])  # No prior migrations.
         pool = _FakePool(_FakeConn(cursor))
 
-        applied = apply_postgres_migrations(pool=pool)  # type: ignore[arg-type]
+        applied = apply_postgres_migrations(pool=pool)
 
         # At least the initial migration must run.
         assert "001_initial_schema" in applied
@@ -318,5 +318,5 @@ class TestPostgresMigrations:
         first = _FakeCursor(fetchall_result=[(IDENTITY_MIGRATION,)])
         again = _FakeCursor(fetchall_result=[(IDENTITY_MIGRATION,), (UTC_MIGRATION,)])
 
-        assert UTC_MIGRATION in apply_postgres_migrations(pool=_FakePool(_FakeConn(first)))  # type: ignore[arg-type]
-        assert UTC_MIGRATION not in apply_postgres_migrations(pool=_FakePool(_FakeConn(again)))  # type: ignore[arg-type]
+        assert UTC_MIGRATION in apply_postgres_migrations(pool=_FakePool(_FakeConn(first)))
+        assert UTC_MIGRATION not in apply_postgres_migrations(pool=_FakePool(_FakeConn(again)))
