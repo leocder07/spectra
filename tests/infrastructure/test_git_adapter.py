@@ -16,9 +16,9 @@ from cryptography.x509.oid import NameOID
 
 from spectra.entities.errors import GitError
 from spectra.infrastructure import git_adapter
+from spectra.infrastructure.config_reader import _MAX_CONFIG_BYTES
 from spectra.infrastructure.git_adapter import (
     _MAX_FILE_COUNT,
-    _MAX_FILE_SIZE,
     _MAX_TOTAL_BYTES,
     GitAdapter,
     _is_private_ip,
@@ -251,8 +251,8 @@ class TestReadFile:
     @pytest.mark.asyncio
     async def test_blocks_oversized_file(self, adapter: GitAdapter, tmp_path):
         big = tmp_path / "big.bin"
-        big.write_bytes(b"\x00" * (_MAX_FILE_SIZE + 1))
-        with pytest.raises(ValueError, match="byte limit"):
+        big.write_bytes(b"\x00" * (_MAX_CONFIG_BYTES + 1))
+        with pytest.raises(OSError, match="larger than"):
             await adapter.read_file(str(tmp_path), "big.bin")
 
     @pytest.mark.asyncio
@@ -267,9 +267,9 @@ class TestReadFile:
     async def test_file_at_size_limit(self, adapter: GitAdapter, tmp_path):
         """File exactly at the size limit should be readable."""
         f = tmp_path / "exact.bin"
-        f.write_bytes(b"x" * _MAX_FILE_SIZE)
+        f.write_bytes(b"x" * _MAX_CONFIG_BYTES)
         content = await adapter.read_file(str(tmp_path), "exact.bin")
-        assert len(content) == _MAX_FILE_SIZE
+        assert len(content) == _MAX_CONFIG_BYTES
 
     @pytest.mark.asyncio
     async def test_nonexistent_file_raises(self, adapter: GitAdapter, tmp_path):
@@ -349,7 +349,7 @@ class TestValidateRepoSize:
 
 class TestGitAdapterConstants:
     def test_max_file_size_is_1mb(self):
-        assert _MAX_FILE_SIZE == 1_048_576
+        assert _MAX_CONFIG_BYTES == 1_048_576
 
     def test_max_total_bytes_is_100mb(self):
         assert _MAX_TOTAL_BYTES == 100 * 1024 * 1024

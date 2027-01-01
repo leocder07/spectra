@@ -96,4 +96,5 @@ Those need a signed waiver: `spectra waive --rule-id hardcoded-secret ...`.
 - `missing-timeout`
 - `sequential-io`
 
-Rules from `spectra ai-lint` are listed in [ai-lint.md](ai-lint.md).
+Rules from `spectra ai-lint` are listed in [ai-lint.md](ai-lint.md). They work in
+`forbidden_rule_ids` too.

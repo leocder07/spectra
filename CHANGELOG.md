@@ -58,6 +58,9 @@ Regions and retention are in
   copies.** The PyPI package lacked the database setup files.
 - Dependency lists (library only): version ranges are not recorded as versions, and
   one broken manifest no longer hides the others.
+- Scans read up to 5 shell scripts, Dockerfiles and CI files. `forbidden_rule_ids`
+  also blocks `ai-lint` rules, and a file that `ai-lint` could not read.
+- Files are checked and read in one step, so a file swapped in between cannot be read.
 
 ## [0.9.7] - 2027-01-01
 

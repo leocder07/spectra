@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pytest
 
+from spectra.entities.ai_lint import AgentScanFinding, AgentScanReport
 from spectra.entities.models import (
     AnalysisReport,
     DimensionScore,
@@ -204,3 +205,48 @@ def test_module_imports() -> None:
     from spectra.use_cases import policy_evaluation
 
     assert hasattr(policy_evaluation, "evaluate_policy")
+
+
+class TestForbiddenAiLintRules:
+    """ai-lint findings sit outside ``report.findings`` but the gate sees them."""
+
+    RULE = "ai-workflow-privileged-trigger"
+
+    def _scan(self) -> AgentScanReport:
+        finding = AgentScanFinding(
+            rule_id=self.RULE,
+            severity="high",
+            title="t",
+            file_path=".github/workflows/triage.yml",
+            line=7,
+            evidence="",
+            recommendation="",
+            reference="",
+        )
+        return AgentScanReport(findings=(finding,), files_scanned=1)
+
+    def test_forbidden_rule_fails_the_gate(self) -> None:
+        report = _report().model_copy(update={"ai_lint": self._scan()})
+        found = evaluate_policy(Policy(severity_gate="none", forbidden_rule_ids=(self.RULE,)), report)
+        assert [(v.rule_id, v.kind) for v in found] == [(self.RULE, "forbidden_rule_id")]
+        assert ".github/workflows/triage.yml:7" in found[0].message
+
+    def test_other_rules_pass(self) -> None:
+        report = _report().model_copy(update={"ai_lint": self._scan()})
+        policy = Policy(severity_gate="none", forbidden_rule_ids=("agent-files-hidden-unicode",))
+        assert evaluate_policy(policy, report) == ()
+
+    def test_a_scan_that_did_not_run_fails_only_when_a_rule_is_named(self) -> None:
+        report = _report().model_copy(update={"ai_lint": None})
+        named = Policy(severity_gate="none", forbidden_rule_ids=(self.RULE,))
+        unrelated = Policy(severity_gate="none", forbidden_rule_ids=("hardcoded-secret",))
+        assert "did not run" in evaluate_policy(named, report)[0].message
+        assert evaluate_policy(unrelated, report) == ()
+
+    def test_an_unread_file_fails_only_when_a_rule_is_named(self) -> None:
+        unread = self._scan().findings[0].model_copy(update={"rule_id": "ai-lint-unreadable"})
+        report = _report().model_copy(update={"ai_lint": AgentScanReport(findings=(unread,), files_scanned=1)})
+        named = Policy(severity_gate="none", forbidden_rule_ids=(self.RULE,))
+        unrelated = Policy(severity_gate="none", forbidden_rule_ids=("hardcoded-secret",))
+        assert "could not check .github/workflows/triage.yml" in evaluate_policy(named, report)[0].message
+        assert evaluate_policy(unrelated, report) == ()

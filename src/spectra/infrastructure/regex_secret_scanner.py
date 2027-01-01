@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Final
 
 from spectra.entities.models import SecretFinding
-from spectra.entities.secret_patterns import SECRET_PATTERNS
+from spectra.entities.secret_patterns import SECRET_PATTERNS, redact_secrets
 
 # 1 MB read cap matches GitAdapter's per-file ceiling — anything larger
 # is almost certainly a binary blob we don't want to scan anyway.
@@ -40,7 +40,7 @@ _MAX_SCAN_BYTES: Final[int] = 1_048_576
 
 # Heuristic: in a .env-style file, any ALL_CAPS=value with ≥12 chars
 # of value is suspicious. Only triggers for files matching ``.env*``.
-_DOTENV_LINE: Final[re.Pattern[str]] = re.compile(r"^[A-Z][A-Z0-9_]*=.{12,}$")
+_DOTENV_LINE: Final[re.Pattern[str]] = re.compile(r"^(?:export\s+)?[A-Z][A-Z0-9_]*\s*=\s*\S.{11,}$")
 
 
 def _is_dotenv_file(path: str) -> bool:
@@ -90,6 +90,27 @@ def _scan_lines_for_patterns(
     return findings
 
 
+def holds_secret(text: str, relative_path: str) -> bool:
+    """Apply the checks of the pre-flight scan to a file's text."""
+    return bool(_scan_text(text, relative_path))
+
+
+def _scan_text(text: str, relative_path: str) -> list[SecretFinding]:
+    """Scan a file's text; a credential in its name is hidden in the findings."""
+    lines = text.splitlines()
+    shown = redact_secrets(relative_path)
+    findings = _scan_lines_for_patterns(lines, shown)
+    if _is_dotenv_file(relative_path):
+        findings.extend(_scan_dotenv_heuristic(lines, shown))
+    return findings
+
+
+def _scan_name(relative_path: str) -> list[SecretFinding]:
+    """Flag a credential in the path itself: the file list goes to the model too."""
+    shown = redact_secrets(relative_path)
+    return _scan_lines_for_patterns([relative_path], shown)
+
+
 def _scan_dotenv_heuristic(
     lines: list[str],
     relative_path: str,
@@ -126,15 +147,10 @@ class RegexSecretScanner:
         return tuple(out)
 
     def _scan_one(self, root: Path, relative_path: str) -> list[SecretFinding]:
-        """Scan a single file; return [] on any I/O or decode error."""
+        """Scan a file's name and text; an unreadable file has only its name scanned."""
+        named = _scan_name(relative_path)
         full = root / relative_path
         if not full.is_file():
-            return []
+            return named
         text = _read_text_bounded(full)
-        if text is None:
-            return []
-        lines = text.splitlines()
-        findings = _scan_lines_for_patterns(lines, relative_path)
-        if _is_dotenv_file(relative_path):
-            findings.extend(_scan_dotenv_heuristic(lines, relative_path))
-        return findings
+        return named if text is None else named + _scan_text(text, relative_path)
