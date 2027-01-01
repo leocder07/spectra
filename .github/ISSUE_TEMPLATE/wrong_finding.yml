@@ -42,6 +42,6 @@ body:
     id: version
     attributes:
       label: Spectra version, and the model if you changed it
-      placeholder: 0.9.6, default model
+      placeholder: 0.9.7, default model
     validations:
       required: true
