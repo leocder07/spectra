@@ -12,18 +12,25 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 import time
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from threading import Event
+    from typing import IO
 
 _TIMEOUT_SECONDS: Final[float] = 60.0
 _POLL_SECONDS: Final[float] = 0.25
 # A repository may hold 100 MB of files, and git stores a packed copy of them.
 _MAX_CLONE_BYTES: Final[int] = 250 * 1024 * 1024
 _MAX_ERROR_CHARS: Final[int] = 2000
+# More than is shown, so that a login is removed before the text is cut.
+_MAX_ERROR_BYTES: Final[int] = 64 * 1024
+_DRAIN_SECONDS: Final[float] = 2.0
 _LOGIN_IN_URL: Final[re.Pattern[str]] = re.compile(r"://[^/@\s]+@")
 
 _OPTIONS: Final[tuple[str, ...]] = (
@@ -47,38 +54,67 @@ def clone_shallow(url: str, target_dir: str, stop: Event) -> None:
     """
     home = tempfile.mkdtemp(prefix="spectra-git-home-")
     try:
-        with tempfile.TemporaryFile() as errors:
-            process = subprocess.Popen(  # noqa: S603 — no shell; "--" ends the options
-                ["git", "clone", *_OPTIONS, "--", url, target_dir],  # noqa: S607 — git resolved on PATH
-                env=_hardened_env(home),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=errors,
-                start_new_session=True,
-            )
-            _wait(process, Path(target_dir), stop)
-            if process.returncode != 0:
-                errors.seek(0)
-                raise CloneError(_last_words(errors.read()))
+        process = subprocess.Popen(  # noqa: S603 — no shell; "--" ends the options
+            ["git", "clone", *_OPTIONS, "--", url, target_dir],  # noqa: S607 — git resolved on PATH
+            env=_hardened_env(home),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        errors = _Tail(process.stderr)
+        _wait(process, Path(target_dir), stop)
+        if process.returncode != 0:
+            raise CloneError(_last_words(errors.read()))
     except OSError as exc:
         raise CloneError(f"git could not start: {type(exc).__name__}") from exc
     finally:
         shutil.rmtree(home, ignore_errors=True)
 
 
+class _Tail:
+    """Reads a stream to its end and keeps only the last part.
+
+    The server decides how much git prints, so the text must not pile up.
+    """
+
+    def __init__(self, stream: IO[bytes] | None) -> None:
+        self._kept = b""
+        self._thread = threading.Thread(target=self._drain, args=(stream,), daemon=True)
+        self._thread.start()
+
+    def _drain(self, stream: IO[bytes] | None) -> None:
+        if stream is None:
+            return
+        with stream:
+            while chunk := os.read(stream.fileno(), _MAX_ERROR_BYTES):
+                self._kept = (self._kept + chunk)[-_MAX_ERROR_BYTES:]
+
+    def read(self) -> bytes:
+        """Return the kept part once the stream has ended."""
+        self._thread.join(_DRAIN_SECONDS)
+        return self._kept
+
+
 def _wait(process: subprocess.Popen[bytes], target: Path, stop: Event) -> None:
     """Wait for git; end it when it goes over a limit."""
-    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    check = partial(_raise_if_due, stop, time.monotonic() + _TIMEOUT_SECONDS)
     try:
         while process.poll() is None:
-            if stop.wait(_POLL_SECONDS):
-                raise CloneError("clone cancelled")
-            if time.monotonic() > deadline:
-                raise CloneError(f"clone took longer than {_TIMEOUT_SECONDS:.0f} seconds")
-            if _is_larger_than(target, _MAX_CLONE_BYTES):
+            stop.wait(_POLL_SECONDS)
+            check()
+            if _is_larger_than(target, _MAX_CLONE_BYTES, check):
                 raise CloneError(f"clone is larger than {_MAX_CLONE_BYTES // (1024 * 1024)} MB")
     finally:
         _end(process)
+
+
+def _raise_if_due(stop: Event, deadline: float) -> None:
+    """Raise when the clone was cancelled or its time is up."""
+    if stop.is_set():
+        raise CloneError("clone cancelled")
+    if time.monotonic() > deadline:
+        raise CloneError(f"clone took longer than {_TIMEOUT_SECONDS:.0f} seconds")
 
 
 def _end(process: subprocess.Popen[bytes]) -> None:
@@ -91,11 +127,15 @@ def _end(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
-def _is_larger_than(folder: Path, limit: int) -> bool:
-    """Add up file sizes until they pass ``limit``; files may vanish meanwhile."""
+def _is_larger_than(folder: Path, limit: int, check: Callable[[], None]) -> bool:
+    """Add up file sizes until they pass ``limit``; files may vanish meanwhile.
+
+    ``check`` runs for every file: a walk over many files can outlast the clone's time.
+    """
     total = 0
     for parent, _folders, names in os.walk(folder):
         for name in names:
+            check()
             try:
                 total += os.lstat(os.path.join(parent, name)).st_size
             except OSError:
