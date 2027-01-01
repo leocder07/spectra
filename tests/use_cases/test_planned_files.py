@@ -123,3 +123,9 @@ def test_policy_rejects_all_zero_weights() -> None:
     names = ("architecture", "security", "quality", "documentation", "maintainability", "performance")
     with pytest.raises(ValueError, match="at least one"):
         Policy(dimension_overrides=dict.fromkeys(names, 0.0))
+
+
+def test_policy_rejects_weights_whose_total_is_infinite() -> None:
+    # Each one is a number, but every share would become 0 and a clean repo an F.
+    with pytest.raises(ValueError, match="too large to add up"):
+        Policy(dimension_overrides={"architecture": 1e308, "security": 1e308})
