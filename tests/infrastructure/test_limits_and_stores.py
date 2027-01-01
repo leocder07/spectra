@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import sqlite3
@@ -26,6 +27,7 @@ from spectra.infrastructure.history.sqlite_report_store import _statements, appl
 from spectra.infrastructure.inmemory_rate_adapter import InMemoryRateAdapter
 from spectra.infrastructure.redis_rate_adapter import RedisRateAdapter
 from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
+from spectra.use_cases.agent_deadline import deadline_paused, run_within
 
 
 class _Redis:
@@ -94,6 +96,28 @@ async def test_each_retry_takes_a_token() -> None:
     retry = RetryDecorator(gateway, RetryPolicy(backoff_base=0.0), rate_coordinator=coordinator)
     assert await retry.analyze("s", "u", "m", 1) == "ok"
     assert coordinator.acquire.await_count == 2
+
+
+async def test_waiting_for_a_token_does_not_use_up_the_time_limit() -> None:
+    gateway, coordinator = AsyncMock(), AsyncMock()
+    gateway.analyze.side_effect = [SpectraRetryError(ERRORS["SPEC-002"]), "ok"]
+
+    async def _wait(_tokens: int) -> None:
+        await asyncio.sleep(0.3)
+
+    coordinator.acquire.side_effect = _wait
+    retry = RetryDecorator(gateway, RetryPolicy(backoff_base=0.0), rate_coordinator=coordinator)
+    assert await run_within(0.15, retry.analyze("s", "u", "m", 1)) == "ok"
+
+
+async def test_the_time_limit_goes_on_after_the_wait() -> None:
+    async def work() -> None:
+        async with deadline_paused():
+            await asyncio.sleep(0)
+        await asyncio.sleep(5)
+
+    with pytest.raises(TimeoutError):
+        await run_within(0.05, work())
 
 
 def test_sdk_errors_are_translated() -> None:

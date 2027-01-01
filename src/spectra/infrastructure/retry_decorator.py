@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 from spectra.entities.errors import SpectraRetryError
 from spectra.entities.models import CacheUsage
+from spectra.use_cases.agent_deadline import deadline_paused
 from spectra.use_cases.interfaces import LLMGateway, RateCoordinatorPort
 
 __all__ = ["RetryDecorator", "RetryPolicy", "SpectraRetryError"]
@@ -125,5 +126,6 @@ class RetryDecorator:
                     jitter = random.uniform(0, delay * 0.5)  # noqa: S311
                     await asyncio.sleep(delay + jitter)
                     if self._rate_coordinator is not None:
-                        await self._rate_coordinator.acquire(1)
+                        async with deadline_paused():
+                            await self._rate_coordinator.acquire(1)
         raise last_error
