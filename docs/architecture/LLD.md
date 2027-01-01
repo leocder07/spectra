@@ -31,6 +31,9 @@
 | `adapters/cli_controller.py` | Typer CLI entry point | `app`, `analyze` command, `cache stats|clear|prune` subcommands (Phase 4 — shipped in PR #19) |
 | `adapters/progress_reporter.py` | Rich terminal progress | `RichProgressReporter` (implements `ProgressObserver`, including `on_cache_lookup`) |
 | `adapters/analysis_presenter.py` | ScoreCard terminal display | `AnalysisPresenter` |
+| `adapters/report_figures.py`, `report_benchmarks.py` | Severities, hours, coverage, ROI and medians for the HTML report | `executive_summary()`, `roi_comparison()` |
+| `adapters/risk_metrics.py` | Due diligence metrics for the HTML report | `due_diligence_metrics()` |
+| `adapters/compliance_mapping.py`, `compliance_controls.py` | Findings mapped to OWASP, SOC 2, PCI DSS and NIST CSF | `owasp_mapping()`, `soc2_mapping()` |
 
 ### Layer 4 — Infrastructure (imports all inner layers)
 

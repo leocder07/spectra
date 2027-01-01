@@ -19,7 +19,7 @@ from spectra.entities.models import (
 )
 from spectra.infrastructure.agents.agent_factory import AgentFactory
 from spectra.infrastructure.agents.specialist_agent import SpecialistAgent
-from spectra.infrastructure.report_adapter import ReportAdapter
+from spectra.infrastructure.report_adapter import ReportAdapter, _confidential_figures
 
 
 def _mock_gateway_with_response(response: str) -> AsyncMock:
@@ -284,10 +284,9 @@ class TestReportAdapterIntegration:
 
 
 class TestDDFrameworkIntegration:
-    def test_build_dd_frameworks_all_keys(self):
-        adapter = ReportAdapter()
+    def test_figures_all_keys(self):
         report = _minimal_report()
-        result = adapter._build_dd_frameworks(report)
+        result = _confidential_figures(report)
         assert "dd_compliance" in result
         assert "soc2" in result
         assert "issue_concentration" in result
@@ -296,14 +295,13 @@ class TestDDFrameworkIntegration:
         assert "dependency_risk" in result
         assert "investment_readiness" in result
 
-    def test_build_dd_frameworks_with_empty_findings(self):
-        adapter = ReportAdapter()
+    def test_figures_with_empty_findings(self):
         report = _minimal_report(findings=())
-        result = adapter._build_dd_frameworks(report)
+        result = _confidential_figures(report)
         assert result["issue_concentration"]["score"] == 100
         assert result["dependency_risk"]["score"] == 0
 
-    def test_build_dd_frameworks_with_complex_findings(self):
+    def test_figures_with_complex_findings(self):
         findings = (
             Finding(
                 id="sec-001",
@@ -342,9 +340,8 @@ class TestDDFrameworkIntegration:
                 estimated_hours=2.0,
             ),
         )
-        adapter = ReportAdapter()
         report = _minimal_report(findings=findings)
-        result = adapter._build_dd_frameworks(report)
+        result = _confidential_figures(report)
 
         # OWASP should detect categories
         assert result["dd_compliance"]["owasp_covered_count"] >= 1

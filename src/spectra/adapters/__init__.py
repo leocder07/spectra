@@ -18,6 +18,10 @@ Key modules:
 - **json_report.py** / **sarif_report.py** — ``build_json_payload()`` and
   ``build_sarif()`` turn a report into its JSON and SARIF forms. The
   composition root writes them to disk.
+- **report_figures.py**, **report_benchmarks.py**, **risk_metrics.py** and
+  **compliance_mapping.py** work out what the HTML report shows.
+  **compliance_controls.py** holds the controls they match against. The
+  renderer itself is ``infrastructure/report_adapter.py``.
 - **brand.py** — Shared brand constants (hex colors, dimension labels) and
   the ``build_verdict()`` helper used by both CLI and HTML report renderers.
 

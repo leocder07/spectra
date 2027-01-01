@@ -11,6 +11,51 @@ import jinja2
 import pytest
 
 from spectra.adapters.brand import build_verdict
+from spectra.adapters.compliance_mapping import (
+    _matches_soc2_criterion,
+    nist_csf_mapping,
+    owasp_mapping,
+    pci_dss_mapping,
+    soc2_mapping,
+)
+from spectra.adapters.report_benchmarks import _detect_primary_language, benchmark_context, roi_comparison
+from spectra.adapters.report_figures import (
+    _dimension_hours,
+    _format_duration,
+    _format_token_count,
+    _total_hours,
+    bar_class,
+    coverage_summary,
+    critical_count,
+    executive_summary,
+    grade_class,
+    separate_strengths,
+    severity_distribution,
+    sort_by_severity,
+    spectrum_segments,
+    tech_debt_summary,
+    top_findings,
+)
+from spectra.adapters.risk_metrics import (
+    _complexity_component_score,
+    _complexity_risk_level,
+    _compute_file_concentration,
+    _concentration,
+    _concentration_rating,
+    _critical_findings_score,
+    _dep_risk_rating,
+    _dep_severity_penalty,
+    _detect_copyleft_risk,
+    _ir_rating,
+    _license_component_score,
+    _safe_avg,
+    _security_posture_score,
+    complexity_indicators,
+    dependency_risk_score,
+    investment_readiness_score,
+    issue_concentration,
+    license_compliance,
+)
 from spectra.entities.disclaimer import DISCLAIMER_URL
 from spectra.entities.models import (
     AnalysisReport,
@@ -20,51 +65,7 @@ from spectra.entities.models import (
     ScoreCard,
     score_to_grade,
 )
-from spectra.infrastructure.report_adapter import (
-    ReportAdapter,
-    _bar_class,
-    _build_benchmark_context,
-    _build_coverage_summary,
-    _build_executive_summary,
-    _build_spectrum_segments,
-    _complexity_component_score,
-    _complexity_indicators,
-    _complexity_risk_level,
-    _compute_file_concentration,
-    _compute_issue_concentration,
-    _compute_roi,
-    _concentration,
-    _concentration_rating,
-    _critical_count,
-    _critical_findings_score,
-    _dd_compliance_mapping,
-    _dep_risk_rating,
-    _dep_severity_penalty,
-    _dependency_risk_score,
-    _detect_copyleft_risk,
-    _detect_primary_language,
-    _dimension_hours,
-    _format_duration,
-    _format_token_count,
-    _grade_class,
-    _investment_readiness_score,
-    _ir_rating,
-    _license_compliance,
-    _license_component_score,
-    _matches_soc2_criterion,
-    _nist_csf_mapping,
-    _pci_dss_mapping,
-    _safe_avg,
-    _safe_pct,
-    _security_posture_score,
-    _separate_strengths,
-    _severity_distribution,
-    _soc2_mapping,
-    _sort_by_severity,
-    _tech_debt_summary,
-    _top_findings,
-    _total_hours,
-)
+from spectra.infrastructure.report_adapter import ReportAdapter
 
 
 def _make_finding(
@@ -472,41 +473,41 @@ class TestBadgeSVG:
 class TestGradeClass:
     def test_a_grades_return_grade_a(self):
         for grade in ("A+", "A", "A-"):
-            assert _grade_class(grade) == "grade-a"
+            assert grade_class(grade) == "grade-a"
 
     def test_b_grades_return_grade_b(self):
         for grade in ("B+", "B", "B-"):
-            assert _grade_class(grade) == "grade-b"
+            assert grade_class(grade) == "grade-b"
 
     def test_c_grades_return_grade_c(self):
         for grade in ("C+", "C", "C-"):
-            assert _grade_class(grade) == "grade-c"
+            assert grade_class(grade) == "grade-c"
 
     def test_d_grades_return_grade_d(self):
         for grade in ("D+", "D", "D-"):
-            assert _grade_class(grade) == "grade-d"
+            assert grade_class(grade) == "grade-d"
 
     def test_f_grade_returns_grade_f(self):
-        assert _grade_class("F") == "grade-f"
+        assert grade_class("F") == "grade-f"
 
     def test_unknown_grade_returns_grade_f(self):
-        assert _grade_class("Z") == "grade-f"
+        assert grade_class("Z") == "grade-f"
 
 
 class TestBarClass:
     def test_a_grades_return_bar_a(self):
         for grade in ("A+", "A", "A-"):
-            assert _bar_class(grade) == "bar-a"
+            assert bar_class(grade) == "bar-a"
 
     def test_b_grades_return_bar_b(self):
         for grade in ("B+", "B", "B-"):
-            assert _bar_class(grade) == "bar-b"
+            assert bar_class(grade) == "bar-b"
 
     def test_f_grade_returns_bar_f(self):
-        assert _bar_class("F") == "bar-f"
+        assert bar_class("F") == "bar-f"
 
     def test_unknown_grade_returns_bar_f(self):
-        assert _bar_class("Z") == "bar-f"
+        assert bar_class("Z") == "bar-f"
 
 
 # ── Sort by severity ─────────────────────────────────────────
@@ -519,7 +520,7 @@ class TestSortBySeverity:
             _make_finding(sev="critical", line=2),
             _make_finding(sev="high", line=3),
         ]
-        sorted_f = _sort_by_severity(findings)
+        sorted_f = sort_by_severity(findings)
         assert sorted_f[0].severity == "critical"
         assert sorted_f[1].severity == "high"
         assert sorted_f[2].severity == "low"
@@ -532,12 +533,12 @@ class TestSortBySeverity:
             _make_finding(sev="low", line=4),
             _make_finding(sev="high", line=5),
         ]
-        sorted_f = _sort_by_severity(findings)
+        sorted_f = sort_by_severity(findings)
         severities = [f.severity for f in sorted_f]
         assert severities == ["critical", "high", "medium", "low", "info"]
 
     def test_empty_list(self):
-        assert _sort_by_severity([]) == []
+        assert sort_by_severity([]) == []
 
 
 # ── Critical count ───────────────────────────────────────────
@@ -550,18 +551,18 @@ class TestCriticalCount:
             _make_finding(sev="high", line=2),
             _make_finding(sev="critical", line=3),
         )
-        assert _critical_count(findings) == 2
+        assert critical_count(findings) == 2
 
     def test_no_criticals(self):
         findings = (_make_finding(sev="high", line=1), _make_finding(sev="low", line=2))
-        assert _critical_count(findings) == 0
+        assert critical_count(findings) == 0
 
     def test_empty(self):
-        assert _critical_count(()) == 0
+        assert critical_count(()) == 0
 
     def test_all_criticals(self):
         findings = tuple(_make_finding(sev="critical", line=i) for i in range(5))
-        assert _critical_count(findings) == 5
+        assert critical_count(findings) == 5
 
 
 # ── Severity distribution ────────────────────────────────────
@@ -569,7 +570,7 @@ class TestCriticalCount:
 
 class TestSeverityDistribution:
     def test_empty_findings(self):
-        dist = _severity_distribution(())
+        dist = severity_distribution(())
         assert dist == {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
 
     def test_all_severities_counted(self):
@@ -581,7 +582,7 @@ class TestSeverityDistribution:
             _make_finding(sev="low", line=5),
             _make_finding(sev="info", line=6),
         )
-        dist = _severity_distribution(findings)
+        dist = severity_distribution(findings)
         assert dist["critical"] == 2
         assert dist["high"] == 1
         assert dist["medium"] == 1
@@ -590,7 +591,7 @@ class TestSeverityDistribution:
 
     def test_single_severity(self):
         findings = tuple(_make_finding(sev="high", line=i) for i in range(3))
-        dist = _severity_distribution(findings)
+        dist = severity_distribution(findings)
         assert dist["high"] == 3
         assert dist["critical"] == 0
         assert dist["medium"] == 0
@@ -602,12 +603,12 @@ class TestSeverityDistribution:
 class TestBuildSpectrumSegments:
     def test_returns_six_segments(self):
         report = _minimal_report()
-        segments = _build_spectrum_segments(report)
+        segments = spectrum_segments(report)
         assert len(segments) == 6
 
     def test_segments_have_required_keys(self):
         report = _minimal_report()
-        segments = _build_spectrum_segments(report)
+        segments = spectrum_segments(report)
         for seg in segments:
             assert "label" in seg
             assert "score" in seg
@@ -617,7 +618,7 @@ class TestBuildSpectrumSegments:
 
     def test_segments_ordered_by_dimensions(self):
         report = _minimal_report()
-        segments = _build_spectrum_segments(report)
+        segments = spectrum_segments(report)
         labels = [s["label"] for s in segments]
         expected = ["Architecture", "Security", "Quality", "Documentation", "Maintainability", "Performance"]
         assert labels == expected
@@ -626,25 +627,25 @@ class TestBuildSpectrumSegments:
         report = _minimal_report()
         dims = tuple(d.model_copy(update={"score": 72.6}) for d in report.score_card.dimensions)
         card = report.score_card.model_copy(update={"dimensions": dims})
-        segments = _build_spectrum_segments(report.model_copy(update={"score_card": card}))
+        segments = spectrum_segments(report.model_copy(update={"score_card": card}))
         assert {s["score"] for s in segments} == {73}
 
     def test_segment_scores_are_integers(self):
         report = _minimal_report()
-        segments = _build_spectrum_segments(report)
+        segments = spectrum_segments(report)
         for seg in segments:
             assert isinstance(seg["score"], int)
 
     def test_segment_colors_are_hex(self):
         report = _minimal_report()
-        segments = _build_spectrum_segments(report)
+        segments = spectrum_segments(report)
         for seg in segments:
             assert isinstance(seg["color"], str)
             assert seg["color"].startswith("#")
 
     def test_segment_weight_pct_sum(self):
         report = _minimal_report()
-        segments = _build_spectrum_segments(report)
+        segments = spectrum_segments(report)
         total = sum(s["weight_pct"] for s in segments)
         assert abs(total - 100.0) < 0.1
 
@@ -654,7 +655,7 @@ class TestBuildSpectrumSegments:
 
 class TestTechDebtSummary:
     def test_empty_findings(self):
-        summary = _tech_debt_summary(())
+        summary = tech_debt_summary(())
         assert summary["total_hours"] == 0.0
         assert summary["cost_usd"] == 0
         assert summary["by_dimension"] == {}
@@ -665,12 +666,12 @@ class TestTechDebtSummary:
             _make_finding(hours=2.0, line=1),
             _make_finding(hours=3.5, line=2),
         )
-        summary = _tech_debt_summary(findings)
+        summary = tech_debt_summary(findings)
         assert summary["total_hours"] == 5.5
 
     def test_computes_cost_usd(self):
         findings = (_make_finding(hours=10.0, line=1),)
-        summary = _tech_debt_summary(findings)
+        summary = tech_debt_summary(findings)
         # Cost = 10 * 175 = 1750
         assert summary["cost_usd"] == 1750
 
@@ -680,7 +681,7 @@ class TestTechDebtSummary:
             _make_finding(dim="security", hours=1.0, line=2),
             _make_finding(dim="quality", hours=3.0, line=3),
         )
-        summary = _tech_debt_summary(findings)
+        summary = tech_debt_summary(findings)
         assert summary["by_dimension"]["security"] == 3.0
         assert summary["by_dimension"]["quality"] == 3.0
 
@@ -690,7 +691,7 @@ class TestTechDebtSummary:
             _make_finding(sev="high", hours=2.0, line=2),
             _make_finding(sev="critical", hours=3.0, line=3),
         )
-        summary = _tech_debt_summary(findings)
+        summary = tech_debt_summary(findings)
         assert summary["by_severity"]["critical"] == 8.0
         assert summary["by_severity"]["high"] == 2.0
 
@@ -700,14 +701,14 @@ class TestTechDebtSummary:
 
 class TestDDComplianceMapping:
     def test_empty_findings(self):
-        result = _dd_compliance_mapping(())
+        result = owasp_mapping(())
         assert result["owasp_covered_count"] == 0
         assert result["owasp_total"] == 10
         assert result["cwes"] == []
         assert len(result["owasp_coverage"]) == 10
 
     def test_owasp_coverage_all_uncovered_by_default(self):
-        result = _dd_compliance_mapping(())
+        result = owasp_mapping(())
         for entry in result["owasp_coverage"]:
             assert entry["covered"] is False
 
@@ -716,7 +717,7 @@ class TestDDComplianceMapping:
             desc="This violates A01 Broken Access Control",
             line=1,
         )
-        result = _dd_compliance_mapping((finding,))
+        result = owasp_mapping((finding,))
         assert result["owasp_covered_count"] >= 1
         # Find A01 entry
         a01 = [e for e in result["owasp_coverage"] if e["code"] == "A01"]
@@ -728,7 +729,7 @@ class TestDDComplianceMapping:
             desc="Violates A01 and A03 injection patterns",
             line=1,
         )
-        result = _dd_compliance_mapping((finding,))
+        result = owasp_mapping((finding,))
         assert result["owasp_covered_count"] >= 2
 
     def test_owasp_in_recommendation(self):
@@ -737,7 +738,7 @@ class TestDDComplianceMapping:
             rec="Fix according to A05 Security Misconfiguration",
             line=1,
         )
-        result = _dd_compliance_mapping((finding,))
+        result = owasp_mapping((finding,))
         a05 = [e for e in result["owasp_coverage"] if e["code"] == "A05"]
         assert a05[0]["covered"] is True
 
@@ -746,7 +747,7 @@ class TestDDComplianceMapping:
             desc="This is CWE-79 Cross-Site Scripting",
             line=1,
         )
-        result = _dd_compliance_mapping((finding,))
+        result = owasp_mapping((finding,))
         assert "79" in result["cwes"]
 
     def test_multiple_cwes_extracted(self):
@@ -754,7 +755,7 @@ class TestDDComplianceMapping:
             desc="Issues: CWE-79 XSS and CWE-89 SQL Injection",
             line=1,
         )
-        result = _dd_compliance_mapping((finding,))
+        result = owasp_mapping((finding,))
         assert "79" in result["cwes"]
         assert "89" in result["cwes"]
 
@@ -763,7 +764,7 @@ class TestDDComplianceMapping:
             desc="CWE-200, CWE-79, CWE-89, CWE-22",
             line=1,
         )
-        result = _dd_compliance_mapping((finding,))
+        result = owasp_mapping((finding,))
         cwes_int = [int(c) for c in result["cwes"]]
         assert cwes_int == sorted(cwes_int)
 
@@ -773,11 +774,11 @@ class TestDDComplianceMapping:
             rec="Fix CWE-352 CSRF vulnerability",
             line=1,
         )
-        result = _dd_compliance_mapping((finding,))
+        result = owasp_mapping((finding,))
         assert "352" in result["cwes"]
 
     def test_owasp_coverage_has_correct_structure(self):
-        result = _dd_compliance_mapping(())
+        result = owasp_mapping(())
         for entry in result["owasp_coverage"]:
             assert "code" in entry
             assert "label" in entry
@@ -785,7 +786,7 @@ class TestDDComplianceMapping:
             assert entry["code"].startswith("A")
 
     def test_owasp_total_is_10(self):
-        result = _dd_compliance_mapping(())
+        result = owasp_mapping(())
         assert result["owasp_total"] == 10
 
 
@@ -795,7 +796,7 @@ class TestDDComplianceMapping:
 class TestTopFindings:
     def test_returns_max_five(self):
         findings = tuple(_make_finding(line=i) for i in range(10))
-        result = _top_findings(findings)
+        result = top_findings(findings)
         assert len(result) <= 5
 
     def test_sorted_by_severity(self):
@@ -806,12 +807,12 @@ class TestTopFindings:
             _make_finding(sev="high", line=4),
             _make_finding(sev="medium", line=5),
         )
-        result = _top_findings(findings)
+        result = top_findings(findings)
         assert result[0].severity == "critical"
         assert result[1].severity == "high"
 
     def test_empty_findings(self):
-        assert _top_findings(()) == []
+        assert top_findings(()) == []
 
 
 # ── Total hours and dimension hours ──────────────────────────
@@ -866,7 +867,7 @@ class TestDimensionHours:
 class TestBuildExecutiveSummary:
     def test_summary_has_required_keys(self):
         report = _minimal_report()
-        summary = _build_executive_summary(report)
+        summary = executive_summary(report)
         assert "verdict" in summary
         assert "strengths" in summary
         assert "concerns" in summary
@@ -877,21 +878,21 @@ class TestBuildExecutiveSummary:
 
     def test_summary_has_extended_keys(self):
         report = _minimal_report()
-        summary = _build_executive_summary(report)
+        summary = executive_summary(report)
         assert "severity_dist" in summary
         assert "total_tech_debt_hours" in summary
         assert "dimension_hours" in summary
 
     def test_summary_values_match_report(self):
         report = _minimal_report()
-        summary = _build_executive_summary(report)
+        summary = executive_summary(report)
         assert summary["total_findings"] == len(report.findings)
         assert summary["agents_count"] == len(report.agents_used)
         assert summary["duration"] == report.analysis_duration_seconds
 
     def test_strengths_are_top_dimensions(self):
         report = _minimal_report()
-        summary = _build_executive_summary(report)
+        summary = executive_summary(report)
         strengths = summary["strengths"]
         assert len(strengths) == 3
         # Strengths are sorted by score descending
@@ -900,7 +901,7 @@ class TestBuildExecutiveSummary:
 
     def test_concerns_are_bottom_dimensions(self):
         report = _minimal_report()
-        summary = _build_executive_summary(report)
+        summary = executive_summary(report)
         concerns = summary["concerns"]
         assert len(concerns) <= 3
         # Concerns should include the lowest-scoring dimension
@@ -910,12 +911,12 @@ class TestBuildExecutiveSummary:
     def test_critical_count_in_summary(self):
         critical_finding = _make_finding(sev="critical", line=1)
         report = _minimal_report(findings=(critical_finding,))
-        summary = _build_executive_summary(report)
+        summary = executive_summary(report)
         assert summary["critical_count"] == 1
 
     def test_no_critical_in_summary(self):
         report = _minimal_report()
-        summary = _build_executive_summary(report)
+        summary = executive_summary(report)
         assert summary["critical_count"] == 0
 
     def test_severity_dist_in_summary(self):
@@ -925,7 +926,7 @@ class TestBuildExecutiveSummary:
             _make_finding(sev="high", line=3),
         )
         report = _minimal_report(findings=findings)
-        summary = _build_executive_summary(report)
+        summary = executive_summary(report)
         assert summary["severity_dist"]["critical"] == 1
         assert summary["severity_dist"]["high"] == 2
 
@@ -983,13 +984,13 @@ class TestBuildVerdictReport:
 
 class TestSoc2Mapping:
     def test_empty_findings(self):
-        result = _soc2_mapping(())
+        result = soc2_mapping(())
         assert result["total_mapped"] == 0
         assert result["affected_controls"] == 0
         assert len(result["criteria"]) == 5
 
     def test_criteria_have_correct_keys(self):
-        result = _soc2_mapping(())
+        result = soc2_mapping(())
         for c in result["criteria"]:
             assert "key" in c
             assert "label" in c
@@ -1003,7 +1004,7 @@ class TestSoc2Mapping:
             desc="authentication vulnerability in access control",
             line=1,
         )
-        result = _soc2_mapping((finding,))
+        result = soc2_mapping((finding,))
         security = [c for c in result["criteria"] if c["key"] == "security"]
         assert len(security) == 1
         assert security[0]["finding_count"] >= 1
@@ -1015,7 +1016,7 @@ class TestSoc2Mapping:
             desc="minor access control concern",
             line=1,
         )
-        result = _soc2_mapping((finding,))
+        result = soc2_mapping((finding,))
         for c in result["criteria"]:
             assert c["has_critical"] is False
 
@@ -1026,7 +1027,7 @@ class TestSoc2Mapping:
             desc="authentication bypass vulnerability",
             line=1,
         )
-        result = _soc2_mapping((finding,))
+        result = soc2_mapping((finding,))
         security = [c for c in result["criteria"] if c["key"] == "security"]
         assert security[0]["has_critical"] is True
 
@@ -1036,18 +1037,18 @@ class TestSoc2Mapping:
             _make_finding(dim="quality", desc="validation integrity check missing", line=2),
             _make_finding(dim="performance", desc="uptime redundancy concern", line=3),
         )
-        result = _soc2_mapping(findings)
+        result = soc2_mapping(findings)
         covered = [c for c in result["criteria"] if c["finding_count"] > 0]
         assert len(covered) >= 2
 
     def test_more_findings_never_look_like_readiness(self):
         finding = _make_finding(dim="security", desc="authentication vulnerability", line=1)
-        clean, dirty = _soc2_mapping(()), _soc2_mapping((finding,))
+        clean, dirty = soc2_mapping(()), soc2_mapping((finding,))
         assert (clean["affected_controls"], dirty["affected_controls"] >= 1) == (0, True)
         assert not {key for key in dirty if "readiness" in key or "coverage" in key}
 
     def test_all_five_criteria_present(self):
-        result = _soc2_mapping(())
+        result = soc2_mapping(())
         keys = {c["key"] for c in result["criteria"]}
         assert keys == {"security", "availability", "processing_integrity", "confidentiality", "privacy"}
 
@@ -1057,7 +1058,7 @@ class TestSoc2Mapping:
             desc="hardcoded credential api key exposed",
             line=1,
         )
-        result = _soc2_mapping((finding,))
+        result = soc2_mapping((finding,))
         conf = [c for c in result["criteria"] if c["key"] == "confidentiality"]
         assert conf[0]["finding_count"] >= 1
 
@@ -1067,7 +1068,7 @@ class TestSoc2Mapping:
             desc="gdpr privacy concern personal data exposure",
             line=1,
         )
-        result = _soc2_mapping((finding,))
+        result = soc2_mapping((finding,))
         priv = [c for c in result["criteria"] if c["key"] == "privacy"]
         assert priv[0]["finding_count"] >= 1
 
@@ -1125,21 +1126,21 @@ class TestMatchesSoc2Criterion:
 
 class TestComputeIssueConcentration:
     def test_empty_findings(self):
-        result = _compute_issue_concentration(())
+        result = issue_concentration(())
         assert result["score"] == 100
         assert result["rating"] == "healthy"
         assert result["hotspots"] == []
 
     def test_single_finding(self):
         finding = _make_finding(line=1)
-        result = _compute_issue_concentration((finding,))
+        result = issue_concentration((finding,))
         assert "score" in result
         assert "rating" in result
         assert "hotspots" in result
 
     def test_findings_in_one_file_scores_lower(self):
         findings = tuple(_make_finding(line=i) for i in range(10))
-        result = _compute_issue_concentration(findings)
+        result = issue_concentration(findings)
         # All in one file = concentrated = lower score
         assert result["score"] <= 100
 
@@ -1159,13 +1160,13 @@ class TestComputeIssueConcentration:
             )
             for i in range(10)
         )
-        result = _compute_issue_concentration(findings)
+        result = issue_concentration(findings)
         # Evenly distributed should have high score
         assert result["score"] >= 80
 
     def test_has_concentration_key(self):
         finding = _make_finding(line=1)
-        result = _compute_issue_concentration((finding,))
+        result = issue_concentration((finding,))
         assert "concentration" in result
 
     def test_has_unique_files_key(self):
@@ -1173,7 +1174,7 @@ class TestComputeIssueConcentration:
             _make_finding(line=1),
             _make_finding(line=2),
         )
-        result = _compute_issue_concentration(findings)
+        result = issue_concentration(findings)
         assert result["unique_files"] == 1  # all in src/main.py
 
     def test_hotspots_limited_to_ten(self):
@@ -1192,7 +1193,7 @@ class TestComputeIssueConcentration:
             )
             for i in range(20)
         )
-        result = _compute_issue_concentration(findings)
+        result = issue_concentration(findings)
         assert len(result["hotspots"]) <= 10
 
 
@@ -1302,47 +1303,47 @@ class TestComputeFileConcentration:
 
 class TestLicenseCompliance:
     def test_empty_findings(self):
-        result = _license_compliance(())
+        result = license_compliance(())
         assert result["total_mentions"] == 0
         assert result["unique_licenses"] == 0
         assert result["copyleft_risk"]["has_copyleft"] is False
 
     def test_detects_mit_license(self):
         finding = _make_finding(desc="Uses MIT licensed dependency", line=1)
-        result = _license_compliance((finding,))
+        result = license_compliance((finding,))
         assert result["total_mentions"] >= 1
         assert "MIT" in result["licenses_found"]
 
     def test_detects_apache_license(self):
         finding = _make_finding(desc="Apache-2.0 library detected", line=1)
-        result = _license_compliance((finding,))
+        result = license_compliance((finding,))
         assert result["total_mentions"] >= 1
 
     def test_detects_gpl_copyleft(self):
         finding = _make_finding(desc="GPL-3 licensed dependency", line=1)
-        result = _license_compliance((finding,))
+        result = license_compliance((finding,))
         assert result["copyleft_risk"]["has_copyleft"] is True
         assert result["copyleft_risk"]["risk_level"] == "high"
 
     def test_detects_agpl_copyleft(self):
         finding = _make_finding(desc="AGPL-3 licensed code", line=1)
-        result = _license_compliance((finding,))
+        result = license_compliance((finding,))
         assert result["copyleft_risk"]["has_copyleft"] is True
 
     def test_no_copyleft_with_permissive_licenses(self):
         finding = _make_finding(desc="MIT and BSD-2 licenses", line=1)
-        result = _license_compliance((finding,))
+        result = license_compliance((finding,))
         assert result["copyleft_risk"]["has_copyleft"] is False
         assert result["copyleft_risk"]["risk_level"] == "none"
 
     def test_flagged_findings_limited_to_20(self):
         findings = tuple(_make_finding(desc=f"MIT license #{i}", line=i) for i in range(30))
-        result = _license_compliance(findings)
+        result = license_compliance(findings)
         assert len(result["flagged"]) <= 20
 
     def test_flagged_finding_has_correct_keys(self):
         finding = _make_finding(desc="MIT license here", line=1)
-        result = _license_compliance((finding,))
+        result = license_compliance((finding,))
         if result["flagged"]:
             f = result["flagged"][0]
             assert "license" in f
@@ -1352,12 +1353,12 @@ class TestLicenseCompliance:
 
     def test_multiple_licenses_in_one_finding(self):
         finding = _make_finding(desc="Both MIT and Apache-2.0 detected", line=1)
-        result = _license_compliance((finding,))
+        result = license_compliance((finding,))
         assert result["unique_licenses"] >= 2
 
     def test_license_in_recommendation(self):
         finding = _make_finding(desc="some issue", rec="Switch to MIT license", line=1)
-        result = _license_compliance((finding,))
+        result = license_compliance((finding,))
         assert result["total_mentions"] >= 1
 
     def test_license_in_title(self):
@@ -1373,7 +1374,7 @@ class TestLicenseCompliance:
             confidence=0.8,
             estimated_hours=0.0,
         )
-        result = _license_compliance((finding,))
+        result = license_compliance((finding,))
         assert result["total_mentions"] >= 1
 
 
@@ -1426,7 +1427,7 @@ class TestDetectCopyleftRisk:
 
 class TestComplexityIndicators:
     def test_empty_findings(self):
-        result = _complexity_indicators(())
+        result = complexity_indicators(())
         assert result["max_complexity"] == 0
         assert result["avg_complexity"] == 0.0
         assert result["high_complexity_count"] == 0
@@ -1437,43 +1438,43 @@ class TestComplexityIndicators:
             desc="cyclomatic complexity: 25",
             line=1,
         )
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         assert 25 in result["mentioned_scores"]
         assert result["max_complexity"] == 25
 
     def test_extracts_cognitive_complexity(self):
         finding = _make_finding(desc="cognitive complexity 15", line=1)
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         assert 15 in result["mentioned_scores"]
 
     def test_detects_high_complexity_flag(self):
         finding = _make_finding(desc="high cyclomatic complexity detected", line=1)
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         assert result["high_complexity_count"] >= 1
 
     def test_detects_excessive_complexity(self):
         finding = _make_finding(desc="excessive complexity in module", line=1)
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         assert result["high_complexity_count"] >= 1
 
     def test_risk_level_low(self):
         finding = _make_finding(desc="cyclomatic complexity: 5", line=1)
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         assert result["risk_level"] == "low"
 
     def test_risk_level_moderate(self):
         finding = _make_finding(desc="cyclomatic complexity: 15", line=1)
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         assert result["risk_level"] == "moderate"
 
     def test_risk_level_high(self):
         finding = _make_finding(desc="cyclomatic complexity: 25", line=1)
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         assert result["risk_level"] == "high"
 
     def test_risk_level_critical(self):
         finding = _make_finding(desc="cyclomatic complexity: 35", line=1)
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         assert result["risk_level"] == "critical"
 
     def test_mentioned_scores_sorted_descending(self):
@@ -1482,17 +1483,17 @@ class TestComplexityIndicators:
             _make_finding(desc="cyclomatic complexity: 25", line=2),
             _make_finding(desc="cyclomatic complexity: 15", line=3),
         )
-        result = _complexity_indicators(findings)
+        result = complexity_indicators(findings)
         assert result["mentioned_scores"] == sorted(result["mentioned_scores"], reverse=True)
 
     def test_mentioned_scores_capped_at_20(self):
         findings = tuple(_make_finding(desc=f"cyclomatic complexity: {i}", line=i) for i in range(1, 30))
-        result = _complexity_indicators(findings)
+        result = complexity_indicators(findings)
         assert len(result["mentioned_scores"]) <= 20
 
     def test_high_complexity_files_capped_at_10(self):
         findings = tuple(_make_finding(desc="high complexity detected", line=i) for i in range(15))
-        result = _complexity_indicators(findings)
+        result = complexity_indicators(findings)
         assert len(result["high_complexity_files"]) <= 10
 
     def test_avg_complexity_computed(self):
@@ -1500,7 +1501,7 @@ class TestComplexityIndicators:
             _make_finding(desc="cyclomatic complexity: 10", line=1),
             _make_finding(desc="cyclomatic complexity: 20", line=2),
         )
-        result = _complexity_indicators(findings)
+        result = complexity_indicators(findings)
         assert result["avg_complexity"] == 15.0
 
 
@@ -1545,33 +1546,12 @@ class TestSafeAvg:
         assert result == 1.5
 
 
-# ── Safe Pct ──────────────────────────────────────────────────
-
-
-class TestSafePct:
-    def test_zero_denominator(self):
-        assert _safe_pct(5, 0) == 0.0
-
-    def test_normal(self):
-        assert _safe_pct(50, 100) == 50.0
-
-    def test_all(self):
-        assert _safe_pct(100, 100) == 100.0
-
-    def test_none(self):
-        assert _safe_pct(0, 100) == 0.0
-
-    def test_rounds_to_one_decimal(self):
-        result = _safe_pct(1, 3)
-        assert result == 33.3
-
-
 # ── Dependency Risk Score ─────────────────────────────────────
 
 
 class TestDependencyRiskScore:
     def test_empty_findings(self):
-        result = _dependency_risk_score(())
+        result = dependency_risk_score(())
         assert result["score"] == 0
         assert result["rating"] == "low"
         assert result["total_dep_findings"] == 0
@@ -1582,23 +1562,23 @@ class TestDependencyRiskScore:
             desc="outdated deprecated dependency",
             line=1,
         )
-        result = _dependency_risk_score((finding,))
+        result = dependency_risk_score((finding,))
         assert result["total_dep_findings"] == 1
         assert result["score"] > 0
 
     def test_keyword_outdated_adds_points(self):
         finding = _make_finding(dim="maintainability", desc="outdated package", line=1)
-        result = _dependency_risk_score((finding,))
+        result = dependency_risk_score((finding,))
         assert result["score"] >= 15
 
     def test_keyword_vulnerable_adds_points(self):
         finding = _make_finding(dim="maintainability", desc="vulnerable dependency", line=1)
-        result = _dependency_risk_score((finding,))
+        result = dependency_risk_score((finding,))
         assert result["score"] >= 25
 
     def test_severity_penalty_for_critical(self):
         finding = _make_finding(dim="maintainability", sev="critical", desc="outdated", line=1)
-        result = _dependency_risk_score((finding,))
+        result = dependency_risk_score((finding,))
         assert result["severity_penalty"] >= 20
 
     def test_score_capped_at_100(self):
@@ -1611,12 +1591,12 @@ class TestDependencyRiskScore:
             )
             for i in range(10)
         )
-        result = _dependency_risk_score(findings)
+        result = dependency_risk_score(findings)
         assert result["score"] <= 100
 
     def test_risk_signals_limited(self):
         findings = tuple(_make_finding(dim="maintainability", desc="outdated deprecated", line=i) for i in range(20))
-        result = _dependency_risk_score(findings)
+        result = dependency_risk_score(findings)
         assert len(result["risk_signals"]) <= 15
 
     def test_fallback_to_agent_role_dependency(self):
@@ -1632,7 +1612,7 @@ class TestDependencyRiskScore:
             confidence=0.8,
             estimated_hours=0.0,
         )
-        result = _dependency_risk_score((finding,))
+        result = dependency_risk_score((finding,))
         assert result["total_dep_findings"] == 1
 
     def test_rating_low(self):
@@ -1711,23 +1691,27 @@ class TestInvestmentReadinessScore:
         return {"copyleft_risk": {"has_copyleft": False}}
 
     def test_returns_score(self):
-        result = _investment_readiness_score(
+        result = investment_readiness_score(
             self._default_report(),
-            self._default_issue_concentration(),
-            self._default_dep_risk(),
-            self._default_complexity(),
-            self._default_license(),
+            {
+                "issue_concentration": self._default_issue_concentration(),
+                "dependency_risk": self._default_dep_risk(),
+                "complexity": self._default_complexity(),
+                "license_compliance": self._default_license(),
+            },
         )
         assert "score" in result
         assert 0 <= result["score"] <= 100
 
     def test_returns_rating(self):
-        result = _investment_readiness_score(
+        result = investment_readiness_score(
             self._default_report(),
-            self._default_issue_concentration(),
-            self._default_dep_risk(),
-            self._default_complexity(),
-            self._default_license(),
+            {
+                "issue_concentration": self._default_issue_concentration(),
+                "dependency_risk": self._default_dep_risk(),
+                "complexity": self._default_complexity(),
+                "license_compliance": self._default_license(),
+            },
         )
         assert result["rating"] in {
             "investment-ready",
@@ -1738,64 +1722,76 @@ class TestInvestmentReadinessScore:
         }
 
     def test_returns_components(self):
-        result = _investment_readiness_score(
+        result = investment_readiness_score(
             self._default_report(),
-            self._default_issue_concentration(),
-            self._default_dep_risk(),
-            self._default_complexity(),
-            self._default_license(),
+            {
+                "issue_concentration": self._default_issue_concentration(),
+                "dependency_risk": self._default_dep_risk(),
+                "complexity": self._default_complexity(),
+                "license_compliance": self._default_license(),
+            },
         )
         assert "components" in result
         assert "overall_score" in result["components"]
         assert "security_posture" in result["components"]
 
     def test_returns_weights(self):
-        result = _investment_readiness_score(
+        result = investment_readiness_score(
             self._default_report(),
-            self._default_issue_concentration(),
-            self._default_dep_risk(),
-            self._default_complexity(),
-            self._default_license(),
+            {
+                "issue_concentration": self._default_issue_concentration(),
+                "dependency_risk": self._default_dep_risk(),
+                "complexity": self._default_complexity(),
+                "license_compliance": self._default_license(),
+            },
         )
         assert "weights" in result
         assert abs(sum(result["weights"].values()) - 1.0) < 0.01
 
     def test_high_score_with_good_inputs(self):
         report = _minimal_report(score=95.0)
-        result = _investment_readiness_score(
+        result = investment_readiness_score(
             report,
-            {"score": 95},
-            {"score": 5},
-            {"risk_level": "low"},
-            {"copyleft_risk": {"has_copyleft": False}},
+            {
+                "issue_concentration": {"score": 95},
+                "dependency_risk": {"score": 5},
+                "complexity": {"risk_level": "low"},
+                "license_compliance": {"copyleft_risk": {"has_copyleft": False}},
+            },
         )
         assert result["score"] >= 70
 
     def test_low_score_with_bad_inputs(self):
         report = _minimal_report(score=40.0)
-        result = _investment_readiness_score(
+        result = investment_readiness_score(
             report,
-            {"score": 20},
-            {"score": 80},
-            {"risk_level": "critical"},
-            {"copyleft_risk": {"has_copyleft": True}},
+            {
+                "issue_concentration": {"score": 20},
+                "dependency_risk": {"score": 80},
+                "complexity": {"risk_level": "critical"},
+                "license_compliance": {"copyleft_risk": {"has_copyleft": True}},
+            },
         )
         assert result["score"] <= 60
 
     def test_copyleft_reduces_license_score(self):
-        no_copyleft = _investment_readiness_score(
+        no_copyleft = investment_readiness_score(
             self._default_report(),
-            self._default_issue_concentration(),
-            self._default_dep_risk(),
-            self._default_complexity(),
-            {"copyleft_risk": {"has_copyleft": False}},
+            {
+                "issue_concentration": self._default_issue_concentration(),
+                "dependency_risk": self._default_dep_risk(),
+                "complexity": self._default_complexity(),
+                "license_compliance": {"copyleft_risk": {"has_copyleft": False}},
+            },
         )
-        with_copyleft = _investment_readiness_score(
+        with_copyleft = investment_readiness_score(
             self._default_report(),
-            self._default_issue_concentration(),
-            self._default_dep_risk(),
-            self._default_complexity(),
-            {"copyleft_risk": {"has_copyleft": True}},
+            {
+                "issue_concentration": self._default_issue_concentration(),
+                "dependency_risk": self._default_dep_risk(),
+                "complexity": self._default_complexity(),
+                "license_compliance": {"copyleft_risk": {"has_copyleft": True}},
+            },
         )
         assert no_copyleft["score"] > with_copyleft["score"]
 
@@ -1934,21 +1930,21 @@ class TestCriticalFindingsScore:
 
 class TestOWASP2025Coverage:
     def test_has_2024_coverage(self):
-        result = _dd_compliance_mapping(())
+        result = owasp_mapping(())
         assert "owasp_2025_coverage" in result
         assert len(result["owasp_2025_coverage"]) == 10
 
     def test_2024_total(self):
-        result = _dd_compliance_mapping(())
+        result = owasp_mapping(())
         assert result["owasp_2025_total"] == 10
 
     def test_2024_initially_uncovered(self):
-        result = _dd_compliance_mapping(())
+        result = owasp_mapping(())
         assert result["owasp_2025_covered_count"] == 0
 
     def test_2025_category_detected(self):
         finding = _make_finding(desc="A03:2025 supply chain failure", line=1)
-        result = _dd_compliance_mapping((finding,))
+        result = owasp_mapping((finding,))
         assert result["owasp_2025_covered_count"] >= 1
 
 
@@ -1957,7 +1953,7 @@ class TestOWASP2025Coverage:
 
 class TestSoc2ZeroFindings:
     def test_all_criteria_zero_finding_count(self):
-        result = _soc2_mapping(())
+        result = soc2_mapping(())
         for c in result["criteria"]:
             assert c["finding_count"] == 0
             assert c["has_critical"] is False
@@ -1965,10 +1961,10 @@ class TestSoc2ZeroFindings:
                 assert v == 0
 
     def test_no_control_is_affected(self):
-        assert _soc2_mapping(())["affected_controls"] == 0
+        assert soc2_mapping(())["affected_controls"] == 0
 
     def test_total_mapped_is_zero(self):
-        result = _soc2_mapping(())
+        result = soc2_mapping(())
         assert result["total_mapped"] == 0
 
 
@@ -1978,18 +1974,18 @@ class TestSoc2ZeroFindings:
 class TestBusFactorSingleFile:
     def test_all_findings_same_file_high_concentration(self):
         findings = tuple(_make_finding(sev="high", line=i) for i in range(20))
-        result = _compute_issue_concentration(findings)
+        result = issue_concentration(findings)
         assert result["unique_files"] == 1
         assert result["concentration"] >= 0.0
 
     def test_single_file_rating(self):
         findings = tuple(_make_finding(sev="critical", line=i) for i in range(10))
-        result = _compute_issue_concentration(findings)
+        result = issue_concentration(findings)
         assert result["rating"] in {"healthy", "moderate", "concerning", "critical"}
 
     def test_single_file_hotspots_has_one_entry(self):
         findings = tuple(_make_finding(sev="high", line=i) for i in range(5))
-        result = _compute_issue_concentration(findings)
+        result = issue_concentration(findings)
         assert len(result["hotspots"]) == 1
         assert result["hotspots"][0]["file"] == "src/main.py"
 
@@ -2000,24 +1996,28 @@ class TestBusFactorSingleFile:
 class TestInvestmentReadinessPerfect:
     def test_perfect_score_is_investment_ready(self):
         report = _minimal_report(score=100.0)
-        result = _investment_readiness_score(
+        result = investment_readiness_score(
             report,
-            {"score": 100},
-            {"score": 0},
-            {"risk_level": "low"},
-            {"copyleft_risk": {"has_copyleft": False}},
+            {
+                "issue_concentration": {"score": 100},
+                "dependency_risk": {"score": 0},
+                "complexity": {"risk_level": "low"},
+                "license_compliance": {"copyleft_risk": {"has_copyleft": False}},
+            },
         )
         assert result["rating"] == "investment-ready"
         assert result["score"] >= 85
 
     def test_perfect_all_components_high(self):
         report = _minimal_report(score=100.0)
-        result = _investment_readiness_score(
+        result = investment_readiness_score(
             report,
-            {"score": 100},
-            {"score": 0},
-            {"risk_level": "low"},
-            {"copyleft_risk": {"has_copyleft": False}},
+            {
+                "issue_concentration": {"score": 100},
+                "dependency_risk": {"score": 0},
+                "complexity": {"risk_level": "low"},
+                "license_compliance": {"copyleft_risk": {"has_copyleft": False}},
+            },
         )
         assert result["components"]["overall_score"] >= 90
         assert result["components"]["security_posture"] >= 70
@@ -2028,7 +2028,7 @@ class TestInvestmentReadinessPerfect:
 
 class TestComplexityNoNumericScores:
     def test_no_numeric_scores_unknown_risk(self):
-        result = _complexity_indicators(())
+        result = complexity_indicators(())
         assert result["risk_level"] == "unknown"
         assert result["mentioned_scores"] == []
         assert result["max_complexity"] == 0
@@ -2036,13 +2036,13 @@ class TestComplexityNoNumericScores:
 
     def test_text_only_findings_no_scores(self):
         finding = _make_finding(desc="This function is too long", line=1)
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         # No numeric complexity found, but "high complexity" keywords not present
         assert result["max_complexity"] == 0
 
     def test_high_complexity_keyword_without_number(self):
         finding = _make_finding(desc="high complexity detected in module", line=1)
-        result = _complexity_indicators((finding,))
+        result = complexity_indicators((finding,))
         assert result["high_complexity_count"] >= 1
         assert result["mentioned_scores"] == [] or result["max_complexity"] == 0
 
@@ -2092,7 +2092,7 @@ class TestScoreToGradeExtraBoundaries:
 
 class TestSeparateStrengths:
     def test_empty_findings(self):
-        strengths, issues = _separate_strengths(())
+        strengths, issues = separate_strengths(())
         assert strengths == []
         assert issues == []
 
@@ -2102,7 +2102,7 @@ class TestSeparateStrengths:
             desc="Code is well-structured and follows patterns",
             line=1,
         )
-        strengths, issues = _separate_strengths((finding,))
+        strengths, issues = separate_strengths((finding,))
         assert len(strengths) == 1
         assert len(issues) == 0
 
@@ -2112,7 +2112,7 @@ class TestSeparateStrengths:
             desc="Some neutral observation here",
             line=1,
         )
-        strengths, issues = _separate_strengths((finding,))
+        strengths, issues = separate_strengths((finding,))
         assert len(strengths) == 0
         assert len(issues) == 1
 
@@ -2122,7 +2122,7 @@ class TestSeparateStrengths:
             desc="Not well-structured despite claims",
             line=1,
         )
-        strengths, issues = _separate_strengths((finding,))
+        strengths, issues = separate_strengths((finding,))
         assert len(strengths) == 0
         assert len(issues) == 1
 
@@ -2133,7 +2133,7 @@ class TestSeparateStrengths:
             _make_finding(sev="info", desc="good separation of concerns", line=3),
             _make_finding(sev="critical", desc="hardcoded credentials", line=4),
         )
-        strengths, issues = _separate_strengths(findings)
+        strengths, issues = separate_strengths(findings)
         assert len(strengths) == 2
         assert len(issues) == 2
 
@@ -2143,7 +2143,7 @@ class TestSeparateStrengths:
             desc="comprehensive test coverage",
             line=1,
         )
-        strengths, _issues = _separate_strengths((finding,))
+        strengths, _issues = separate_strengths((finding,))
         assert len(strengths) == 1
 
     def test_properly_keyword_detected(self):
@@ -2152,7 +2152,7 @@ class TestSeparateStrengths:
             desc="properly configured error handling",
             line=1,
         )
-        strengths, _issues = _separate_strengths((finding,))
+        strengths, _issues = separate_strengths((finding,))
         assert len(strengths) == 1
 
 
@@ -2223,7 +2223,7 @@ class TestFormatDuration:
 class TestBuildCoverageSummary:
     def test_returns_expected_keys(self):
         report = _minimal_report()
-        result = _build_coverage_summary(report)
+        result = coverage_summary(report)
         expected_keys = {
             "agents_used",
             "agents_count",
@@ -2238,48 +2238,48 @@ class TestBuildCoverageSummary:
 
     def test_agents_used_labels(self):
         report = _minimal_report()
-        result = _build_coverage_summary(report)
+        result = coverage_summary(report)
         # agents_used in _minimal_report are role strings; verify mapping
         assert "Architecture" in result["agents_used"]
         assert "Security" in result["agents_used"]
 
     def test_agents_count_matches(self):
         report = _minimal_report()
-        result = _build_coverage_summary(report)
+        result = coverage_summary(report)
         assert result["agents_count"] == len(report.agents_used)
 
     def test_total_tokens_formatted(self):
         report = _minimal_report()
-        result = _build_coverage_summary(report)
+        result = coverage_summary(report)
         # 1000 tokens → "1K"
         assert result["total_tokens"] == "1K"
 
     def test_total_cost_formatted(self):
         report = _minimal_report()
-        result = _build_coverage_summary(report)
+        result = coverage_summary(report)
         assert result["total_cost"] == "$0.01"
 
     def test_duration_formatted(self):
         report = _minimal_report()
-        result = _build_coverage_summary(report)
+        result = coverage_summary(report)
         assert result["duration"] == "5.0s"
 
     def test_not_degraded_by_default(self):
         report = _minimal_report()
-        result = _build_coverage_summary(report)
+        result = coverage_summary(report)
         assert result["is_degraded"] is False
         assert result["degraded_dimensions"] == []
 
     def test_hallucination_count_passed_through(self):
         report = _minimal_report()
-        result = _build_coverage_summary(report)
+        result = coverage_summary(report)
         assert result["hallucinations_removed"] == 0
 
     def test_coverage_summary_with_zero_tokens(self):
         """Zero tokens should show '0', not '0K'."""
         report = _minimal_report()
         zero_report = report.model_copy(update={"total_tokens_used": 0})
-        result = _build_coverage_summary(zero_report)
+        result = coverage_summary(zero_report)
         assert result["total_tokens"] == "0"
 
 
@@ -2317,7 +2317,7 @@ class TestDetectPrimaryLanguage:
 class TestBuildBenchmarkContext:
     def test_returns_expected_keys(self):
         report = _minimal_report()
-        result = _build_benchmark_context(report)
+        result = benchmark_context(report)
         assert "median_score" in result
         assert "percentile_text" in result
         assert "grade_context" in result
@@ -2325,7 +2325,7 @@ class TestBuildBenchmarkContext:
 
     def test_unknown_language_uses_default_median(self):
         report = _minimal_report()
-        result = _build_benchmark_context(report)
+        result = benchmark_context(report)
         # repo_name="repo" → no language detected → default median 65
         assert result["median_score"] == "65"
         assert result["language"] == "all"
@@ -2342,7 +2342,7 @@ class TestBuildBenchmarkContext:
     def test_percentile_text_for_default_median(self, score, expected_phrase):
         # Default median is 65 for unknown language
         report = _minimal_report(score=score)
-        result = _build_benchmark_context(report)
+        result = benchmark_context(report)
         assert expected_phrase in result["percentile_text"]
 
     def test_python_repo_uses_python_median(self):
@@ -2362,7 +2362,7 @@ class TestBuildBenchmarkContext:
             total_cost_usd=0.01,
             agents_used=("architecture",),
         )
-        result = _build_benchmark_context(report)
+        result = benchmark_context(report)
         # Python median is 68; 85 >= 68+10 → "Well above"
         assert result["language"] == "Python"
         assert result["median_score"] == "68"
@@ -2370,17 +2370,17 @@ class TestBuildBenchmarkContext:
 
     def test_grade_context_for_a_grade(self):
         report = _minimal_report(score=95.0)
-        result = _build_benchmark_context(report)
+        result = benchmark_context(report)
         assert "top-tier" in result["grade_context"]
 
     def test_grade_context_for_b_grade(self):
         report = _minimal_report(score=83.5)
-        result = _build_benchmark_context(report)
+        result = benchmark_context(report)
         assert "well-maintained" in result["grade_context"]
 
     def test_grade_context_for_f_grade(self):
         report = _minimal_report(score=40.0)
-        result = _build_benchmark_context(report)
+        result = benchmark_context(report)
         assert "critical issues" in result["grade_context"]
 
 
@@ -2527,13 +2527,13 @@ class TestComplianceDisclaimers:
 
 class TestPCIDSSMapping:
     def test_empty_findings(self):
-        result = _pci_dss_mapping(())
+        result = pci_dss_mapping(())
         assert result["total_mapped"] == 0
         assert result["affected_controls"] == 0
         assert result["total_controls"] > 0
 
     def test_has_cc_categories(self):
-        result = _pci_dss_mapping(())
+        result = pci_dss_mapping(())
         assert "cc_categories" in result
         assert len(result["cc_categories"]) == 4  # R6.2-R6.5
 
@@ -2543,7 +2543,7 @@ class TestPCIDSSMapping:
             desc="SQL injection vulnerability found",
             line=1,
         )
-        result = _pci_dss_mapping((finding,))
+        result = pci_dss_mapping((finding,))
         assert result["total_mapped"] >= 1
 
 
@@ -2552,13 +2552,13 @@ class TestPCIDSSMapping:
 
 class TestNISTCSFMapping:
     def test_empty_findings(self):
-        result = _nist_csf_mapping(())
+        result = nist_csf_mapping(())
         assert result["total_mapped"] == 0
         assert result["affected_controls"] == 0
         assert result["total_controls"] > 0
 
     def test_has_six_functions(self):
-        result = _nist_csf_mapping(())
+        result = nist_csf_mapping(())
         assert len(result["cc_categories"]) == 6  # GV, ID, PR, DE, RS, RC
 
     def test_auth_finding_maps_to_protect(self):
@@ -2567,7 +2567,7 @@ class TestNISTCSFMapping:
             desc="authentication access control bypass",
             line=1,
         )
-        result = _nist_csf_mapping((finding,))
+        result = nist_csf_mapping((finding,))
         assert result["total_mapped"] >= 1
 
 
@@ -2577,7 +2577,7 @@ class TestNISTCSFMapping:
 class TestComputeROI:
     def test_returns_expected_keys(self):
         report = _minimal_report()
-        result = _compute_roi(report)
+        result = roi_comparison(report)
         assert "spectra_cost" in result
         assert "manual_cost" in result
         assert "savings" in result
@@ -2587,12 +2587,12 @@ class TestComputeROI:
 
     def test_savings_is_positive(self):
         report = _minimal_report()
-        result = _compute_roi(report)
+        result = roi_comparison(report)
         assert result["savings"] > 0
 
     def test_no_findings_cost_per_finding_zero(self):
         report = _minimal_report(findings=())
-        result = _compute_roi(report)
+        result = roi_comparison(report)
         assert result["cost_per_finding"] == 0.0
 
     def test_manual_cost_uses_hourly_rate(self):
@@ -2600,10 +2600,10 @@ class TestComputeROI:
         Pinned so the prior bug (constant 4.0 h regardless of repo size,
         which made every report show ~$695 saved) cannot silently come
         back. _minimal_report() yields 1 finding by default → 2.1 h."""
-        from spectra.infrastructure.report_adapter import _estimate_manual_hours
+        from spectra.adapters.report_benchmarks import _estimate_manual_hours
 
         report = _minimal_report()
-        result = _compute_roi(report)
+        result = roi_comparison(report)
         assert result["engineer_rate"] == 175
         assert result["manual_hours"] == 2.1
         assert result["manual_cost"] == round(175 * 2.1)
