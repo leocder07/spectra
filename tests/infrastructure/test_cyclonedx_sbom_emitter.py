@@ -64,10 +64,8 @@ class TestCycloneDxShape:
         CycloneDxSbomEmitter().emit(manifest, out)
         doc = json.loads(out.read_text())
         tools = doc["metadata"]["tools"]
-        # CycloneDX 1.5 supports either a list-of-tool-objects or an
-        # object with components — we use list-of-tool-objects for
-        # backward compatibility with consumers that haven't migrated.
-        assert any((t.get("name") == "spectra-ai") and (t.get("version") == "0.8.1") for t in tools)
+        # CycloneDX 1.5 deprecates the plain list of tools.
+        assert tools == {"components": [{"type": "application", "name": "spectra-ai", "version": "0.8.1"}]}
 
     def test_metadata_root_component_describes_repo(self, tmp_path: Path, manifest: SbomManifest) -> None:
         out = tmp_path / "report.cdx.json"

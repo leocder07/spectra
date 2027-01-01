@@ -7,7 +7,7 @@ Two backends, one Protocol contract:
 
 Both apply the same SQL migrations from ``migrations/`` so the schema
 is identical across backends. The composition root picks one based on
-``--history-backend`` (default: sqlite) or ``SPECTRA_HISTORY_BACKEND``.
+``SPECTRA_HISTORY_BACKEND`` (default: sqlite).
 """
 
 from __future__ import annotations
