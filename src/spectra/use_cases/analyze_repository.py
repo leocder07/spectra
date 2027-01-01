@@ -97,6 +97,7 @@ from spectra.use_cases.orchestrate_agents import (
     run_specialists_with_budget,
 )
 from spectra.use_cases.policy_evaluation import SEVERITY_RANK
+from spectra.use_cases.source_file_selection import is_root_readme
 from spectra.use_cases.tracing import safe_span
 from spectra.use_cases.waiver_filter import (
     InlinePragma,
@@ -1435,20 +1436,27 @@ def _focus_area_batches(
     for area in _parse_focus_areas(plan_output.raw_response):
         if area.role in wired and area.files:
             prompt = _specialist_prompt(ctx.codebase.file_tree, [area], source_ctx)
-            out.setdefault(area.role, []).append(_make_batch_prompt(area.files, prompt, file_hashes))
+            out.setdefault(area.role, []).append(_make_batch_prompt(area, prompt, file_hashes))
     return out
 
 
 def _make_batch_prompt(
-    paths: tuple[str, ...],
+    area: _FocusArea,
     base_prompt: str,
     file_hashes: dict[str, str],
 ) -> BatchPrompt:
-    """Build a single BatchPrompt with deterministic batch_id."""
-    hashes = tuple(file_hashes.get(p, "") for p in paths)
+    """Build a single BatchPrompt with deterministic batch_id.
+
+    Documentation findings compare code with the README, so its text is part
+    of their id even when the plan leaves it out of the area.
+    """
+    hashes = tuple(file_hashes.get(p, "") for p in area.files)
+    pairs = list(zip(area.files, hashes, strict=True))
+    if area.role == "documentation":
+        pairs += [(p, h) for p, h in file_hashes.items() if is_root_readme(p) and p not in area.files]
     return BatchPrompt(
-        batch_id=batch_signature(zip(paths, hashes, strict=True)),
-        file_paths=paths,
+        batch_id=batch_signature(pairs),
+        file_paths=area.files,
         file_hashes=hashes,
         prompt_text=base_prompt,
     )
