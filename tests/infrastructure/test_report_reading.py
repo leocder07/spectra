@@ -45,6 +45,21 @@ def test_a_word_that_contains_a_license_name_is_not_a_license(text: str) -> None
     assert _license_compliance((_finding(text),))["total_mentions"] == 0
 
 
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("uses BSD-2-Clause code", "BSD-2"),
+        ("uses BSD-3-Clause code", "BSD-3"),
+        ("under CC0-1.0", "CC0"),
+        ("under GPL-3.0-only", "GPL-3.0"),
+        ("under AGPL-3.0-or-later", "AGPL-3.0"),
+        ("an MIT-licensed package", "MIT"),
+    ],
+)
+def test_a_full_license_name_is_found(text: str, name: str) -> None:
+    assert _license_compliance((_finding(text),))["licenses_found"] == {name: 1}
+
+
 def test_a_license_name_is_found() -> None:
     assert _license_compliance((_finding("ships under MIT."),))["licenses_found"] == {"MIT": 1}
 
