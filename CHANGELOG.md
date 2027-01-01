@@ -40,6 +40,8 @@ Regions and retention are in
 - `spectra cache clear <url>` removes that repo's cached reports. It removed none.
 - Two repos with the same files no longer share a cached report, which showed the
   other repo's name and URL.
+- **`spectra history`, the digest's history and drift alerts work on installed
+  copies.** The PyPI package lacked the database setup files.
 
 ## [0.9.7] - 2027-01-01
 
