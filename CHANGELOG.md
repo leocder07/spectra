@@ -29,8 +29,6 @@ feature, and no existing data flow changes.**
 Regions and retention are in
 [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md).
 
-**A scan can now fail where it used to pass.** Until now, `spectra analyze`
-exited 0 when agents failed, so CI gates passed on code nobody had checked.
 ## [0.9.7] - 2027-01-01
 
 **This release fixes security problems, so upgrade soon:
