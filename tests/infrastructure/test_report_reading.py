@@ -73,6 +73,22 @@ def test_a_denied_strength_is_an_issue() -> None:
     assert (strengths, issues) == ([praise], [problem])
 
 
+@pytest.mark.parametrize(
+    ("text", "is_strength"),
+    [
+        ("Input is properly validated so malformed requests cannot reach storage", True),
+        ("Comprehensive scanning, with no hardcoded secrets in the tree", True),
+        ("Clean layers, preventing imports that should not exist", True),
+        ("Tokens are not properly checked, so requests cannot be trusted", False),
+        ("Comprehensive tests, but no check of the release script", False),
+        ("Clean code without tests. So reviews take longer", False),
+    ],
+)
+def test_keeping_something_bad_out_is_a_strength(text: str, is_strength: bool) -> None:
+    strengths, _ = _separate_strengths((_finding(text, severity="info"),))
+    assert bool(strengths) is is_strength
+
+
 def test_huge_numbers_in_text_are_ignored() -> None:
     assert not report_adapter._CWE_RE.findall("CWE-" + "9" * 5000)
 
