@@ -44,6 +44,8 @@ Regions and retention are in
   after the upgrade alerts once about all of them.
 - Portfolio report file names end with a short code, so two repositories with the
   same name no longer overwrite each other's report.
+- `dimension_overrides` in `.spectra-policy.yml` now changes the score. It was
+  read and checked, but never applied. If your policy sets it, your grade can move.
 
 ### Fixed
 - **`spectra history` finds scans by URL.** `history latest`, `history trend`,
@@ -70,6 +72,7 @@ Regions and retention are in
 - Traces, audit events and logs no longer hold error text or private addresses.
 - The shared rate limit uses the Redis server's clock, also counts the planner, the
   critique and retries, and stops waiting after 10 minutes.
+- Scans also read up to 10 files that the planner asks for. They were left out before.
 
 ## [0.9.7] - 2027-01-01
 
