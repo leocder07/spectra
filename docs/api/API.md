@@ -449,11 +449,11 @@ LoggingDecorator → RetryDecorator → AnthropicAdapter
 
 ```python
 from spectra.infrastructure.anthropic_adapter import AnthropicAdapter
-from spectra.infrastructure.retry_decorator import RetryDecorator
+from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
 from spectra.infrastructure.logging_decorator import LoggingDecorator
 
 adapter = AnthropicAdapter(api_key="sk-ant-...")
-retry = RetryDecorator(adapter, max_retries=3, backoff_base=1.0)
+retry = RetryDecorator(adapter, RetryPolicy(max_retries=3, backoff_base=1.0))
 gateway = LoggingDecorator(retry, observer=observer)
 ```
 

@@ -145,18 +145,9 @@ class SqliteRepoRegistry:
     ) -> RepoRegistryEntry:
         """Insert ``repo_url`` (or merge tags onto an existing row)."""
         timestamp = now or datetime.now(UTC)
-        with self._lock, _guard_io():
-            existing = self._fetch_one(repo_url)
-            if existing is None:
-                merged = RepoRegistryEntry(
-                    repo_url=repo_url,
-                    added_at=timestamp,
-                    tags=_dedupe_tags((), tags),
-                )
-            else:
-                merged = existing.model_copy(
-                    update={"tags": _dedupe_tags(existing.tags, tags)},
-                )
+        with self._lock, _guard_io(), self._write_tx():
+            entry = self._fetch_one(repo_url) or RepoRegistryEntry(repo_url=repo_url, added_at=timestamp)
+            merged = entry.model_copy(update={"tags": _dedupe_tags(entry.tags, tags)})
             self._conn.execute(
                 _INSERT_OR_REPLACE_SQL,
                 (
@@ -167,6 +158,17 @@ class SqliteRepoRegistry:
                 ),
             )
             return merged
+
+    @contextmanager
+    def _write_tx(self) -> Iterator[None]:
+        """Take SQLite's write lock before reading, so two adds cannot lose a tag."""
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield
+        except BaseException:
+            self._conn.execute("ROLLBACK")
+            raise
+        self._conn.execute("COMMIT")
 
     def remove(self, repo_url: str) -> bool:
         """Delete the row keyed by ``repo_url``; return True when something was removed."""

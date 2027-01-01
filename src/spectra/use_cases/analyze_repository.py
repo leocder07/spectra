@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
@@ -28,7 +29,7 @@ from typing import TYPE_CHECKING, Literal, cast, get_args
 
 from spectra.entities.audit import AuditEvent, AuditTarget, Identity, new_event_id
 from spectra.entities.enums import AgentRole, Dimension, coerce_severity
-from spectra.entities.errors import ERRORS, AgentError, BudgetExceededError, strip_code_fence
+from spectra.entities.errors import ERRORS, AgentError, BudgetExceededError, SpectraError, strip_code_fence
 from spectra.entities.models import (
     DEFAULT_DIMENSION_SCORE,
     INJECTION_RULE_ID,
@@ -53,6 +54,7 @@ from spectra.entities.models import (
     estimate_cost,
     score_to_grade,
 )
+from spectra.use_cases.alerts import alert_text, finding_message, keep_unchecked_keys, new_critical_findings
 from spectra.use_cases.audit import safe_emit, safe_flush
 from spectra.use_cases.cache_identity import (
     ReportInputs,
@@ -86,11 +88,12 @@ from spectra.use_cases.manage_token_budget import (
     check_budget_remaining,
 )
 from spectra.use_cases.memory_context import build_prior_context_paragraph
-from spectra.use_cases.memory_payloads import build_scan_completed_event
+from spectra.use_cases.memory_payloads import MAX_ADR_EVENTS, build_scan_completed_event
 from spectra.use_cases.notifications import safe_send
 from spectra.use_cases.orchestrate_agents import (
     AnalysisAgent,
     evaluate_results,
+    gate_rate,
     merge_batches,
     run_specialists,
     run_specialists_batched,
@@ -99,7 +102,7 @@ from spectra.use_cases.orchestrate_agents import (
 from spectra.use_cases.policy_evaluation import SEVERITY_RANK
 from spectra.use_cases.repo_identity import repo_identity
 from spectra.use_cases.source_file_selection import is_ops_file, is_root_readme
-from spectra.use_cases.tracing import safe_span
+from spectra.use_cases.tracing import public_repo_label, safe_span
 from spectra.use_cases.waiver_filter import (
     InlinePragma,
     drop_ignored_findings,
@@ -383,6 +386,8 @@ async def _run_pipeline_body(
             root.set_attribute("cache.short_circuit", value=True)
             with safe_span(ctx.tracer, "spectra.stage.cache_short_circuit"):
                 await _emit_audit(ctx, "cache.hit", {"served_from_cache": True})
+                # The scan cost nothing, so history must not count its price twice.
+                await _record_and_alert(ctx, cached.model_copy(update={"total_cost_usd": 0.0}))
                 await _emit_scan_completed(ctx, cached)
                 await _safe_deposit_scan_completed(ctx, cached)
             _stamp_report_attrs(root, cached)
@@ -410,16 +415,14 @@ async def _run_pipeline_body(
                 expired_count=len(ctx.expired_waivers),
             )
             _store_in_cache(ctx, state, report)
-            previous_summary = await _try_fetch_latest_history(ctx)
-            await _safe_persist_history(ctx, report)
-            await _safe_post_scan_alerts(ctx, report, previous_summary=previous_summary)
+            await _record_and_alert(ctx, report)
             await _emit_scan_completed(ctx, report)
             await _safe_deposit_scan_completed(ctx, report)
         _stamp_report_attrs(root, report)
         return report
     except Exception as exc:
         root.record_exception(exc)
-        await _emit_audit(ctx, "scan.failed", {"error": _truncate(str(exc), 200)})
+        await _emit_audit(ctx, "scan.failed", {"error": _failure_label(exc)})
         raise
 
 
@@ -427,7 +430,7 @@ def _root_span_attrs(ctx: PipelineContext) -> dict[str, str | int | float | bool
     """Build the root-span attribute set (ADR-023 §4 cost-attribution tags)."""
     attrs: dict[str, str | int | float | bool] = {
         "spectra.team": ctx.team,
-        "spectra.repo_url": ctx.request.repo_url,
+        "spectra.repo_url": public_repo_label(ctx.request.repo_url, ctx.codebase.repo_name),
         "spectra.repo_name": ctx.codebase.repo_name,
         "spectra.version": ctx.spectra_version,
     }
@@ -520,9 +523,10 @@ def _try_cache_signature(ctx: PipelineContext) -> str | None:
         return None
 
 
-def _truncate(text: str, limit: int) -> str:
-    """Cap ``text`` at ``limit`` chars for audit-payload bounds."""
-    return text if len(text) <= limit else text[: limit - 3] + "..."
+def _failure_label(exc: Exception) -> str:
+    """Name an exception without its text, which can quote code or a login."""
+    error = getattr(exc, "error", None)
+    return f"{error.code} {type(exc).__name__}" if isinstance(error, SpectraError) else type(exc).__name__
 
 
 @dataclass(frozen=True)
@@ -571,9 +575,17 @@ def _scan_pragmas(source_files: dict[str, str] | None) -> tuple[InlinePragma, ..
 # ── #25 + ADR-022: history-store persistence ─────────────────
 
 
+async def _record_and_alert(ctx: PipelineContext, report: AnalysisReport) -> None:
+    """Save the scan to history, and alert about what the previous one did not have."""
+    previous = await _try_fetch_latest_history(ctx)
+    await _safe_persist_history(ctx, report, previous)
+    await _safe_post_scan_alerts(ctx, report, previous_summary=previous)
+
+
 async def _safe_persist_history(
     ctx: PipelineContext,
     report: AnalysisReport,
+    previous: ReportSummary | None,
 ) -> None:
     """Best-effort write of a ``ReportSummary`` to the history store.
 
@@ -594,7 +606,7 @@ async def _safe_persist_history(
             prompt_versions=_history_prompt_versions(ctx),
             spectra_version=ctx.spectra_version,
         )
-        await ctx.report_store.store(summary)
+        await ctx.report_store.store(keep_unchecked_keys(summary, report.degraded_dimensions, previous))
     except Exception as exc:
         _log.warning("Report store write failed (non-fatal): %s: %s", type(exc).__name__, exc)
 
@@ -643,6 +655,7 @@ async def _safe_drift_alert(
         return
     body = render_drift_message(repo_name=repo_name, events=events)
     overall = next((e for e in events if e.dimension == "overall"), events[0])
+    repo_name = alert_text(repo_name)
     title = (
         f"Spectra: {repo_name} dropped from {overall.previous_grade} to {overall.current_grade}"
         if overall.dimension == "overall"
@@ -671,26 +684,12 @@ async def _safe_critical_finding_alert(
     """Fire one notifier message per NEW critical/high finding (#34).
 
     Idempotency lives at the call site: the orchestrator passes only
-    the findings that are NEW relative to the previous scan (computed
-    via finding signature). Best-effort and non-fatal.
+    the findings that the previous scan did not have. Best-effort and non-fatal.
     """
     if notifier is None or not new_critical_findings:
         return
     for finding in new_critical_findings:
-        body_lines = [
-            f"**{finding.title}** ({finding.severity})",
-            "",
-            f"`{finding.location.file_path}:{finding.location.line_start}` — {finding.description}",
-        ]
-        if finding.recommendation:
-            body_lines.extend(["", f"**Fix:** {finding.recommendation}"])
-        msg = NotifierMessage(
-            title=f"Spectra: {repo_name} — {finding.title}",
-            body_markdown="\n".join(body_lines),
-            severity=finding.severity,
-            link_url=report_url,
-        )
-        await safe_send(notifier, msg)
+        await safe_send(notifier, finding_message(finding, repo_name, report_url))
 
 
 async def _try_fetch_latest_history(ctx: PipelineContext) -> ReportSummary | None:
@@ -721,10 +720,7 @@ async def _safe_post_scan_alerts(
             repo_name=ctx.codebase.repo_name,
             report_url=ctx.report_url,
         )
-    new_criticals = _new_critical_findings_since(
-        current=report.findings,
-        previous_summary=previous_summary,
-    )
+    new_criticals = new_critical_findings(report.findings, previous_summary)
     if new_criticals:
         await _safe_critical_finding_alert(
             notifier=ctx.notifier,
@@ -732,31 +728,6 @@ async def _safe_post_scan_alerts(
             repo_name=ctx.codebase.repo_name,
             report_url=ctx.report_url,
         )
-
-
-def _new_critical_findings_since(
-    *,
-    current: tuple[Finding, ...],
-    previous_summary: ReportSummary | None,
-) -> tuple[Finding, ...]:
-    """Return findings (critical/high) absent from the previous scan's signatures.
-
-    The previous summary does NOT carry findings, only severity counts —
-    so the comparison is conservative: when no previous scan exists, the
-    set of "new" criticals is ALL criticals. The first scan ever for a
-    repo will fire a ping per critical, which is the right behaviour
-    (operators have not yet seen them).
-
-    When a previous scan IS present, every current critical/high is
-    treated as "new" because the summary cannot dedupe by signature.
-    A future PR can swap in a per-finding history table; the entire
-    contract above stays intact.
-    """
-    if previous_summary is None:
-        return tuple(f for f in current if f.severity in ("critical", "high"))
-    # Until per-finding history lands, the safer choice is to suppress
-    # repeat alerts entirely — operators see them in the digest instead.
-    return ()
 
 
 # ── Phase 2: repo-level cache short-circuit ───────────────────
@@ -904,7 +875,7 @@ async def _safe_build_memory_context(ctx: PipelineContext) -> str:
     try:
         scans = await ctx.memory_port.query_events(kind="scan_completed", limit=10)
         waivers = await ctx.memory_port.query_events(kind="waiver_added", limit=20)
-        adrs = await ctx.memory_port.query_events(kind="adr_ingested", limit=50)
+        adrs = await ctx.memory_port.query_events(kind="adr_ingested", limit=MAX_ADR_EVENTS)
     except Exception as exc:
         _log.warning("SPEC-010: memory unavailable; planning without prior context: %s", exc)
         return ""
@@ -926,6 +897,7 @@ async def _run_plan_stage(
         if state.cost_gate
         else nullcontext()
     )
+    await gate_rate(ctx.rate_coordinator)
     with booking, safe_span(ctx.tracer, "spectra.stage.plan", _stage_attrs(ctx, "plan")) as span:
         if prior_context:
             plan_output = await ctx.meta_prompter.run(  # type: ignore[call-arg]
@@ -1553,6 +1525,7 @@ async def _execute_critique(
     if state.cost_gate:
         critique_agent = MeteredAgent(critique_agent, state.cost_gate)
     _notify(ctx.observer, "on_stage_start", "CRITIQUE", "Validating findings")
+    await gate_rate(ctx.rate_coordinator)
     with safe_span(ctx.tracer, "spectra.stage.critique", _stage_attrs(ctx, "critique")) as span:
         filtered, insights, out = await _run_critique_stage(
             critique_agent,
@@ -1820,10 +1793,15 @@ def _extract_token_allocations(
         plan = json.loads(strip_code_fence(raw_plan))
     except (json.JSONDecodeError, IndexError):
         return None
-    allocs = plan.get("token_allocation")
-    if isinstance(allocs, dict) and allocs:
-        return allocs
-    return None
+    allocs = plan.get("token_allocation") if isinstance(plan, dict) else None
+    if not isinstance(allocs, dict):
+        return None
+    valid = {
+        str(dim): int(share)
+        for dim, share in allocs.items()
+        if isinstance(share, (int, float)) and math.isfinite(share) and share > 0
+    }
+    return valid or None
 
 
 async def _read_planned_files(
@@ -2013,8 +1991,8 @@ def _coerce_line_start(value: object) -> int:
     if isinstance(value, bool):
         return 1
     if isinstance(value, (int, float)):
-        return int(value) or 1
-    if isinstance(value, str) and value.strip().isdigit():
+        return max(int(value), 1) if math.isfinite(value) else 1
+    if isinstance(value, str) and value.strip().isdecimal() and len(value) < 10:
         return int(value) or 1
     return 1
 
