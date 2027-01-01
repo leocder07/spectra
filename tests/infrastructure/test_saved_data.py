@@ -68,6 +68,17 @@ def test_companions_of_an_older_database_are_closed_to_others(opener, tmp_path: 
     assert [p for p in tmp_path.iterdir() if p.stat().st_mode & 0o077] == []
 
 
+def test_folder_where_anyone_can_swap_the_file_is_refused(tmp_path: Path) -> None:
+    tmp_path.chmod(0o777)
+    with pytest.raises(OSError, match="chmod o-w"):
+        prepare_private_file(tmp_path / "data.db")
+    assert list(tmp_path.iterdir()) == []
+
+    for allowed in (0o1777, 0o775):
+        tmp_path.chmod(allowed)
+        prepare_private_file(tmp_path / "data.db")
+
+
 def test_link_in_place_of_the_file_is_refused(opener, tmp_path: Path) -> None:
     victim = tmp_path / "victim"
     victim.write_text("keep")
