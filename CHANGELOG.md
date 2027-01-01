@@ -35,7 +35,7 @@ Regions and retention are in
   scans were saved with, so a URL found nothing. Adding a file to a repo also
   started a new history, which hid grade drops from drift alerts. Old scans are
   moved to the new key: automatically with SQLite, and with
-  `spectra history migrate` on Postgres. Scans of a relative path such as `.`
+  `spectra history migrate` on Postgres. Scans of a path such as `.` or `~/repo`
   can't be matched to a repo and keep their old key.
 - `spectra cache clear <url>` removes that repo's cached reports. It removed none.
 - Two repos with the same files no longer share a cached report, which showed the
