@@ -6,7 +6,9 @@ import logging
 import os
 import sqlite3
 import threading
+import time
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import anthropic
@@ -23,7 +25,7 @@ from spectra.infrastructure.history.sqlite_repo_registry import SqliteRepoRegist
 from spectra.infrastructure.history.sqlite_report_store import _statements, apply_migrations
 from spectra.infrastructure.inmemory_rate_adapter import InMemoryRateAdapter
 from spectra.infrastructure.redis_rate_adapter import RedisRateAdapter
-from spectra.infrastructure.retry_decorator import RetryDecorator
+from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
 
 
 class _Redis:
@@ -38,23 +40,26 @@ class _Redis:
         return self.reply
 
 
-def _adapter(client: object) -> RedisRateAdapter:
-    return RedisRateAdapter(client=client, rate_per_minute=60, bucket_key="b", fallback=AsyncMock())
+def _adapter(client: object, fallback: AsyncMock | None = None) -> RedisRateAdapter:
+    return RedisRateAdapter(client=client, rate_per_minute=60, bucket_key="b", fallback=fallback or AsyncMock())
 
 
 class TestRedisLimit:
     async def test_damaged_bucket_cannot_hold_the_run(self, monkeypatch: pytest.MonkeyPatch) -> None:
         pauses: list[float] = []
+        clock = [0.0]
 
         async def _sleep(seconds: float) -> None:
             pauses.append(seconds)
+            clock[0] += seconds + 5.0  # Redis and the event loop take time too
 
         monkeypatch.setattr(redis_rate_adapter.asyncio, "sleep", _sleep)
-        adapter = _adapter(_Redis([0, 999_999_999]))
+        monkeypatch.setattr(redis_rate_adapter, "time", SimpleNamespace(monotonic=lambda: clock[0], time=time.time))
+        adapter = _adapter(_Redis([0, 999_999_999]), fallback := AsyncMock())
         await adapter.acquire()
         assert max(pauses) <= 2.0
-        assert sum(pauses) < 610
-        adapter._fallback.acquire.assert_awaited_once_with(1)  # type: ignore[attr-defined]
+        assert clock[0] < 610
+        fallback.acquire.assert_awaited_once_with(1)
 
     async def test_time_comes_from_the_server(self) -> None:
         client = _Redis([1, 0])
@@ -66,10 +71,10 @@ class TestRedisLimit:
     async def test_server_without_scripts_is_not_emulated(self) -> None:
         client = AsyncMock()
         client.eval.side_effect = RuntimeError("unknown command `eval`")
-        adapter = _adapter(client)
+        adapter = _adapter(client, fallback := AsyncMock())
         await adapter.acquire()
         client.hmget.assert_not_awaited()
-        adapter._fallback.acquire.assert_awaited_once()  # type: ignore[attr-defined]
+        fallback.acquire.assert_awaited_once()
 
     @pytest.mark.parametrize("url", ["redis://h", "rediss://h:6380/0", "unix:///tmp/redis.sock"])
     def test_every_redis_address_is_shared(self, url: str) -> None:
@@ -86,7 +91,7 @@ class TestRedisLimit:
 async def test_each_retry_takes_a_token() -> None:
     gateway, coordinator = AsyncMock(), AsyncMock()
     gateway.analyze.side_effect = [SpectraRetryError(ERRORS["SPEC-002"])] * 2 + ["ok"]
-    retry = RetryDecorator(gateway, backoff_base=0.0, rate_coordinator=coordinator)
+    retry = RetryDecorator(gateway, RetryPolicy(backoff_base=0.0), rate_coordinator=coordinator)
     assert await retry.analyze("s", "u", "m", 1) == "ok"
     assert coordinator.acquire.await_count == 2
 

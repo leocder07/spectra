@@ -10,15 +10,24 @@ from __future__ import annotations
 import asyncio
 import random
 from collections.abc import Callable, Coroutine
+from dataclasses import dataclass
 
 from spectra.entities.errors import SpectraRetryError
 from spectra.entities.models import CacheUsage
 from spectra.use_cases.interfaces import LLMGateway, RateCoordinatorPort
 
-__all__ = ["RetryDecorator", "SpectraRetryError"]
+__all__ = ["RetryDecorator", "RetryPolicy", "SpectraRetryError"]
 
 # Async callable that accepts keyword args and returns str
 _AsyncAnalyzeFn = Callable[..., Coroutine[None, None, str]]
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    """How often to try again, and the first wait in seconds (it doubles each time)."""
+
+    max_retries: int = 3
+    backoff_base: float = 1.0
 
 
 class RetryDecorator:
@@ -31,22 +40,19 @@ class RetryDecorator:
     def __init__(
         self,
         inner: LLMGateway,
-        max_retries: int = 3,
-        backoff_base: float = 1.0,
+        policy: RetryPolicy | None = None,
         rate_coordinator: RateCoordinatorPort | None = None,
     ) -> None:
         """Initialize the retry wrapper.
 
         Args:
             inner: Underlying LLM gateway to wrap.
-            max_retries: Maximum number of retry attempts.
-            backoff_base: Base delay in seconds (doubles each attempt).
+            policy: Number of retries and waiting time.
             rate_coordinator: Request limit to respect before each retry. The
                 pipeline already took a token for the first attempt.
         """
         self._inner = inner
-        self._max_retries = max_retries
-        self._backoff_base = backoff_base
+        self._policy = policy or RetryPolicy()
         self._rate_coordinator = rate_coordinator
 
     @property
@@ -107,15 +113,15 @@ class RetryDecorator:
         **kwargs: object,
     ) -> str:
         last_error: Exception = RuntimeError("No attempts made")
-        for attempt in range(self._max_retries + 1):
+        for attempt in range(self._policy.max_retries + 1):
             try:
                 return await fn(**kwargs)
             except SpectraRetryError as exc:
                 last_error = exc
                 if not exc.error.retryable:
                     raise
-                if attempt < self._max_retries:
-                    delay = self._backoff_base * (2**attempt)
+                if attempt < self._policy.max_retries:
+                    delay = self._policy.backoff_base * (2**attempt)
                     jitter = random.uniform(0, delay * 0.5)  # noqa: S311
                     await asyncio.sleep(delay + jitter)
                     if self._rate_coordinator is not None:

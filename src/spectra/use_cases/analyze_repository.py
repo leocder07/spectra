@@ -54,7 +54,7 @@ from spectra.entities.models import (
     estimate_cost,
     score_to_grade,
 )
-from spectra.use_cases.alerts import alert_text, finding_message, new_critical_findings
+from spectra.use_cases.alerts import alert_text, finding_message, keep_unchecked_keys, new_critical_findings
 from spectra.use_cases.audit import safe_emit, safe_flush
 from spectra.use_cases.cache_identity import (
     ReportInputs,
@@ -88,7 +88,7 @@ from spectra.use_cases.manage_token_budget import (
     check_budget_remaining,
 )
 from spectra.use_cases.memory_context import build_prior_context_paragraph
-from spectra.use_cases.memory_payloads import build_scan_completed_event
+from spectra.use_cases.memory_payloads import MAX_ADR_EVENTS, build_scan_completed_event
 from spectra.use_cases.notifications import safe_send
 from spectra.use_cases.orchestrate_agents import (
     AnalysisAgent,
@@ -387,7 +387,7 @@ async def _run_pipeline_body(
             with safe_span(ctx.tracer, "spectra.stage.cache_short_circuit"):
                 await _emit_audit(ctx, "cache.hit", {"served_from_cache": True})
                 # The scan cost nothing, so history must not count its price twice.
-                await _safe_persist_history(ctx, cached.model_copy(update={"total_cost_usd": 0.0}))
+                await _record_and_alert(ctx, cached.model_copy(update={"total_cost_usd": 0.0}))
                 await _emit_scan_completed(ctx, cached)
                 await _safe_deposit_scan_completed(ctx, cached)
             _stamp_report_attrs(root, cached)
@@ -415,9 +415,7 @@ async def _run_pipeline_body(
                 expired_count=len(ctx.expired_waivers),
             )
             _store_in_cache(ctx, state, report)
-            previous_summary = await _try_fetch_latest_history(ctx)
-            await _safe_persist_history(ctx, report)
-            await _safe_post_scan_alerts(ctx, report, previous_summary=previous_summary)
+            await _record_and_alert(ctx, report)
             await _emit_scan_completed(ctx, report)
             await _safe_deposit_scan_completed(ctx, report)
         _stamp_report_attrs(root, report)
@@ -577,9 +575,17 @@ def _scan_pragmas(source_files: dict[str, str] | None) -> tuple[InlinePragma, ..
 # ── #25 + ADR-022: history-store persistence ─────────────────
 
 
+async def _record_and_alert(ctx: PipelineContext, report: AnalysisReport) -> None:
+    """Save the scan to history, and alert about what the previous one did not have."""
+    previous = await _try_fetch_latest_history(ctx)
+    await _safe_persist_history(ctx, report, previous)
+    await _safe_post_scan_alerts(ctx, report, previous_summary=previous)
+
+
 async def _safe_persist_history(
     ctx: PipelineContext,
     report: AnalysisReport,
+    previous: ReportSummary | None,
 ) -> None:
     """Best-effort write of a ``ReportSummary`` to the history store.
 
@@ -600,7 +606,7 @@ async def _safe_persist_history(
             prompt_versions=_history_prompt_versions(ctx),
             spectra_version=ctx.spectra_version,
         )
-        await ctx.report_store.store(summary)
+        await ctx.report_store.store(keep_unchecked_keys(summary, report.degraded_dimensions, previous))
     except Exception as exc:
         _log.warning("Report store write failed (non-fatal): %s: %s", type(exc).__name__, exc)
 
@@ -869,7 +875,7 @@ async def _safe_build_memory_context(ctx: PipelineContext) -> str:
     try:
         scans = await ctx.memory_port.query_events(kind="scan_completed", limit=10)
         waivers = await ctx.memory_port.query_events(kind="waiver_added", limit=20)
-        adrs = await ctx.memory_port.query_events(kind="adr_ingested", limit=50)
+        adrs = await ctx.memory_port.query_events(kind="adr_ingested", limit=MAX_ADR_EVENTS)
     except Exception as exc:
         _log.warning("SPEC-010: memory unavailable; planning without prior context: %s", exc)
         return ""

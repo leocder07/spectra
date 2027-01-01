@@ -194,7 +194,7 @@ class _BaseOtelTracerAdapter:
             span = _RedactingSpan(otel_span)
             try:
                 yield span
-            except Exception as exc:
+            except BaseException as exc:  # a cancelled scan raises CancelledError
                 span.record_exception(exc)
                 raise
 

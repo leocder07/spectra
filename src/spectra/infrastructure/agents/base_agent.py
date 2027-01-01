@@ -22,7 +22,7 @@ from spectra.use_cases.interfaces import LLMGateway
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-__all__ = ["AgentError", "BaseAgent"]
+__all__ = ["AgentError", "BaseAgent", "data_tags"]
 
 _log = logging.getLogger("spectra.parse")
 
