@@ -29,11 +29,16 @@ _SUBMODULE_MODE = b"160000"
 
 
 @runtime_checkable
-class KeepsTexts(Protocol):
+class _KeepsTexts(Protocol):
     """A file reader that remembers which text it returned for which path."""
 
     @property
     def texts_read(self) -> frozenset[tuple[str, str]]: ...
+
+
+def texts_given_by(reader: object) -> frozenset[tuple[str, str]]:
+    """Return the texts ``reader`` handed out, or none when it does not keep them."""
+    return reader.texts_read if isinstance(reader, _KeepsTexts) else frozenset()
 
 
 def read_commit_state(codebase: Codebase) -> CommitState:
@@ -138,4 +143,4 @@ def _uses_filters(root: Path, blobs: dict[str, str]) -> bool:
     return any(word in rules for word in (b"filter=", b"ident", b"working-tree-encoding="))
 
 
-__all__ = ["KeepsTexts", "check_texts", "read_commit_state"]
+__all__ = ["check_texts", "read_commit_state", "texts_given_by"]
