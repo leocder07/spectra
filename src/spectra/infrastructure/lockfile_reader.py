@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from spectra.infrastructure.config_reader import read_repo_text
+from spectra.infrastructure.config_reader import read_repo_bytes
 from spectra.infrastructure.git_adapter import _reject_symlinks_in_path
 
 _MAX_BYTES: Final[int] = 20 * 1024 * 1024
@@ -35,8 +35,7 @@ class LockfileReader:
         if not target.resolve().is_relative_to(self._root):
             msg = "path is outside the repository"
             raise ValueError(msg)
-        text = read_repo_text(self._root, target.relative_to(self._root), _MAX_BYTES)
-        return text.removeprefix("\ufeff")
+        return read_repo_bytes(self._root, target.relative_to(self._root), _MAX_BYTES).decode("utf-8-sig")
 
 
 __all__ = ["LockfileReader"]

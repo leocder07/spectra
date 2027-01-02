@@ -35,22 +35,30 @@ def read_config_text(path: Path, *, follow_link: bool = True, errors: str = "str
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
     if not follow_link:
         flags |= getattr(os, "O_NOFOLLOW", 0)
-    return _read_open_file(os.open(path, flags), errors)
+    return _read_open_file(os.open(path, flags), _MAX_CONFIG_BYTES).decode("utf-8", errors)
 
 
-def read_repo_text(root: Path, relative: Path, max_bytes: int = _MAX_CONFIG_BYTES) -> str:
+def read_repo_text(root: Path, relative: Path) -> str:
     """Return the text of a file under ``root``, following no link on the way.
-
-    Each folder is opened from the one before it. A folder that is swapped for
-    a link after the path was checked therefore can't lead out of ``root``.
 
     Raises:
         OSError: a link, not a regular file, too large, or unreadable.
         UnicodeDecodeError: not UTF-8.
     """
+    return read_repo_bytes(root, relative, _MAX_CONFIG_BYTES).decode("utf-8")
+
+
+def read_repo_bytes(root: Path, relative: Path, limit: int) -> bytes:
+    """Return the content of a file under ``root``, following no link on the way.
+
+    Each folder is opened from the one before it. A folder that is swapped for
+    a link after the path was checked therefore can't lead out of ``root``.
+
+    Raises:
+        OSError: a link, not a regular file, over ``limit`` bytes, or unreadable.
+    """
     if os.open not in os.supports_dir_fd:  # Windows
-        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
-        return _read_open_file(os.open(root / relative, flags), "strict", max_bytes)
+        return _read_open_file(os.open(root / relative, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), limit)
     folder = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
         for name in relative.parts[:-1]:
@@ -60,20 +68,20 @@ def read_repo_text(root: Path, relative: Path, max_bytes: int = _MAX_CONFIG_BYTE
         fd = os.open(relative.name or ".", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
     finally:
         os.close(folder)
-    return _read_open_file(fd, "strict", max_bytes)
+    return _read_open_file(fd, limit)
 
 
-def _read_open_file(fd: int, errors: str, max_bytes: int = _MAX_CONFIG_BYTES) -> str:
+def _read_open_file(fd: int, limit: int) -> bytes:
     """Check and read the open file, then close it."""
     with os.fdopen(fd, "rb") as handle:
         if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
             msg = "not a regular file"
             raise OSError(msg)
-        raw = handle.read(max_bytes + 1)
-    if len(raw) > max_bytes:
-        msg = f"larger than {max_bytes} bytes"
+        raw = handle.read(limit + 1)
+    if len(raw) > limit:
+        msg = f"larger than {limit} bytes"
         raise OSError(msg)
-    return raw.decode("utf-8", errors)
+    return raw
 
 
 def _refuse_repeated_keys(node: yaml.Node | None, seen: set[int]) -> None:
@@ -107,4 +115,4 @@ def parse_config_yaml(text: str) -> object:
     return yaml.safe_load(text)
 
 
-__all__ = ["parse_config_yaml", "read_config_text", "read_repo_text"]
+__all__ = ["parse_config_yaml", "read_config_text", "read_repo_bytes", "read_repo_text"]
