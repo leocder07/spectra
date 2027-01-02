@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from spectra.entities.disclaimer import disclaimer_payload
+from spectra.entities.models import compute_finding_signature
 
 if TYPE_CHECKING:
-    from spectra.entities.models import AnalysisReport
+    from spectra.entities.models import AnalysisReport, Finding
+
+REPORT_FORMAT_VERSION: Final[str] = "1.0"
+"""Version of the JSON report format, not of Spectra. See ``docs/protocol.md``.
+A new field raises the second number; a removed, renamed or retyped field raises
+the first."""
 
 
 def build_json_payload(report: AnalysisReport) -> dict[str, object]:
@@ -27,15 +33,26 @@ def build_json_payload(report: AnalysisReport) -> dict[str, object]:
         report: Completed analysis report.
 
     Returns:
-        Dict ready for ``json.dumps`` — disclaimer first, then report fields.
+        Dict ready for ``json.dumps`` — disclaimer and format version first,
+        then report fields. Receipts sign this dict, so anything added to a
+        report file has to be added here.
     """
     body = report.model_dump(mode="json")
+    body["findings"] = [_finding_payload(f) for f in report.findings]
     if report.classification == "public":
         body = _redact_public_payload(body)
     return {
         "disclaimer": disclaimer_payload(),
+        "format_version": REPORT_FORMAT_VERSION,
         **body,
     }
+
+
+def _finding_payload(finding: Finding) -> dict[str, object]:
+    """Add the signature that waivers match on. It is not unique: findings of
+    one rule and severity in one file share it."""
+    signature = compute_finding_signature(finding.location.file_path, finding.rule_id, finding.severity)
+    return {**finding.model_dump(mode="json"), "finding_signature": signature}
 
 
 def _redact_public_payload(body: dict[str, object]) -> dict[str, object]:
@@ -54,4 +71,4 @@ def _redact_public_payload(body: dict[str, object]) -> dict[str, object]:
     return redacted
 
 
-__all__ = ["build_json_payload"]
+__all__ = ["REPORT_FORMAT_VERSION", "build_json_payload"]

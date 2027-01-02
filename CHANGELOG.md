@@ -34,6 +34,12 @@ Regions and retention are in
   signs a statement of which repository, commit and workflow made the report. Off
   by default, because it needs two more permissions. See
   [`docs/github-action.md`](docs/github-action.md#prove-where-a-report-came-from).
+- **The JSON report has a version and a published format.** `format_version` starts
+  at 1.0, and [`docs/protocol.md`](docs/protocol.md) describes the format and links
+  its JSON Schema. Each finding carries `finding_signature`, the value waivers match.
+- **JSON reports say what was scanned.** `scan_record` holds the commit, whether the
+  scanned files match it, and the model, effort and prompt hash of each agent. The
+  receipt signs it. No field was removed or renamed, and old reports still verify.
 
 ### Changed
 - The `[encryption]` extra uses `sqlcipher3` instead of `pysqlcipher3`. There is

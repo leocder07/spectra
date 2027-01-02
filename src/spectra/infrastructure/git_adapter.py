@@ -56,6 +56,7 @@ import httpx
 from spectra.entities.errors import ERRORS, GitError
 from spectra.infrastructure.config_reader import read_repo_text
 from spectra.infrastructure.git_clone import CloneError, clone_shallow
+from spectra.infrastructure.git_commit import git_names
 from spectra.infrastructure.regex_secret_scanner import holds_secret
 from spectra.use_cases.ai_lint_text import sanitize_untrusted
 from spectra.use_cases.interfaces import is_local_path
@@ -64,6 +65,8 @@ __all__ = ["GitAdapter", "GitError"]
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from spectra.infrastructure.git_commit import FileRead
 
 _LOG = logging.getLogger("spectra.git")
 
@@ -289,6 +292,12 @@ class GitAdapter:
                 process can change it in between.
         """
         self._refuse_secrets = refuse_secrets
+        self._files_read: set[FileRead] = set()
+
+    @property
+    def files_read(self) -> frozenset[FileRead]:
+        """What ``read_file`` has returned, as hashes: the text itself can be 100 MB."""
+        return frozenset(self._files_read)
 
     async def prepare_workspace(self, source: str, target_dir: str) -> str:
         """Resolve ``source`` to a usable repo dir (clone or local).
@@ -383,6 +392,7 @@ class GitAdapter:
             timeout=_READ_TIMEOUT,
         )
         self._check_for_secrets(text, file_path)
+        self._files_read.add((file_path, git_names(text.encode("utf-8"))))
         return text
 
     def _check_for_secrets(self, text: str, file_path: str) -> None:
