@@ -29,6 +29,7 @@ import jinja2
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.adapters.brand import build_verdict, dim_label
+from spectra.adapters.dependency_audit_presenter import coverage_note
 from spectra.adapters.safe_write import write_output
 from spectra.entities.disclaimer import disclaimer_payload
 from spectra.entities.enums import AgentRole, Dimension, Grade
@@ -1979,6 +1980,7 @@ class ReportAdapter:
         self._env.globals["_grade_class"] = _grade_class
         self._env.globals["_bar_class"] = _bar_class
         self._env.globals["_dim_label"] = dim_label
+        self._env.globals["_coverage_note"] = coverage_note
         self._env.globals["_critical_count"] = _critical_count
         self._env.globals["_sort_by_severity"] = _sort_by_severity
         self._env.globals["dimensions_order"] = _DIMENSIONS_ORDER

@@ -61,6 +61,8 @@ AuditEventType = Literal[
     "secret.detected",
     "prompt_injection.detected",
     "run.compromised",
+    # Data leaving the machine for a service other than the LLM provider
+    "egress.advisory_lookup",
 ]
 """Closed enum of audit-event types. Adding one is a deliberate, reviewable
 edit — collectors map types to alerts, so silent additions break dashboards."""

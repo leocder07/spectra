@@ -142,7 +142,7 @@ run_id: str | None
 
 ## Sub-processors
 
-Today: **Anthropic** is the only sub-processor.
+**Anthropic** is the default sub-processor. **Google LLC** (OSV.dev) receives dependency names and versions, only when the user passes `--check-deps`.
 
 Q2 enterprise customers may add:
 - AWS (CloudWatch audit sink) — opt-in.

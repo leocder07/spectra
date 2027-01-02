@@ -9,7 +9,7 @@ other tools can read or write. It covers what the code does today.
 | Repository to agents | Text between markers with a random token | The critique agent looks for injected instructions |
 | Specialist to pipeline | JSON with a `findings` list | A `Finding` model, before merging |
 | Critique agent to pipeline | JSON verdict: rejected ids, new severities, injection alerts | Read field by field; an unreadable verdict changes nothing |
-| Spectra to your tools | JSON report, SARIF 2.1.0 or HTML | [JSON Schema](schemas/report-1.0.schema.json) for the JSON report |
+| Spectra to your tools | JSON report, SARIF 2.1.0 or HTML | [JSON Schema](schemas/report-1.1.schema.json) for the JSON report |
 | Report to verifier | Ed25519 receipt inside the JSON report | `spectra verify` |
 | Your team to Spectra | Policy, waiver and approver files (YAML) | Data models; waivers also need a valid signature |
 
@@ -57,6 +57,7 @@ Fields to rely on:
 | `is_compromised` | `true` when a prompt injection was reported. Do not trust the grade |
 | `cost_stop` | Set when a cost limit left agents out |
 | `ai_lint` | Findings of the fixed AI-workflow rules. They do not change the score. `null` means the check did not run, or the report is public |
+| `dependency_audit` | Known vulnerabilities in locked dependencies, from [`--check-deps`](dependency-check.md). They do not change the score. `null` means the check did not run, or the report is public. New in 1.1 |
 | `scan_record` | What was scanned, and by what. See [below](#the-scan-record) |
 | `receipt` | The signature, or `null` when none could be made |
 

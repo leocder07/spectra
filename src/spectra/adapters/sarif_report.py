@@ -7,6 +7,7 @@ from urllib.parse import quote
 
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.adapters.ai_lint_presenter import unscored_sarif
+from spectra.adapters.dependency_audit_presenter import dependency_sarif
 from spectra.entities.disclaimer import disclaimer_payload
 from spectra.entities.models import INJECTION_RULE_ID
 
@@ -59,11 +60,12 @@ def build_sarif(report: AnalysisReport) -> dict[str, object]:
     """
     is_public = report.classification == "public"
     ai_rules, ai_results = unscored_sarif(None if is_public else report.ai_lint)
-    rules = ai_rules if is_public else [*_finding_rules(report), *ai_rules]
+    dep_rules, dep_results = dependency_sarif(None if is_public else report.dependency_audit)
+    rules = [] if is_public else [*_finding_rules(report), *ai_rules, *dep_rules]
     run = {
         "tool": _sarif_tool(rules),
         "invocations": [_sarif_invocation(report)],
-        "results": [] if is_public else [*_sarif_results(report), *ai_results],
+        "results": [] if is_public else [*_sarif_results(report), *ai_results, *dep_results],
         "properties": _sarif_run_properties(report),
     }
     return {"$schema": _SARIF_SCHEMA, "version": "2.1.0", "runs": [run]}

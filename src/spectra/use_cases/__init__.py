@@ -24,6 +24,7 @@ It never imports from adapters or infrastructure.
 
 from spectra.use_cases.ai_lint import attach_ai_lint, lint_repository, scan_agent_files
 from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
+from spectra.use_cases.dependency_audit import audit_dependencies, build_inventory
 from spectra.use_cases.interfaces import (
     BatchSubmitterPort,
     CostTrackerPort,
@@ -37,6 +38,7 @@ from spectra.use_cases.interfaces import (
     Span,
     TokenPort,
     TracerPort,
+    VulnerabilityFeedPort,
     is_local_path,
 )
 from spectra.use_cases.manage_token_budget import (
@@ -74,9 +76,12 @@ __all__ = [
     "Span",
     "TokenPort",
     "TracerPort",
+    "VulnerabilityFeedPort",
     "allocate_specialist_budgets",
     "analyze_repository",
     "attach_ai_lint",
+    "audit_dependencies",
+    "build_inventory",
     "check_budget_remaining",
     "evaluate_results",
     "is_local_path",

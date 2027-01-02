@@ -36,6 +36,7 @@ from typing import Protocol
 
 from spectra.entities.ai_lint import AgentFileBundle
 from spectra.entities.audit import AuditEvent
+from spectra.entities.dependency_audit import FeedResult, PackageRef
 from spectra.entities.enums import AgentRole, Dimension
 from spectra.entities.memory import MemoryEvent
 from spectra.entities.models import (
@@ -1036,6 +1037,24 @@ class MemoryPort(Protocol):
                 contract as :meth:`query_events`: callers decide
                 surface-vs-degrade, never silent empty results.
         """
+        ...
+
+
+class VulnerabilityFeedPort(Protocol):
+    """Port that matches package versions against published advisories.
+
+    Implemented by ``OsvAdapter``. Contract: send only ecosystem, name and
+    version; never raise for a feed failure, but return SPEC-015 and list
+    every package without a complete answer in ``FeedResult.unanswered``.
+    """
+
+    @property
+    def host(self) -> str:
+        """Host that receives the lookups, for the audit log and the report."""
+        ...
+
+    async def lookup(self, packages: tuple[PackageRef, ...]) -> FeedResult:
+        """Return the advisories that affect ``packages``."""
         ...
 
 

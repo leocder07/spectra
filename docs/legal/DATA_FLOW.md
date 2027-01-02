@@ -146,6 +146,14 @@ Each edge is numbered to match the diagram above.
     will ship as Q2 capability #56.
     *Controller of the data: the Customer (filesystem).*
 
+    **Optional: Spectra CLI → OSV.dev.** Only with `--check-deps`. TLS to
+    `api.osv.dev` (Google LLC) with the ecosystem, name and version of each
+    locked dependency, then the ids of matching advisories. Packages from
+    private registries and names matching `--check-deps-exclude` are not
+    sent. An `egress.advisory_lookup` audit event records the host and
+    counts before the first request. Not drawn above because it is off by
+    default.
+
 12. **Spectra CLI → Audit sink (planned).** Q2 capability #12 emits a
     JSON Lines audit event per scan: actor identity, repository
     signature, model versions, finding counts, critical-count, degraded

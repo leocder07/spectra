@@ -106,7 +106,6 @@ async def _run(repo: Path, monkeypatch: pytest.MonkeyPatch, waivers: tuple[Waive
         return _report()
 
     monkeypatch.setattr(main, "analyze_repository", fake_pipeline)
-    monkeypatch.setattr(main, "_attach_receipt", lambda report, _run_id: report)
     url = "https://github.com/test/repo"
     ctx = PipelineContext(
         request=AnalysisRequest(repo_url=url),
@@ -115,7 +114,7 @@ async def _run(repo: Path, monkeypatch: pytest.MonkeyPatch, waivers: tuple[Waive
         specialists=[],
         waivers=waivers,
     )
-    return await main._run_and_stamp(ctx, "confidential", "run-1")
+    return await main._run_and_stamp(ctx, "confidential")
 
 
 async def test_analyze_reports_finding_without_changing_the_score(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:

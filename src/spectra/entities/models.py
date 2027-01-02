@@ -23,6 +23,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from spectra.entities.ai_lint import AgentScanReport
+from spectra.entities.dependency_audit import DependencyAuditReport
 from spectra.entities.enums import (
     AgentRole,
     CostWindow,
@@ -497,6 +498,11 @@ class AnalysisReport(BaseModel, frozen=True):
     """Deterministic AI-workflow findings, kept apart from ``findings`` so
     they never reach the score, the policy gate, the CritiqueAgent or
     history. ``None`` means the check did not run, not that it was clean."""
+
+    dependency_audit: DependencyAuditReport | None = None
+    """Known vulnerabilities in locked dependencies (``--check-deps``). Kept
+    apart from ``findings`` so it never reaches the score, the policy gate,
+    the CritiqueAgent or history. ``None`` means the check did not run."""
 
     cost_stop: CostLimitStop | None = None
     """SPEC-014: set when a cost cap left agents out, so the report is

@@ -53,8 +53,8 @@ class TestSpectraError:
 
 
 class TestErrorsDict:
-    def test_all_fourteen_codes_present(self):
-        expected_codes = {f"SPEC-{i:03d}" for i in range(1, 15)}
+    def test_all_fifteen_codes_present(self):
+        expected_codes = {f"SPEC-{i:03d}" for i in range(1, 16)}
         assert set(ERRORS.keys()) == expected_codes
 
     def test_code_matches_key(self):
@@ -63,7 +63,7 @@ class TestErrorsDict:
 
     def test_retryable_errors(self):
         retryable = {k for k, v in ERRORS.items() if v.retryable}
-        assert retryable == {"SPEC-001", "SPEC-002", "SPEC-003", "SPEC-005"}
+        assert retryable == {"SPEC-001", "SPEC-002", "SPEC-003", "SPEC-005", "SPEC-015"}
 
     def test_non_retryable_errors(self):
         non_retryable = {k for k, v in ERRORS.items() if not v.retryable}
@@ -87,6 +87,7 @@ class TestErrorsDict:
             ("SPEC-002", 3),
             ("SPEC-003", 3),
             ("SPEC-005", 1),
+            ("SPEC-015", 2),
         ],
     )
     def test_retry_counts(self, code, expected_retries):

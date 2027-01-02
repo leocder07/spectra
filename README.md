@@ -178,7 +178,8 @@ All five were scored by v0.7.0. [Scoring changed in v0.9.4](CHANGELOG.md), so a 
 | CLI reference (models, effort, cache, pre-flight) | [docs/cli-reference.md](docs/cli-reference.md) |
 | Pipeline, agents, scoring, architecture | [docs/how-it-works.md](docs/how-it-works.md) |
 | Memory across scans | [docs/memory.md](docs/memory.md) |
-| Error codes SPEC-001 to SPEC-014 | [docs/error-codes.md](docs/error-codes.md) |
+| Dependency vulnerability check (`--check-deps`, opt-in) | [docs/dependency-check.md](docs/dependency-check.md) |
+| Error codes SPEC-001 to SPEC-015 | [docs/error-codes.md](docs/error-codes.md) |
 | Report format, receipts, policy and waiver files | [docs/protocol.md](docs/protocol.md) |
 | Verifying release provenance and signatures | [docs/verifying-releases.md](docs/verifying-releases.md) |
 | Glossary of capability, SPEC and ADR numbers | [docs/glossary.md](docs/glossary.md) |
@@ -186,7 +187,7 @@ All five were scored by v0.7.0. [Scoring changed in v0.9.4](CHANGELOG.md), so a 
 
 ### Privacy
 
-Spectra runs on your machine or your CI runner. By default, the code it reads is sent only to Anthropic's API, under your own Anthropic agreement. Optional features such as a remote cache, tracing or webhooks send data where you point them. Opening an HTML report loads fonts from Google, and a diagram library from jsDelivr if a finding contains a diagram. For procurement and legal review there is a template [Data Processing Addendum](docs/legal/DPA.md), a [sub-processor list](docs/legal/SUBPROCESSORS.md) and a [data flow diagram](docs/legal/DATA_FLOW.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
+Spectra runs on your machine or your CI runner. By default, the code it reads is sent only to Anthropic's API, under your own Anthropic agreement. Optional features such as a remote cache, tracing or webhooks send data where you point them. The opt-in `--check-deps` flag sends dependency names and versions to OSV.dev. Opening an HTML report loads fonts from Google, and a diagram library from jsDelivr if a finding contains a diagram. For procurement and legal review there is a template [Data Processing Addendum](docs/legal/DPA.md), a [sub-processor list](docs/legal/SUBPROCESSORS.md) and a [data flow diagram](docs/legal/DATA_FLOW.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ---
 

@@ -56,7 +56,7 @@ corpus with per-rule precision.
 | 5 | Minimal eval harness for `analyze` (needs seeded-bug repos built and labelled) | M-L | After 2 |
 | 6 | Model and harness update to Opus 5.5 (checklist in §7) | M | After 5 |
 | 7 | Merge `ai-lint` findings into `analyze` reports (merge contract in §4) | M | **Implemented** (29 Dec 2026): own `ai_lint` report section, unscored |
-| 8 | SBOM fixes and dependency-vulnerability matching (§6) | M-L | Later |
+| 8 | SBOM fixes and dependency-vulnerability matching (§6) | M-L | **First version implemented** (29 Dec 2026): opt-in `--check-deps`, unscored |
 | — | Not now: SARIF ingest, LLM-app lens, adversary pass, CVE reachability, test generation, specialist tools | — | Revisit after usage data |
 
 ## 4. Spec A: `spectra ai-lint` v1
@@ -153,6 +153,15 @@ decoupled from `--classification`; a new SPEC-015 "advisory feed unreachable";
 `on_feed_error: fail` whenever a blocking key (`block_on_kev`,
 `block_on_malicious`) is set; skip private scopes; an audit event with hosts and
 counts; an `advisory_cache` table keyed by day bucket so expiry stays key-based.
+
+**As built (29 Dec 2026):** `spectra analyze --check-deps`, off by default, writes an
+unscored `AnalysisReport.dependency_audit` section. Differences from the text above:
+- Go versions come from `go.mod`, not `go.sum`. `go.sum` also lists versions the build
+  does not select, which would give false matches.
+- Not built: `advisory_cache` (every run asks again), `block_on_kev`, `block_on_malicious`
+  and `on_feed_error`. Nothing gates on these findings yet.
+- `sbom_detection.py` and the CycloneDX emitter are still not wired in. The check has its
+  own lockfile parsers, because the SBOM detectors read declared ranges, not locked versions.
 
 ## 7. Model and harness update checklist (item 6)
 

@@ -118,9 +118,11 @@ from spectra.infrastructure.git_commit import check_reads, files_read_by, read_c
 from spectra.infrastructure.ingest_adrs import scan_adrs
 from spectra.infrastructure.keyring_adapter import KeyringSecretAdapter
 from spectra.infrastructure.local_file_memory_adapter import LocalFileMemoryAdapter
+from spectra.infrastructure.lockfile_reader import LockfileReader
 from spectra.infrastructure.logging_decorator import LoggingDecorator
 from spectra.infrastructure.memory_paths import memory_db_for, resolve_memory_dir
 from spectra.infrastructure.observability import OtelTracerAdapter
+from spectra.infrastructure.osv_adapter import OsvAdapter
 from spectra.infrastructure.pathspec_filter_adapter import PathspecFilterAdapter
 from spectra.infrastructure.receipt_signer import ReceiptSigner
 from spectra.infrastructure.redis_cache_adapter import RedisCacheAdapter
@@ -135,7 +137,8 @@ from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
 from spectra.infrastructure.yaml_waiver_adapter import YamlWaiverAdapter
 from spectra.use_cases.ai_lint import attach_ai_lint, lint_repository
 from spectra.use_cases.ai_lint_rules import ALL_RULES
-from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
+from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository, emit_run_event
+from spectra.use_cases.dependency_audit import audit_dependencies, build_inventory
 from spectra.use_cases.identity_resolver import resolve_actor
 from spectra.use_cases.interfaces import ReportStorePort, TracerPort, is_local_path
 from spectra.use_cases.memory_payloads import MAX_ADR_EVENTS, unrecorded_adrs
@@ -152,6 +155,7 @@ from spectra.use_cases.source_file_selection import (
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from spectra.entities.dependency_audit import DependencyAuditReport
     from spectra.use_cases.interfaces import (
         AuditPort,
         LLMGateway,
@@ -411,17 +415,12 @@ async def _safe_ingest_adrs_at_root(
         )
 
 
-async def _run_and_stamp(
-    ctx: PipelineContext,
-    classification: str,
-    run_id: str,
-) -> AnalysisReport:
-    """Run the use-case pipeline, stamp what was scanned and the classification, and sign.
+async def _run_and_stamp(ctx: PipelineContext, classification: str) -> AnalysisReport:
+    """Run the use-case pipeline, add the scan record and ai-lint, stamp classification.
 
-    All of these are post-pipeline transformations the use case must NOT
-    own — receipts are signed in infrastructure, classification is a
-    composition-root flag. Returns the final report ready for the policy
-    gate and report-render stage.
+    All of these are post-pipeline transformations the use case must NOT own;
+    classification is a composition-root flag. The caller signs the receipt
+    once every other section is on the report.
     """
     # Read before the scan: a commit made while it runs was not scanned.
     commit = await asyncio.to_thread(read_commit_state, ctx.codebase)
@@ -433,8 +432,7 @@ async def _run_and_stamp(
     # report so every render path (HTML / JSON / SARIF) reads one field.
     if report.classification != classification:
         report = report.model_copy(update={"classification": classification})
-    # Sign last: the receipt covers the whole report body.
-    return _attach_receipt(report, run_id)
+    return report
 
 
 def _attach_ai_lint_safe(report: AnalysisReport, ctx: PipelineContext) -> AnalysisReport:
@@ -449,6 +447,29 @@ def _attach_ai_lint_safe(report: AnalysisReport, ctx: PipelineContext) -> Analys
     except Exception as exc:
         logging.getLogger("spectra").warning("ai-lint did not run: %s: %s", type(exc).__name__, exc)
         return report
+
+
+async def _check_dependencies(ctx: PipelineContext, exclude: tuple[str, ...]) -> DependencyAuditReport | None:
+    """Run the opt-in ``--check-deps`` lookup; warn and return ``None`` on a bug.
+
+    Runs before the pipeline because the pipeline closes the audit sink, and
+    the audit event is written before anything is sent.
+    """
+    try:
+        reader = LockfileReader(ctx.codebase.local_path)
+        inventory = await asyncio.to_thread(build_inventory, ctx.codebase.file_tree, reader, exclude)
+        feed = OsvAdapter()
+        if inventory.packages:
+            payload: dict[str, str | int | float | bool] = {
+                "host": feed.host,
+                "packages": len(inventory.packages),
+                "not_sent": len(inventory.unchecked),
+            }
+            await emit_run_event(ctx, "egress.advisory_lookup", payload)
+        return await audit_dependencies(inventory, feed)
+    except Exception as exc:
+        logging.getLogger("spectra").warning("dependency check did not run: %s: %s", type(exc).__name__, exc)
+        return None
 
 
 async def _ingest_workspace(
@@ -588,7 +609,11 @@ async def _run_analysis(options: AnalyzeOptions) -> AnalysisReport:
             notifier=notifier,
             memory_port=memory_port,
         )
-        report = await _run_and_stamp(ctx, options.classification, run_id)
+        dependency_audit = await _check_dependencies(ctx, options.check_deps_exclude) if options.check_deps else None
+        report = await _run_and_stamp(ctx, options.classification)
+        report = report.model_copy(update={"dependency_audit": dependency_audit})
+        # Sign last: the receipt covers the whole report body.
+        report = _attach_receipt(report, run_id)
         # Write the report first: a failed gate must not discard a paid analysis.
         _render_report(report, options.output_path, options.output_format, report_renderer, deps.observer)
         if report.cost_stop is None:  # a cost cap already fails the run in the CLI

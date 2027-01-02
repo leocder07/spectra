@@ -1,0 +1,949 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/leocder07/spectra/main/docs/schemas/report-1.1.schema.json",
+  "$defs": {
+    "Advisory": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "aliases": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Aliases",
+          "type": "array"
+        },
+        "summary": {
+          "default": "",
+          "title": "Summary",
+          "type": "string"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "enum": [
+                "critical",
+                "high",
+                "medium",
+                "low",
+                "info"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity"
+        },
+        "fixed_versions": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Fixed Versions",
+          "type": "array"
+        },
+        "is_malicious": {
+          "default": false,
+          "title": "Is Malicious",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Advisory",
+      "type": "object"
+    },
+    "AgentRecord": {
+      "properties": {
+        "role": {
+          "enum": [
+            "meta_prompter",
+            "architecture",
+            "security",
+            "quality",
+            "documentation",
+            "dependency",
+            "performance",
+            "critique"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "model": {
+          "title": "Model",
+          "type": "string"
+        },
+        "effort": {
+          "title": "Effort",
+          "type": "string"
+        },
+        "prompt_hash": {
+          "title": "Prompt Hash",
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "model",
+        "effort",
+        "prompt_hash"
+      ],
+      "title": "AgentRecord",
+      "type": "object"
+    },
+    "AgentScanFinding": {
+      "properties": {
+        "rule_id": {
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "file_path": {
+          "title": "File Path",
+          "type": "string"
+        },
+        "line": {
+          "title": "Line",
+          "type": "integer"
+        },
+        "evidence": {
+          "title": "Evidence",
+          "type": "string"
+        },
+        "recommendation": {
+          "title": "Recommendation",
+          "type": "string"
+        },
+        "reference": {
+          "title": "Reference",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule_id",
+        "severity",
+        "title",
+        "file_path",
+        "line",
+        "evidence",
+        "recommendation",
+        "reference"
+      ],
+      "title": "AgentScanFinding",
+      "type": "object"
+    },
+    "AgentScanReport": {
+      "properties": {
+        "findings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AgentScanFinding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "files_scanned": {
+          "default": 0,
+          "title": "Files Scanned",
+          "type": "integer"
+        },
+        "unanalysed": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Unanalysed",
+          "type": "array"
+        },
+        "waived_count": {
+          "default": 0,
+          "title": "Waived Count",
+          "type": "integer"
+        }
+      },
+      "title": "AgentScanReport",
+      "type": "object"
+    },
+    "CostLimitStop": {
+      "properties": {
+        "window": {
+          "enum": [
+            "run",
+            "hour"
+          ],
+          "title": "Window",
+          "type": "string"
+        },
+        "spent_usd": {
+          "title": "Spent Usd",
+          "type": "number"
+        },
+        "limit_usd": {
+          "title": "Limit Usd",
+          "type": "number"
+        },
+        "skipped_agents": {
+          "items": {
+            "enum": [
+              "meta_prompter",
+              "architecture",
+              "security",
+              "quality",
+              "documentation",
+              "dependency",
+              "performance",
+              "critique"
+            ],
+            "type": "string"
+          },
+          "title": "Skipped Agents",
+          "type": "array"
+        }
+      },
+      "required": [
+        "window",
+        "spent_usd",
+        "limit_usd",
+        "skipped_agents"
+      ],
+      "title": "CostLimitStop",
+      "type": "object"
+    },
+    "DependencyAuditReport": {
+      "properties": {
+        "status": {
+          "enum": [
+            "complete",
+            "partial",
+            "failed"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "feed": {
+          "title": "Feed",
+          "type": "string"
+        },
+        "findings": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DependencyFinding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "packages_checked": {
+          "default": 0,
+          "title": "Packages Checked",
+          "type": "integer"
+        },
+        "unchecked": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/UncheckedDependency"
+          },
+          "title": "Unchecked",
+          "type": "array"
+        },
+        "unread_files": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Unread Files",
+          "type": "array"
+        },
+        "files_read": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Files Read",
+          "type": "array"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Code"
+        }
+      },
+      "required": [
+        "status",
+        "feed"
+      ],
+      "title": "DependencyAuditReport",
+      "type": "object"
+    },
+    "DependencyFinding": {
+      "properties": {
+        "package": {
+          "$ref": "#/$defs/PackageRef"
+        },
+        "advisory": {
+          "$ref": "#/$defs/Advisory"
+        }
+      },
+      "required": [
+        "package",
+        "advisory"
+      ],
+      "title": "DependencyFinding",
+      "type": "object"
+    },
+    "DimensionScore": {
+      "properties": {
+        "dimension": {
+          "enum": [
+            "architecture",
+            "security",
+            "quality",
+            "documentation",
+            "maintainability",
+            "performance"
+          ],
+          "title": "Dimension",
+          "type": "string"
+        },
+        "score": {
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "title": "Score",
+          "type": "number"
+        },
+        "grade": {
+          "enum": [
+            "A+",
+            "A",
+            "A-",
+            "B+",
+            "B",
+            "B-",
+            "C+",
+            "C",
+            "C-",
+            "D+",
+            "D",
+            "D-",
+            "F"
+          ],
+          "title": "Grade",
+          "type": "string"
+        },
+        "findings_count": {
+          "title": "Findings Count",
+          "type": "integer"
+        },
+        "weight": {
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "dimension",
+        "score",
+        "grade",
+        "findings_count",
+        "weight"
+      ],
+      "title": "DimensionScore",
+      "type": "object"
+    },
+    "FileLocation": {
+      "properties": {
+        "file_path": {
+          "title": "File Path",
+          "type": "string"
+        },
+        "line_start": {
+          "title": "Line Start",
+          "type": "integer"
+        },
+        "line_end": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Line End"
+        }
+      },
+      "required": [
+        "file_path",
+        "line_start"
+      ],
+      "title": "FileLocation",
+      "type": "object"
+    },
+    "PackageRef": {
+      "properties": {
+        "ecosystem": {
+          "enum": [
+            "PyPI",
+            "npm",
+            "Go"
+          ],
+          "title": "Ecosystem",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "file_path": {
+          "title": "File Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ecosystem",
+        "name",
+        "version",
+        "file_path"
+      ],
+      "title": "PackageRef",
+      "type": "object"
+    },
+    "ScanReceipt": {
+      "properties": {
+        "scan_id": {
+          "maxLength": 64,
+          "minLength": 16,
+          "title": "Scan Id",
+          "type": "string"
+        },
+        "repo_signature": {
+          "maxLength": 128,
+          "minLength": 16,
+          "title": "Repo Signature",
+          "type": "string"
+        },
+        "score_card_hash": {
+          "maxLength": 128,
+          "minLength": 32,
+          "title": "Score Card Hash",
+          "type": "string"
+        },
+        "report_hash": {
+          "default": "",
+          "maxLength": 128,
+          "title": "Report Hash",
+          "type": "string"
+        },
+        "timestamp": {
+          "format": "date-time",
+          "title": "Timestamp",
+          "type": "string"
+        },
+        "spectra_version": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Spectra Version",
+          "type": "string"
+        },
+        "signature": {
+          "maxLength": 256,
+          "minLength": 64,
+          "title": "Signature",
+          "type": "string"
+        },
+        "public_key_fingerprint": {
+          "maxLength": 64,
+          "minLength": 8,
+          "title": "Public Key Fingerprint",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scan_id",
+        "repo_signature",
+        "score_card_hash",
+        "timestamp",
+        "spectra_version",
+        "signature",
+        "public_key_fingerprint"
+      ],
+      "title": "ScanReceipt",
+      "type": "object"
+    },
+    "ScanRecord": {
+      "properties": {
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Commit"
+        },
+        "files_match_commit": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Files Match Commit"
+        },
+        "spectra_version": {
+          "title": "Spectra Version",
+          "type": "string"
+        },
+        "agents": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/AgentRecord"
+          },
+          "title": "Agents",
+          "type": "array"
+        }
+      },
+      "required": [
+        "spectra_version"
+      ],
+      "title": "ScanRecord",
+      "type": "object"
+    },
+    "ScoreCard": {
+      "properties": {
+        "overall_score": {
+          "maximum": 100.0,
+          "minimum": 0.0,
+          "title": "Overall Score",
+          "type": "number"
+        },
+        "overall_grade": {
+          "enum": [
+            "A+",
+            "A",
+            "A-",
+            "B+",
+            "B",
+            "B-",
+            "C+",
+            "C",
+            "C-",
+            "D+",
+            "D",
+            "D-",
+            "F"
+          ],
+          "title": "Overall Grade",
+          "type": "string"
+        },
+        "dimensions": {
+          "items": {
+            "$ref": "#/$defs/DimensionScore"
+          },
+          "title": "Dimensions",
+          "type": "array"
+        },
+        "total_findings": {
+          "title": "Total Findings",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "overall_score",
+        "overall_grade",
+        "dimensions",
+        "total_findings"
+      ],
+      "title": "ScoreCard",
+      "type": "object"
+    },
+    "UncheckedDependency": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "file_path": {
+          "title": "File Path",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "no-exact-version",
+            "not-from-public-registry",
+            "excluded",
+            "feed-unavailable"
+          ],
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "file_path",
+        "reason"
+      ],
+      "title": "UncheckedDependency",
+      "type": "object"
+    },
+    "_Disclaimer": {
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "url"
+      ],
+      "title": "Disclaimer",
+      "type": "object"
+    },
+    "_ReportFinding": {
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "dimension": {
+          "enum": [
+            "architecture",
+            "security",
+            "quality",
+            "documentation",
+            "maintainability",
+            "performance"
+          ],
+          "title": "Dimension",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "location": {
+          "$ref": "#/$defs/FileLocation"
+        },
+        "recommendation": {
+          "title": "Recommendation",
+          "type": "string"
+        },
+        "agent_role": {
+          "enum": [
+            "meta_prompter",
+            "architecture",
+            "security",
+            "quality",
+            "documentation",
+            "dependency",
+            "performance",
+            "critique"
+          ],
+          "title": "Agent Role",
+          "type": "string"
+        },
+        "confidence": {
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "validated_by_critique": {
+          "default": false,
+          "title": "Validated By Critique",
+          "type": "boolean"
+        },
+        "estimated_hours": {
+          "default": 0.0,
+          "title": "Estimated Hours",
+          "type": "number"
+        },
+        "code_snippet": {
+          "default": "",
+          "title": "Code Snippet",
+          "type": "string"
+        },
+        "rule_id": {
+          "default": "",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "finding_signature": {
+          "pattern": "^[0-9a-f]{16}$",
+          "title": "Finding Signature",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "dimension",
+        "severity",
+        "title",
+        "description",
+        "location",
+        "recommendation",
+        "agent_role",
+        "confidence",
+        "finding_signature"
+      ],
+      "title": "Finding",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "repo_url": {
+      "title": "Repo Url",
+      "type": "string"
+    },
+    "repo_name": {
+      "title": "Repo Name",
+      "type": "string"
+    },
+    "score_card": {
+      "$ref": "#/$defs/ScoreCard"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/_ReportFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+    },
+    "analysis_duration_seconds": {
+      "title": "Analysis Duration Seconds",
+      "type": "number"
+    },
+    "total_tokens_used": {
+      "title": "Total Tokens Used",
+      "type": "integer"
+    },
+    "total_cost_usd": {
+      "title": "Total Cost Usd",
+      "type": "number"
+    },
+    "cost_saved_usd": {
+      "default": 0.0,
+      "title": "Cost Saved Usd",
+      "type": "number"
+    },
+    "agents_used": {
+      "items": {
+        "enum": [
+          "meta_prompter",
+          "architecture",
+          "security",
+          "quality",
+          "documentation",
+          "dependency",
+          "performance",
+          "critique"
+        ],
+        "type": "string"
+      },
+      "title": "Agents Used",
+      "type": "array"
+    },
+    "is_degraded": {
+      "default": false,
+      "title": "Is Degraded",
+      "type": "boolean"
+    },
+    "degraded_dimensions": {
+      "default": [],
+      "items": {
+        "enum": [
+          "architecture",
+          "security",
+          "quality",
+          "documentation",
+          "maintainability",
+          "performance"
+        ],
+        "type": "string"
+      },
+      "title": "Degraded Dimensions",
+      "type": "array"
+    },
+    "cross_cutting_insights": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Cross Cutting Insights",
+      "type": "array"
+    },
+    "hallucination_removed_count": {
+      "default": 0,
+      "title": "Hallucination Removed Count",
+      "type": "integer"
+    },
+    "is_compromised": {
+      "default": false,
+      "title": "Is Compromised",
+      "type": "boolean"
+    },
+    "validation_status": {
+      "default": "validated",
+      "enum": [
+        "validated",
+        "non-validated:critique-skipped",
+        "non-validated:quick-mode"
+      ],
+      "title": "Validation Status",
+      "type": "string"
+    },
+    "receipt": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ScanReceipt"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "classification": {
+      "default": "confidential",
+      "enum": [
+        "confidential",
+        "public"
+      ],
+      "title": "Classification",
+      "type": "string"
+    },
+    "waived_finding_count": {
+      "default": 0,
+      "title": "Waived Finding Count",
+      "type": "integer"
+    },
+    "expired_waiver_count": {
+      "default": 0,
+      "title": "Expired Waiver Count",
+      "type": "integer"
+    },
+    "ai_lint": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AgentScanReport"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "dependency_audit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DependencyAuditReport"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "cost_stop": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CostLimitStop"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "scan_record": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ScanRecord"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "disclaimer": {
+      "$ref": "#/$defs/_Disclaimer"
+    },
+    "format_version": {
+      "pattern": "^1\\.[0-9]+$",
+      "title": "Format Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "repo_url",
+    "repo_name",
+    "score_card",
+    "findings",
+    "analysis_duration_seconds",
+    "total_tokens_used",
+    "total_cost_usd",
+    "agents_used",
+    "disclaimer",
+    "format_version"
+  ],
+  "title": "Spectra report",
+  "type": "object"
+}

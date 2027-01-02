@@ -71,11 +71,9 @@ def test_changing_the_commit_changes_the_signed_hash() -> None:
     assert compute_report_hash(build_json_payload(first)) != compute_report_hash(build_json_payload(second))
 
 
-async def test_analyze_signs_the_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    signed: list[AnalysisReport] = []
+async def test_analyze_adds_the_record_before_signing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(main, "analyze_repository", AsyncMock(return_value=_report()))
     monkeypatch.setattr(main, "read_commit_state", lambda _codebase: _STATE)
-    monkeypatch.setattr(main, "_attach_receipt", lambda report, _run_id: signed.append(report) or report)
     url = "https://example.com/r"
     ctx = PipelineContext(
         request=AnalysisRequest(repo_url=url),
@@ -84,9 +82,11 @@ async def test_analyze_signs_the_record(tmp_path: Path, monkeypatch: pytest.Monk
         specialists=[],
         agent_configs=resolve_agent_configs({}),
     )
-    await main._run_and_stamp(ctx, "confidential", "run-1")
-    assert signed[0].scan_record is not None
-    assert signed[0].scan_record.commit == "a" * 40
+    # ``_run_analysis`` signs what this returns; test_check_deps_in_analyze.py covers that step.
+    report = await main._run_and_stamp(ctx, "confidential")
+    assert report.receipt is None
+    assert report.scan_record is not None
+    assert report.scan_record.commit == "a" * 40
 
 
 async def test_edit_during_the_scan_is_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -100,7 +100,6 @@ async def test_edit_during_the_scan_is_recorded(tmp_path: Path, monkeypatch: pyt
     monkeypatch.setattr(main, "analyze_repository", scan)
     monkeypatch.setattr(main, "read_commit_state", lambda _codebase: _STATE)
     monkeypatch.setattr(git_commit, "_committed_files", lambda _root, _commit: ({"a.py": "b" * 40}, False))
-    monkeypatch.setattr(main, "_attach_receipt", lambda report, _run_id: report)
     ctx = PipelineContext(
         request=AnalysisRequest(repo_url="r"),
         codebase=Codebase(repo_url="r", repo_name="r", local_path=str(tmp_path), file_tree=("a.py",)),
@@ -108,6 +107,6 @@ async def test_edit_during_the_scan_is_recorded(tmp_path: Path, monkeypatch: pyt
         specialists=[],
         git_port=git,
     )
-    record = (await main._run_and_stamp(ctx, "confidential", "run-1")).scan_record
+    record = (await main._run_and_stamp(ctx, "confidential")).scan_record
     assert record is not None
     assert record.files_match_commit is False

@@ -52,6 +52,7 @@ from typing import TYPE_CHECKING, Final
 
 from spectra import __version__
 from spectra.adapters.brand import dim_label
+from spectra.adapters.dependency_audit_presenter import dependency_pr_comment_block
 from spectra.entities.models import AnalysisReport, DimensionScore, Finding
 
 if TYPE_CHECKING:
@@ -402,14 +403,16 @@ def _render_ai_lint_finding(finding: AgentScanFinding) -> str:
 def _render_empty(report: AnalysisReport) -> str:
     """Render the comment body for a report with zero scored findings."""
     ai_lint = _render_ai_lint_block(report)
+    dependencies = dependency_pr_comment_block(report.dependency_audit)
     withheld = report.score_card.total_findings
-    label = "✓ No scored findings" if ai_lint else "✓ No findings"
+    label = "✓ No scored findings" if ai_lint or dependencies else "✓ No findings"
     if withheld:
         label = f"⚠ {withheld} findings are left out, because this is a public report"
     body = [
         *_render_header(report),
         f"{label} — Spectra v{__version__}",
         *ai_lint,
+        *dependencies,
     ]
     return "\n".join(body) + "\n"
 
@@ -437,6 +440,7 @@ def render_pr_comment(report: AnalysisReport) -> str:
         *_render_dimension_table(report.score_card.dimensions),
         *_render_findings_block(report),
         *_render_ai_lint_block(report),
+        *dependency_pr_comment_block(report.dependency_audit),
     ]
     return "\n".join(body) + "\n"
 

@@ -22,6 +22,7 @@ document is the user-facing reference.
 | [SPEC-012](#spec-012) | Config | No | — |
 | [SPEC-013](#spec-013) | Policy | No | — |
 | [SPEC-014](#spec-014) | Cost budget | No | — |
+| [SPEC-015](#spec-015) | Advisory feed | Yes (degrade) | 2 |
 
 ---
 
@@ -224,3 +225,13 @@ to exclude vendored / generated directories). With the cache on, a rerun
 reuses finished analyses when the planner picks the same files again.
 **Retryable:** No — operator policy; the cap stays in force until the
 flag is changed.
+
+## SPEC-015
+
+**Name:** Advisory feed unreachable
+**When it fires:** `--check-deps` was set and OSV.dev did not answer a request
+after two retries, or the 90 second total limit was reached.
+**What to do:** Check that your network allows HTTPS to `api.osv.dev`, then
+rerun. The rest of the report is unaffected. Packages without an answer are
+listed as not checked, never as clean.
+**Retryable:** Yes, twice with back-off. It never fails the run.

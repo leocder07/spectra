@@ -25,7 +25,7 @@ That's it. You'll get an HTML report with a ScoreCard, dimension-by-dimension fi
 | Analysis Dimensions | 6 (Architecture, Security, Quality, Documentation, Maintainability, Performance) |
 | Analysis Time | About 5 to 10 minutes for a full run |
 | Design Patterns | 11 documented |
-| Error Codes | SPEC-001 to SPEC-014 |
+| Error Codes | SPEC-001 to SPEC-015 |
 
 ---
 

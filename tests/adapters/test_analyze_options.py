@@ -34,7 +34,11 @@ _FLAGS: dict[str, tuple[list[str], object]] = {
     "no_drift_alert": (["--no-drift-alert"], True),
     "memory_dir": (["--memory-dir", "/m"], "/m"),
     "no_memory": (["--no-memory"], True),
+    "check_deps": (["--check-deps"], True),
+    "check_deps_exclude": (["--check-deps", "--check-deps-exclude", "@acme/*"], ("@acme/*",)),
 }
+# The CLI refuses these flags without the option they depend on.
+_NEEDS: dict[str, set[str]] = {"check_deps_exclude": {"check_deps"}}
 
 
 def _options_for(flags: list[str]) -> AnalyzeOptions:
@@ -58,7 +62,7 @@ def test_a_flag_sets_its_own_option_and_no_other(name: str) -> None:
     default, options = _options_for([]), _options_for(flags)
     changed = {f.name for f in fields(AnalyzeOptions) if getattr(options, f.name) != getattr(default, f.name)}
     # The file name carries the classification.
-    assert changed - {"output_path"} == {name}
+    assert changed - {"output_path"} == {name} | _NEEDS.get(name, set())
     if expected is not None:
         assert getattr(options, name) == expected
 

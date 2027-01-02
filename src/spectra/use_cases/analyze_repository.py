@@ -364,7 +364,7 @@ async def _run_pipeline(
     Wraps the entire pipeline in a root span (``spectra.analyze_repository``)
     so every per-stage and per-agent span hangs off one trace tree.
     """
-    await _emit_audit(ctx, "scan.started", {"repo": ctx.codebase.repo_name})
+    await emit_run_event(ctx, "scan.started", {"repo": ctx.codebase.repo_name})
     with safe_span(ctx.tracer, "spectra.analyze_repository", _root_span_attrs(ctx)) as root:
         try:
             return await _run_pipeline_body(ctx, state, root)
@@ -385,7 +385,7 @@ async def _run_pipeline_body(
         if cached is not None:
             root.set_attribute("cache.short_circuit", value=True)
             with safe_span(ctx.tracer, "spectra.stage.cache_short_circuit"):
-                await _emit_audit(ctx, "cache.hit", {"served_from_cache": True})
+                await emit_run_event(ctx, "cache.hit", {"served_from_cache": True})
                 # The scan cost nothing, so history must not count its price twice.
                 await _record_and_alert(ctx, cached.model_copy(update={"total_cost_usd": 0.0}))
                 await _emit_scan_completed(ctx, cached)
@@ -423,7 +423,7 @@ async def _run_pipeline_body(
         return report
     except Exception as exc:
         root.record_exception(exc)
-        await _emit_audit(ctx, "scan.failed", {"error": _failure_label(exc)})
+        await emit_run_event(ctx, "scan.failed", {"error": _failure_label(exc)})
         raise
 
 
@@ -452,7 +452,7 @@ def _stamp_report_attrs(root: Span, report: AnalysisReport) -> None:
     root.set_attribute("spectra.is_degraded", value=bool(report.is_degraded))
 
 
-async def _emit_audit(
+async def emit_run_event(
     ctx: PipelineContext,
     event: str,
     payload: dict[str, str | int | float | bool] | None = None,
@@ -492,13 +492,13 @@ async def _emit_scan_completed(ctx: PipelineContext, report: AnalysisReport) -> 
         "cost_usd": float(round(report.total_cost_usd, 4)),
     }
     if report.is_compromised:
-        await _emit_audit(ctx, "scan.compromised", payload)
+        await emit_run_event(ctx, "scan.compromised", payload)
     elif report.cost_stop is not None:
-        await _emit_audit(ctx, "scan.budget_exceeded", payload)
+        await emit_run_event(ctx, "scan.budget_exceeded", payload)
     elif report.is_degraded:
-        await _emit_audit(ctx, "scan.degraded", payload)
+        await emit_run_event(ctx, "scan.degraded", payload)
     else:
-        await _emit_audit(ctx, "scan.completed", payload)
+        await emit_run_event(ctx, "scan.completed", payload)
 
 
 def _repo_signature_for_audit(ctx: PipelineContext) -> str:

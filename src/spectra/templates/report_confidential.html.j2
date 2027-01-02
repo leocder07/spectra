@@ -887,6 +887,7 @@
         }
 
         /* ─── Cross-Cutting Insights ─── */
+        .insight-card a { color: var(--violet-light); }
         .insight-card {
             background: var(--bg-surface);
             border: 1px solid var(--border);
@@ -2563,6 +2564,7 @@
             {% endif %}
             {% endfor %}
             {% if report.ai_lint %}<a href="#ai-lint">AI Workflows</a>{% endif %}
+            {% if report.dependency_audit %}<a href="#vulnerable-dependencies">Vulnerable Deps</a>{% endif %}
             {% if report.cross_cutting_insights %}<a href="#cross-cutting">Insights</a>{% endif %}
             {% if tech_debt and tech_debt.total_hours > 0 %}<a href="#tech-debt">Tech Debt</a>{% endif %}
             {% if dd_compliance %}<a href="#dd-compliance">Compliance</a>{% endif %}
@@ -2962,6 +2964,38 @@
             {% endfor %}
             {% if report.ai_lint.unanalysed %}
             <p>Present but not analysed: {{ report.ai_lint.unanalysed | join(", ") }}</p>
+            {% endif %}
+        </section>
+        {% endif %}
+
+        <!-- Known vulnerabilities in locked dependencies, outside the score -->
+        {% if report.dependency_audit %}
+        {% set audit = report.dependency_audit %}
+        <section class="dd-section dd-amber scroll-reveal" id="vulnerable-dependencies">
+            <div class="section-label">Vulnerable Dependencies (not scored)</div>
+            <p>
+                Locked versions matched against published advisories from {{ audit.feed }}, no model involved. These findings do not change any grade, count or policy gate in this report. Coverage: {{ _coverage_note(audit) }}.
+            </p>
+            {% if audit.error_code %}
+            <p><strong>{{ audit.error_code }}:</strong> the advisory feed did not answer every request, so this list may be incomplete.</p>
+            {% endif %}
+            {% for item in audit.findings %}
+            <div class="insight-card">
+                <span class="badge badge-{{ item.advisory.severity or 'info' }}">{{ "malicious" if item.advisory.is_malicious else (item.advisory.severity or "unrated") }}</span>
+                <strong>{{ item.package.name }} {{ item.package.version }}</strong>
+                <a href="https://osv.dev/vulnerability/{{ item.advisory.id }}" rel="noopener noreferrer">{{ item.advisory.id }}</a>
+                <div class="finding-location">{{ item.package.file_path }}</div>
+                {% if item.advisory.summary %}<div>{{ item.advisory.summary }}</div>{% endif %}
+                {% if item.advisory.fixed_versions %}<div><strong>Fixed in:</strong> {{ item.advisory.fixed_versions | join(", ") }}</div>{% endif %}
+            </div>
+            {% else %}
+            <p>{% if audit.status == "failed" %}Nothing was checked.{% else %}No known vulnerabilities in the versions that were checked.{% endif %}</p>
+            {% endfor %}
+            {% if audit.unchecked %}
+            <p><strong>Not checked:</strong> {% for dep in audit.unchecked[:50] %}{{ dep.name }} ({{ dep.reason }}){% if not loop.last %}, {% endif %}{% endfor %}{% if audit.unchecked | length > 50 %} and {{ audit.unchecked | length - 50 }} more{% endif %}</p>
+            {% endif %}
+            {% if audit.unread_files %}
+            <p><strong>Files not fully read:</strong> {{ audit.unread_files | join("; ") }}</p>
             {% endif %}
         </section>
         {% endif %}

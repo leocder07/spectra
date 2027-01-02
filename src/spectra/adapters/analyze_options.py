@@ -59,6 +59,10 @@ class AnalyzeOptions:
     """Send no drift alert; critical findings are still sent."""
     memory_dir: str | None = None
     no_memory: bool = False
+    check_deps: bool = False
+    """Look up locked dependency versions in OSV.dev; off because it sends package names out."""
+    check_deps_exclude: tuple[str, ...] = ()
+    """Package-name globs that are never sent to OSV.dev."""
 
 
 __all__ = ["DEFAULT_TEAM", "AnalyzeOptions"]

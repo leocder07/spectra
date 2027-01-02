@@ -10,7 +10,7 @@ from spectra.entities.models import compute_finding_signature
 if TYPE_CHECKING:
     from spectra.entities.models import AnalysisReport, Finding
 
-REPORT_FORMAT_VERSION: Final[str] = "1.0"
+REPORT_FORMAT_VERSION: Final[str] = "1.1"
 """Version of the JSON report format, not of Spectra. See ``docs/protocol.md``.
 A new field raises the second number; a removed, renamed or retyped field raises
 the first."""
@@ -68,6 +68,7 @@ def _redact_public_payload(body: dict[str, object]) -> dict[str, object]:
     redacted["findings"] = []
     redacted["cross_cutting_insights"] = []
     redacted["ai_lint"] = None
+    redacted["dependency_audit"] = None
     return redacted
 
 

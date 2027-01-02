@@ -11,7 +11,7 @@ glossary is the lookup.
 
 - **Roadmap capability numbers** — `#1` through `#70`. Authored by Head of
   Product in [`docs/strategy/product-roadmap.md`](./strategy/product-roadmap.md).
-- **`SPEC-NNN` error codes** — `SPEC-001` through `SPEC-014`. Authored by
+- **`SPEC-NNN` error codes** — `SPEC-001` through `SPEC-015`. Authored by
   the entities layer in [`src/spectra/entities/errors.py`](../src/spectra/entities/errors.py),
   fully documented in [`docs/error-codes.md`](./error-codes.md).
 - **`ADR-NNN` architecture decisions** — `ADR-001` through `ADR-027`. All
@@ -50,6 +50,7 @@ including when each fires, what to do, and the retry policy — are in
 | [SPEC-012](./error-codes.md#spec-012) | Config | No | `.spectra-policy.yml` / `.spectra-waivers.yml` malformed |
 | [SPEC-013](./error-codes.md#spec-013) | Policy | No | Policy gate failed — fix violations or update policy |
 | [SPEC-014](./error-codes.md#spec-014) | Cost budget | No | `--max-cost-usd` / `--max-cost-per-hour` cap exceeded |
+| [SPEC-015](./error-codes.md#spec-015) | Advisory feed | Yes (2x, degrade) | `--check-deps` could not reach OSV.dev |
 
 ---
 
