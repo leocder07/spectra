@@ -86,3 +86,16 @@ class TestAgentTimeout:
 
     def test_openai_gets_a_longer_limit(self) -> None:
         assert _agent_timeout_for({"provider": "openai"}) == 600.0
+
+
+class TestScanRecordForOpenAI:
+    """The report's scan record names the OpenAI model each agent used."""
+
+    def test_agent_record_uses_openai_model(self) -> None:
+        from spectra.entities.models import DEFAULT_AGENT_CONFIGS_BY_PROVIDER
+        from spectra.infrastructure.scan_record import _agent_record
+
+        config = DEFAULT_AGENT_CONFIGS_BY_PROVIDER["openai"]["security"]
+        record = _agent_record("security", config)
+        assert record.model == "gpt-6.3-astra"
+        assert record.effort == config.effort

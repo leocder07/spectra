@@ -39,6 +39,14 @@ Regions and retention are in
 - A specialist that times out now reports "timed out after 120s" instead of a blank reason.
 - `openai>=2.45,<3.0` is now a runtime dependency (adds `openai` and `tqdm` to the lockfile).
 
+### Added
+- **The JSON report has a version and a published format.** `format_version` starts
+  at 1.0, and [`docs/protocol.md`](docs/protocol.md) describes the format and links
+  its JSON Schema. Each finding carries `finding_signature`, the value waivers match.
+- **JSON reports say what was scanned.** `scan_record` holds the commit, whether the
+  scanned files match it, and the model, effort and prompt hash of each agent. The
+  receipt signs it. No field was removed or renamed, and old reports still verify.
+
 ### Changed
 - The `[encryption]` extra uses `sqlcipher3` instead of `pysqlcipher3`. There is
   nothing to compile any more. Lowest accepted versions: Jinja2 3.1.6, Typer 0.16.
