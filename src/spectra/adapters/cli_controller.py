@@ -31,6 +31,7 @@ from rich.table import Table
 from spectra import __version__
 from spectra.adapters.ai_lint_cli import ai_lint_command
 from spectra.adapters.analysis_presenter import present_scorecard
+from spectra.adapters.analyze_options import DEFAULT_TEAM, AnalyzeOptions
 from spectra.adapters.brand import AMBER, GREEN, RED, VIOLET
 from spectra.adapters.pr_comment_renderer import render_pr_comment
 from spectra.adapters.waiver_cli import approver_app, waive_command
@@ -268,7 +269,7 @@ _PIPELINE_INFO = """\
 _SCAN_LINE = f"[{VIOLET}]{'─' * 50}[/]"
 
 # Injected by the composition root before CLI runs
-_analyzer_factory: Callable[..., Coroutine[object, object, AnalysisReport]] | None = None
+_analyzer_factory: Callable[[AnalyzeOptions], Coroutine[object, object, AnalysisReport]] | None = None
 _cache_provider: Callable[[], CachePort] | None = None
 _shred_executor: Callable[[], Path] | None = None
 _verifier: Callable[[_ReceiptShape, bytes | None], bool] | None = None
@@ -281,18 +282,18 @@ _portfolio_analyzer: Callable[[str], Awaitable[object]] | None = None
 
 
 def set_analyzer_factory(
-    factory: Callable[..., Coroutine[object, object, AnalysisReport]],
+    factory: Callable[[AnalyzeOptions], Coroutine[object, object, AnalysisReport]],
 ) -> None:
     """Inject the async analyzer callable from the composition root.
 
     Args:
-        factory: Async function accepting repo_url, output_path, etc.
+        factory: Async function that runs one analysis for the given options.
     """
     global _analyzer_factory  # noqa: PLW0603
     _analyzer_factory = factory
 
 
-def _require_analyzer() -> Callable[..., Coroutine[object, object, AnalysisReport]]:
+def _require_analyzer() -> Callable[[AnalyzeOptions], Coroutine[object, object, AnalysisReport]]:
     """Return the injected analyzer factory, asserting it was wired.
 
     ``_validate_analyze_inputs`` already exits when the factory is unset,
@@ -876,34 +877,32 @@ def analyze(
     if max_cost_usd is not None:
         _emit_cost_preflight_warning(max_cost_usd)
 
+    options = AnalyzeOptions(
+        repo_url=repo_url,
+        output_path=suffixed_output,
+        skip_critique=quick,
+        output_format=fmt,
+        force=force,
+        no_cache=no_cache,
+        agent_overrides=overrides,
+        honor_gitignore=not no_gitignore,
+        allow_secrets=allow_secrets,
+        audit_sink=audit_sink,
+        classification=classification,
+        max_cost_usd=max_cost_usd,
+        max_cost_per_hour=max_cost_per_hour,
+        cache_remote=cache_remote,
+        otel_endpoint=otel_endpoint,
+        team=team or DEFAULT_TEAM,
+        rate_limit_rpm=rate_limit_rpm,
+        rate_coordinator_url=rate_coordinator,
+        notify_webhook=notify_webhook,
+        no_drift_alert=no_drift_alert,
+        memory_dir=memory_dir,
+        no_memory=no_memory,
+    )
     try:
-        report = asyncio.run(
-            _require_analyzer()(
-                repo_url=repo_url,
-                output_path=suffixed_output,
-                skip_critique=quick,
-                output_format=fmt,
-                verbose=verbose,
-                force=force,
-                no_cache=no_cache,
-                agent_overrides=overrides,
-                honor_gitignore=not no_gitignore,
-                allow_secrets=allow_secrets,
-                audit_sink=audit_sink,
-                classification=classification,
-                max_cost_usd=max_cost_usd,
-                max_cost_per_hour=max_cost_per_hour,
-                cache_remote=cache_remote,
-                otel_endpoint=otel_endpoint,
-                team=team or "default",
-                rate_limit_rpm=rate_limit_rpm,
-                rate_coordinator_url=rate_coordinator,
-                notify_webhook=notify_webhook,
-                no_drift_alert=no_drift_alert,
-                memory_dir=memory_dir,
-                no_memory=no_memory,
-            )
-        )
+        report = asyncio.run(_require_analyzer()(options))
     except BaseException as exc:
         _handle_pipeline_exceptions(exc, verbose=verbose)
 

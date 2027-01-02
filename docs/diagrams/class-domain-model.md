@@ -243,15 +243,7 @@ classDiagram
         +cache_port: CachePort | None
         +cache_key_factory: Callable | None
         +force_cache_bypass: bool
-        +cache_versions: CacheVersions | None
-    }
-
-    class CacheVersions {
-        <<dataclass frozen>>
-        +model_versions: str
         +prompt_versions: str
-        +schema_version: str
-        +spectra_version: str
     }
 
     %% ── Protocol Interfaces (interfaces.py) ──
@@ -443,7 +435,6 @@ classDiagram
     PipelineContext --> GitPort : git_port (optional)
     PipelineContext --> ProgressObserver : observer
     PipelineContext --> AnalysisAgent : specialists + critique
-    PipelineContext --> CacheVersions : cache_versions
 
     %% ── Inheritance ──
     BaseAgent <|-- MetaPrompter
