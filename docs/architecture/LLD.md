@@ -20,7 +20,7 @@
 | Module | Purpose | Key Exports |
 |--------|---------|-------------|
 | `use_cases/interfaces.py` | Protocol interfaces (ports) | `LLMGateway` (with `effort` + `task_budget_tokens` kwargs), `GitPort` (with `prepare_workspace`), `TokenPort`, `ReportPort`, `ProgressObserver` (with `on_cache_lookup`), `CachePort`. Also exports `is_local_path` classifier. |
-| `use_cases/analyze_repository.py` | 6-stage pipeline facade — accepts a single `PipelineContext` value object | `analyze_repository(ctx: PipelineContext) → AnalysisReport`, `PipelineContext`, `CacheVersions`, `compute_file_hashes`, `build_batch_prompts`, `partition_by_cache` |
+| `use_cases/analyze_repository.py` | 6-stage pipeline facade — accepts a single `PipelineContext` value object | `analyze_repository(ctx: PipelineContext) → AnalysisReport`, `PipelineContext`, `compute_file_hashes`, `build_batch_prompts`, `partition_by_cache` |
 | `use_cases/orchestrate_agents.py` | Parallel agent execution | `run_specialists()`, `evaluate_results()` |
 | `use_cases/manage_token_budget.py` | Token budget allocation | `allocate_specialist_budgets()`, `DIMENSION_WEIGHTS` |
 
@@ -75,7 +75,7 @@ class PipelineContext:
     cache_port: CachePort | None          # None when --no-cache
     cache_key_factory: Callable | None    # builds RepoCacheKey from a signature
     force_cache_bypass: bool = False      # set by --force
-    cache_versions: CacheVersions | None  # four-tuple for Phase 3 keys
+    prompt_versions: str  # prompt digest saved in the history
 ```
 
 Cache wiring is **optional**: `cache_port=None` (the wiring used when `--no-cache` is passed) skips both the read and the write paths cleanly. `force_cache_bypass=True` ignores any hit on read but still refreshes the cache on a successful run. This keeps every `if cache_port is not None` check at a single layer (the facade) rather than spreading through every helper.
