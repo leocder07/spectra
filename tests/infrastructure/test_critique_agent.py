@@ -99,8 +99,8 @@ class TestValidateInput:
 class TestBuildPrompt:
     def test_wraps_in_findings_data_tags(self, agent: CritiqueAgent):
         prompt = agent.build_prompt("test data")
-        assert "<findings_data>" in prompt
-        assert "</findings_data>" in prompt
+        assert "<findings_data-" in prompt
+        assert "</findings_data-" in prompt
 
     def test_contains_user_data(self, agent: CritiqueAgent):
         prompt = agent.build_prompt("my findings json")

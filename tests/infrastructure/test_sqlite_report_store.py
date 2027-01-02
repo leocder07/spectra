@@ -7,6 +7,7 @@ applied; runs in-process with zero infra.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
@@ -20,10 +21,12 @@ from spectra.entities.models import (
     ScoreCard,
     score_to_grade,
 )
+from spectra.infrastructure.history.migrations_runner import IDENTITY_MIGRATION
 from spectra.infrastructure.history.sqlite_report_store import (
     SqliteReportStoreAdapter,
     apply_migrations,
 )
+from spectra.use_cases.repo_identity import repo_identity
 
 
 def _scorecard(overall: float = 82.5) -> ScoreCard:
@@ -99,9 +102,6 @@ class TestSqliteReportStoreApplyMigrations:
     def test_apply_creates_reports_table(self, tmp_path: Path) -> None:
         db_path = tmp_path / "history.db"
         apply_migrations(db_path)
-        # Reopen with stdlib sqlite3 to inspect the schema.
-        import sqlite3
-
         with closing(sqlite3.connect(str(db_path))) as conn, conn:
             tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
         assert "reports" in tables
@@ -112,6 +112,30 @@ class TestSqliteReportStoreApplyMigrations:
         apply_migrations(db_path)
         # Second call must not error.
         apply_migrations(db_path)
+
+    async def test_old_scans_are_refiled_under_the_repo_identity(self, tmp_path: Path) -> None:
+        """Scans of one repo had a signature per file list. ``.`` cannot be placed, so it stays."""
+        db_path = tmp_path / "history.db"
+        apply_migrations(db_path)
+        store = SqliteReportStoreAdapter(db_path=db_path)
+        first, second = _summary(scan_id="a"), _summary(scan_id="b")
+        await store.store(first.model_copy(update={"repo_signature": "1" * 32}))
+        await store.store(second.model_copy(update={"repo_signature": "2" * 32}))
+        await store.store(_summary(scan_id="c").model_copy(update={"repo_signature": "3" * 32, "repo_url": "."}))
+        with closing(sqlite3.connect(str(db_path))) as conn, conn:
+            conn.execute("DELETE FROM schema_migrations WHERE version = ?", (IDENTITY_MIGRATION,))
+
+        assert apply_migrations(db_path) == (IDENTITY_MIGRATION,)
+
+        window = {"since": datetime(2020, 1, 1, tzinfo=UTC), "until": datetime(2100, 1, 1, tzinfo=UTC)}
+        found = await store.history(repo_identity(first.repo_url), **window)
+        assert {s.scan_id for s in found} == {"a", "b"}
+        assert {s.repo_signature for s in found} == {repo_identity(first.repo_url)}
+        assert found[0].model_dump(exclude={"scan_id", "repo_signature"}) == first.model_dump(
+            exclude={"scan_id", "repo_signature"}
+        )
+        assert await store.latest("3" * 32) is not None
+        store.close()
 
 
 @pytest.mark.asyncio

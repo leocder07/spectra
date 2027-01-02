@@ -73,8 +73,8 @@ class TestOtelFlagParsing:
             ],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["otel_endpoint"] == "http://collector:4318/v1/traces"
+        options = factory.call_args.args[0]
+        assert options.otel_endpoint == "http://collector:4318/v1/traces"
 
     def test_team_flag_passed_to_factory(self) -> None:
         factory = AsyncMock(return_value=_fake_report())
@@ -84,24 +84,24 @@ class TestOtelFlagParsing:
             ["analyze", "https://github.com/test/repo", "--team", "payments-platform"],
         )
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["team"] == "payments-platform"
+        options = factory.call_args.args[0]
+        assert options.team == "payments-platform"
 
     def test_default_team_passed_when_flag_absent(self) -> None:
         factory = AsyncMock(return_value=_fake_report())
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["team"] == "default"
+        options = factory.call_args.args[0]
+        assert options.team == "default"
 
     def test_default_otel_endpoint_is_none(self) -> None:
         factory = AsyncMock(return_value=_fake_report())
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["otel_endpoint"] is None
+        options = factory.call_args.args[0]
+        assert options.otel_endpoint is None
 
     def test_team_env_default(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
         monkeypatch.setenv("SPECTRA_TEAM", "ml-platform")
@@ -109,8 +109,8 @@ class TestOtelFlagParsing:
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo"])
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["team"] == "ml-platform"
+        options = factory.call_args.args[0]
+        assert options.team == "ml-platform"
 
     def test_explicit_team_flag_wins_over_env(self, monkeypatch) -> None:  # type: ignore[no-untyped-def]
         monkeypatch.setenv("SPECTRA_TEAM", "ml-platform")
@@ -118,5 +118,5 @@ class TestOtelFlagParsing:
         set_analyzer_factory(factory)
         result = runner.invoke(app, ["analyze", "https://github.com/test/repo", "--team", "data-eng"])
         assert result.exit_code == 0
-        kwargs = factory.call_args.kwargs
-        assert kwargs["team"] == "data-eng"
+        options = factory.call_args.args[0]
+        assert options.team == "data-eng"

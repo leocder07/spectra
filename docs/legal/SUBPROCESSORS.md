@@ -1,8 +1,8 @@
 # Sub-Processors
 
 **Status:** Authoritative list — versioned in this repository.
-**Version:** 0.1 (initial declaration, v0.5.0 baseline)
-**Last reviewed:** 2026-04-29
+**Version:** 0.2 (announces two planned Sub-Processors)
+**Last reviewed:** 2026-12-31
 **Owner:** Spectra Engineering (Vivek Kumar, Head of Engineering)
 
 This document declares every Sub-Processor that Processes Customer Data on
@@ -22,6 +22,20 @@ will be announced in [`CHANGELOG.md`](../../CHANGELOG.md) at least thirty
 | Sub-processor       | Service     | Purpose                                            | Region                                                        | Retention                                                          | Customer can opt out                                  |
 | ------------------- | ----------- | -------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------- |
 | **Anthropic, PBC**  | Claude API  | LLM inference for the eight specialist agents      | United States (default); EU via Amazon Bedrock or Google Vertex AI (Q4 capability #14) | Per Anthropic's Commercial Terms — default 30 days, 0 days under ZDR | Yes — `--zdr` flag (Q2 capability #15, in flight)     |
+
+---
+
+## Planned Sub-Processors
+
+**These receive no Customer Data today.** No published release can send them
+any. They are announced here at least thirty (30) days ahead, as
+[`DPA.md`](./DPA.md) §5 requires. Neither takes effect earlier than 30 days
+after the release whose [`CHANGELOG.md`](../../CHANGELOG.md) carries the notice.
+
+| Sub-processor | Service | Purpose | Region | Retention | Customer can opt out |
+| --- | --- | --- | --- | --- | --- |
+| **OpenAI, L.L.C.** | OpenAI API (Responses) | LLM inference for the eight agents, **only when the Customer selects `--provider openai`** or sets `SPECTRA_PROVIDER=openai` | United States (default); regional options per OpenAI's data residency terms | Per OpenAI's API data controls: abuse-monitoring logs up to 30 days, excluded under OpenAI ZDR (needs OpenAI's approval); not used for training by default; Spectra will send `store: false` | Yes. It will be off unless selected; the default provider stays Anthropic |
+| **Google LLC** | OSV.dev API | Matching dependency versions against published advisories, **only when the Customer passes `--check-deps`** | Not published by OSV.dev; assume United States | Not published by OSV.dev. A maintainer [stated](https://github.com/google/osv.dev/discussions/1131) that request bodies are not in its API logs. There is no data-processing agreement with Google for this service | Yes. It will be off unless selected |
 
 ---
 

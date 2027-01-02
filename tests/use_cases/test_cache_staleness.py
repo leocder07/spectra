@@ -6,6 +6,7 @@ stub agents: run once, change one input, run again, and check who was called.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -27,6 +28,7 @@ from spectra.entities.models import (
 )
 from spectra.infrastructure.cache_adapter import SqliteCacheAdapter
 from spectra.use_cases.analyze_repository import PipelineContext, analyze_repository
+from spectra.use_cases.repo_identity import repo_identity, resolve_repo_identity
 from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
 
 _SPECIALISTS: tuple[AgentRole, ...] = (
@@ -207,10 +209,27 @@ class TestFullReportCache:
         assert "meta_prompter" in repo.calls
         assert repo.calls.count("security") == 1
 
-    async def test_clear_by_path_only_signature_removes_the_report(self, repo: _Repo) -> None:
+    async def test_clear_by_url_removes_every_report_of_the_repo(self, repo: _Repo) -> None:
         await repo.scan()
-        assert repo.cache.clear_by_repo("0" * 32) == 0
-        assert repo.cache.clear_by_repo(repo.cache.compute_repo_signature(tuple(sorted(repo.files)))) == 1
+        repo.files["src/c.py"] = "c1"
+        await repo.scan()
+
+        assert repo.cache.clear_by_repo(repo_identity("https://github.com/t/other")) == 0
+        assert repo.cache.clear_by_repo(repo_identity("https://github.com/t/r")) == 2
+
+    async def test_a_repo_with_the_same_files_gets_its_own_report(self, repo: _Repo) -> None:
+        await repo.scan()
+        ctx = repo.context()
+        fork = "https://github.com/someone/fork"
+        report = await repo.scan(
+            replace(
+                ctx,
+                request=AnalysisRequest(repo_url=fork, quick=False),
+                codebase=ctx.codebase.model_copy(update={"repo_url": fork, "repo_name": "fork"}),
+            )
+        )
+
+        assert (report.repo_url, report.repo_name) == (fork, "fork")
 
 
 class TestBatchCache:
@@ -226,6 +245,24 @@ class TestBatchCache:
         repo.files["src/a.py"] = "fixed"
         repo.security_paths = ()
         assert _paths(await repo.scan()) == ["src/b.py"]
+
+    async def test_edited_readme_reruns_documentation_only(self, repo: _Repo) -> None:
+        roles = ("documentation", "security")
+        repo.plan = json.dumps({"focus_areas": [{"agent": r, "files": ["src/a.py"]} for r in roles]})
+        repo.files["README.md"] = "r1"
+        await repo.scan(replace(repo.context(), source_files=dict(repo.files)))
+        repo.files["README.md"] = "r2"
+        await repo.scan(replace(repo.context(), source_files=dict(repo.files)))
+        assert "documentation" in repo.calls
+        assert "security" not in repo.calls
+
+    async def test_edited_deploy_script_reruns_a_role_whose_area_leaves_it_out(self, repo: _Repo) -> None:
+        repo.plan = json.dumps({"focus_areas": [{"agent": "security", "files": ["src/a.py"]}]})
+        repo.files["deploy.sh"] = "d1"
+        await repo.scan(replace(repo.context(), source_files=dict(repo.files)))
+        repo.files["deploy.sh"] = "d2"
+        await repo.scan(replace(repo.context(), source_files=dict(repo.files)))
+        assert "security" in repo.calls
 
     async def test_finding_outside_every_batch_is_not_lost(self, repo: _Repo) -> None:
         repo.files |= {"src/c.py": "c1", "README.md": "r1"}
@@ -254,3 +291,15 @@ class TestBatchCache:
         repo.plan = _PLAN_AB.replace("src/a.py", "lib/a.py")
         await repo.scan()
         assert repo.calls.count("security") == 1
+
+
+class TestHistoryIdentity:
+    async def test_adding_a_file_keeps_one_history_that_the_url_finds(self, repo: _Repo) -> None:
+        store = AsyncMock()
+        store.latest.return_value = None
+        await repo.scan(replace(repo.context(), report_store=store))
+        repo.files["src/c.py"] = "c1"
+        await repo.scan(replace(repo.context(), report_store=store))
+
+        stored = [call.args[0].repo_signature for call in store.store.await_args_list]
+        assert stored == [resolve_repo_identity("https://github.com/t/r")] * 2

@@ -25,11 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - python-version: "3.12"
-            extras: dev,encryption
-          - python-version: "3.13"
-            extras: dev
+        python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v5
 
@@ -38,15 +34,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Install system deps (libsqlcipher for cache encryption)
-        run: sudo apt-get update && sudo apt-get install -y libsqlcipher-dev
-
       - name: Install dependencies
-        # ``[encryption]`` installs pysqlcipher3, which does not compile on
-        # Python 3.13 (it uses C APIs removed in 3.13), so only the 3.12 leg
-        # installs it and the encryption test path runs there. End users get
-        # plain SQLite + HMAC by default — see pyproject.toml.
-        run: pip install -e ".[${{ matrix.extras }}]"
+        # The opt-in ``[encryption]`` extra makes the encryption tests run.
+        # End users get plain SQLite + HMAC by default — see pyproject.toml.
+        run: pip install -e ".[dev,encryption]"
 
       - name: Lint — ruff check
         run: ruff check src/ tests/ evals/
@@ -79,4 +70,3 @@ jobs:
         env:
           MATRIX_RESULT: ${{ needs.test.result }}
         run: test "$MATRIX_RESULT" = "success"
-

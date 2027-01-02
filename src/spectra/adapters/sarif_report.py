@@ -8,11 +8,14 @@ from urllib.parse import quote
 from spectra import __version__ as _SPECTRA_VERSION  # noqa: N812
 from spectra.adapters.ai_lint_presenter import unscored_sarif
 from spectra.entities.disclaimer import disclaimer_payload
+from spectra.entities.models import INJECTION_RULE_ID
 
 if TYPE_CHECKING:
     from spectra.entities.models import AnalysisReport, DimensionScore, Finding, ScoreCard
 
 _SARIF_SCHEMA = "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json"
+
+_DISCLAIMER_ID = "spectra/disclaimer/indicative-analysis"
 
 _SARIF_SEVERITY: dict[str, str] = {
     "critical": "error",
@@ -26,20 +29,23 @@ _SARIF_SEVERITY: dict[str, str] = {
 def _sarif_disclaimer_notification() -> dict[str, object]:
     """SARIF ``notification`` carrying the indicative-analysis disclaimer.
 
-    Uses level=``note`` and a ``descriptor.helpUri`` that points at the
-    docs anchor — the standard SARIF mechanism for surfacing tool-level
-    advisories to consumers.
+    ``descriptor`` may only refer to the description, which is declared
+    under the tool (see ``_disclaimer_descriptor``).
     """
-    payload = disclaimer_payload()
     return {
         "level": "note",
-        "message": {"text": payload["text"]},
-        "descriptor": {
-            "id": "spectra/disclaimer/indicative-analysis",
-            "name": "IndicativeAnalysis",
-            "shortDescription": {"text": "Indicative analysis — not auditor-grade evidence."},
-            "helpUri": payload["url"],
-        },
+        "message": {"text": disclaimer_payload()["text"]},
+        "descriptor": {"id": _DISCLAIMER_ID},
+    }
+
+
+def _disclaimer_descriptor() -> dict[str, object]:
+    """Declare the disclaimer notification, with a link to the docs."""
+    return {
+        "id": _DISCLAIMER_ID,
+        "name": "IndicativeAnalysis",
+        "shortDescription": {"text": "Indicative analysis — not auditor-grade evidence."},
+        "helpUri": disclaimer_payload()["url"],
     }
 
 
@@ -53,9 +59,10 @@ def build_sarif(report: AnalysisReport) -> dict[str, object]:
     """
     is_public = report.classification == "public"
     ai_rules, ai_results = unscored_sarif(None if is_public else report.ai_lint)
+    rules = ai_rules if is_public else [*_finding_rules(report), *ai_rules]
     run = {
-        "tool": _sarif_tool(ai_rules),
-        "invocations": [_sarif_invocation()],
+        "tool": _sarif_tool(rules),
+        "invocations": [_sarif_invocation(report)],
         "results": [] if is_public else [*_sarif_results(report), *ai_results],
         "properties": _sarif_run_properties(report),
     }
@@ -70,14 +77,20 @@ def _sarif_tool(rules: list[dict[str, object]]) -> dict[str, object]:
             "version": _SPECTRA_VERSION,
             "informationUri": "https://github.com/leocder07/spectra",
             "rules": rules,
+            "notifications": [_disclaimer_descriptor()],
         },
     }
 
 
-def _sarif_invocation() -> dict[str, object]:
-    """Record a successful run that carries the disclaimer."""
+def _sarif_invocation(report: AnalysisReport) -> dict[str, object]:
+    """Record whether every dimension was checked, plus the disclaimer.
+
+    The Action does not upload an unfinished run: code scanning would close
+    the alerts of every dimension that is missing from the file.
+    """
+    complete = not (report.is_degraded or report.degraded_dimensions)
     return {
-        "executionSuccessful": True,
+        "executionSuccessful": complete,
         "toolExecutionNotifications": [_sarif_disclaimer_notification()],
     }
 
@@ -87,10 +100,26 @@ def _sarif_results(report: AnalysisReport) -> list[dict[str, object]]:
     return [_sarif_result(f) for f in report.findings]
 
 
+def _sarif_rule_id(finding: Finding) -> str:
+    """Name the rule a finding breaks, so the same problem keeps its name.
+
+    A finding's own ID counts up per run, so it is used only when the
+    specialist named no rule.
+    """
+    if finding.rule_id == INJECTION_RULE_ID:
+        return finding.rule_id
+    return f"spectra/{finding.dimension}/{finding.rule_id or finding.id}"
+
+
+def _finding_rules(report: AnalysisReport) -> list[dict[str, object]]:
+    """Declare each rule that the results refer to, once."""
+    return [{"id": rule_id} for rule_id in dict.fromkeys(_sarif_rule_id(f) for f in report.findings)]
+
+
 def _sarif_result(finding: Finding) -> dict[str, object]:
     """Map one finding to a SARIF result entry."""
     return {
-        "ruleId": f"spectra/{finding.dimension}/{finding.id}",
+        "ruleId": _sarif_rule_id(finding),
         "level": _SARIF_SEVERITY.get(finding.severity, "note"),
         "message": {"text": f"{finding.title}: {finding.description}"},
         "locations": [_sarif_location(finding)],

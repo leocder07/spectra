@@ -20,7 +20,7 @@
 | Module | Purpose | Key Exports |
 |--------|---------|-------------|
 | `use_cases/interfaces.py` | Protocol interfaces (ports) | `LLMGateway` (with `effort` + `task_budget_tokens` kwargs), `GitPort` (with `prepare_workspace`), `TokenPort`, `ReportPort`, `ProgressObserver` (with `on_cache_lookup`), `CachePort`. Also exports `is_local_path` classifier. |
-| `use_cases/analyze_repository.py` | 6-stage pipeline facade — accepts a single `PipelineContext` value object | `analyze_repository(ctx: PipelineContext) → AnalysisReport`, `PipelineContext`, `CacheVersions`, `compute_file_hashes`, `build_batch_prompts`, `partition_by_cache` |
+| `use_cases/analyze_repository.py` | 6-stage pipeline facade — accepts a single `PipelineContext` value object | `analyze_repository(ctx: PipelineContext) → AnalysisReport`, `PipelineContext`, `compute_file_hashes`, `build_batch_prompts`, `partition_by_cache` |
 | `use_cases/orchestrate_agents.py` | Parallel agent execution | `run_specialists()`, `evaluate_results()` |
 | `use_cases/manage_token_budget.py` | Token budget allocation | `allocate_specialist_budgets()`, `DIMENSION_WEIGHTS` |
 
@@ -75,7 +75,7 @@ class PipelineContext:
     cache_port: CachePort | None          # None when --no-cache
     cache_key_factory: Callable | None    # builds RepoCacheKey from a signature
     force_cache_bypass: bool = False      # set by --force
-    cache_versions: CacheVersions | None  # four-tuple for Phase 3 keys
+    prompt_versions: str  # prompt digest saved in the history
 ```
 
 Cache wiring is **optional**: `cache_port=None` (the wiring used when `--no-cache` is passed) skips both the read and the write paths cleanly. `force_cache_bypass=True` ignores any hit on read but still refreshes the cache on a successful run. This keeps every `if cache_port is not None` check at a single layer (the facade) rather than spreading through every helper.
@@ -105,7 +105,7 @@ All three satisfy `LLMGateway` Protocol via structural subtyping — no explicit
 **Wiring code** (`main.py:108-110`):
 ```python
 adapter = AnthropicAdapter(api_key=api_key)
-retry   = RetryDecorator(adapter, max_retries=3, backoff_base=1.0)
+retry   = RetryDecorator(adapter, RetryPolicy(max_retries=3, backoff_base=1.0))
 gateway = LoggingDecorator(retry, observer=observer)
 ```
 
@@ -310,9 +310,10 @@ source → git.prepare_workspace() → repo_dir
 
 **File selection heuristic** (`main.py`):
 1. The root README (first 40,000 characters), entry points, then `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`
-2. Files under `src/`, `lib/`, `app/`, `pkg/` and `cmd/`, then other source files
-3. Each file read up to 1MB, total capped at 100K tokens
-4. Maximum 20 files selected
+2. Up to 5 shell scripts, Dockerfiles and CI files, which keep their places on a large repo
+3. Files under `src/`, `lib/`, `app/`, `pkg/` and `cmd/`, then other source files
+4. Each file read up to 1MB, total capped at 100K tokens
+5. Maximum 20 files selected
 
 ### Stage 2: PLAN
 

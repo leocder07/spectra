@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from spectra.adapters.analyze_options import AnalyzeOptions
 from spectra.adapters.sarif_report import _SARIF_SEVERITY, build_sarif
 from spectra.entities.errors import ERRORS
 from spectra.entities.models import (
@@ -72,7 +73,7 @@ class TestRunAnalysis:
     @pytest.mark.asyncio
     async def test_raises_without_api_key(self):
         with patch.dict("os.environ", {}, clear=True), pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
-            await _run_analysis("https://github.com/test/repo", _TMP_OUT_HTML)
+            await _run_analysis(AnalyzeOptions("https://github.com/test/repo", _TMP_OUT_HTML))
 
     @pytest.mark.asyncio
     async def test_raises_with_empty_api_key(self):
@@ -80,7 +81,7 @@ class TestRunAnalysis:
             patch.dict("os.environ", {"ANTHROPIC_API_KEY": ""}),
             pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"),
         ):
-            await _run_analysis("https://github.com/test/repo", _TMP_OUT_HTML)
+            await _run_analysis(AnalyzeOptions("https://github.com/test/repo", _TMP_OUT_HTML))
 
     @pytest.mark.asyncio
     async def test_raises_with_whitespace_api_key(self):
@@ -88,7 +89,7 @@ class TestRunAnalysis:
             patch.dict("os.environ", {"ANTHROPIC_API_KEY": "   "}),
             pytest.raises(ValueError, match="placeholder"),
         ):
-            await _run_analysis("https://github.com/test/repo", _TMP_OUT_HTML)
+            await _run_analysis(AnalyzeOptions("https://github.com/test/repo", _TMP_OUT_HTML))
 
     @pytest.mark.asyncio
     async def test_raises_with_placeholder_api_key(self):
@@ -96,7 +97,7 @@ class TestRunAnalysis:
             patch.dict("os.environ", {"ANTHROPIC_API_KEY": "sk-ant-your-key-here"}),
             pytest.raises(ValueError, match="placeholder"),
         ):
-            await _run_analysis("https://github.com/test/repo", _TMP_OUT_HTML)
+            await _run_analysis(AnalyzeOptions("https://github.com/test/repo", _TMP_OUT_HTML))
 
     @pytest.mark.asyncio
     async def test_full_pipeline_with_mocks(self):
@@ -172,9 +173,11 @@ class TestRunAnalysis:
             mock_factory.create_specialists = MagicMock(return_value=[])
 
             result = await _run_analysis(
-                "https://github.com/test/repo",
-                _TMP_OUT_HTML,
-                output_format="html",
+                AnalyzeOptions(
+                    "https://github.com/test/repo",
+                    _TMP_OUT_HTML,
+                    output_format="html",
+                )
             )
 
             assert result.repo_url == "https://github.com/test/repo"
@@ -254,9 +257,11 @@ class TestRunAnalysis:
                 mock_factory.create_specialists = MagicMock(return_value=[])
 
                 result = await _run_analysis(
-                    "https://github.com/test/repo",
-                    output_path,
-                    output_format="json",
+                    AnalyzeOptions(
+                        "https://github.com/test/repo",
+                        output_path,
+                        output_format="json",
+                    )
                 )
 
                 assert result.repo_url == "https://github.com/test/repo"
@@ -327,8 +332,10 @@ class TestRunAnalysis:
 
             with pytest.raises(ReportError) as exc_info:
                 await _run_analysis(
-                    "https://github.com/test/repo",
-                    _TMP_OUT_HTML,
+                    AnalyzeOptions(
+                        "https://github.com/test/repo",
+                        _TMP_OUT_HTML,
+                    )
                 )
             assert exc_info.value.error.code == "SPEC-009"
             # Verify cleanup still happened
@@ -392,7 +399,7 @@ class TestRunAnalysis:
             mock_factory.create = MagicMock()
             mock_factory.create_specialists = MagicMock(return_value=[])
 
-            await _run_analysis("https://github.com/test/repo", _TMP_OUT_HTML)
+            await _run_analysis(AnalyzeOptions("https://github.com/test/repo", _TMP_OUT_HTML))
 
             # Verify security: tmpdir had restricted permissions
             # (Plus the per-UID cache dir + cache.db, all chmodded by ADR-012.)
@@ -460,9 +467,11 @@ class TestRunAnalysis:
             mock_factory.create_specialists = MagicMock(return_value=[])
 
             await _run_analysis(
-                "https://github.com/test/repo",
-                _TMP_OUT_HTML,
-                skip_critique=True,
+                AnalyzeOptions(
+                    "https://github.com/test/repo",
+                    _TMP_OUT_HTML,
+                    skip_critique=True,
+                )
             )
 
             # critique_agent on the PipelineContext should be None when skipping
@@ -532,7 +541,7 @@ class TestRunAnalysis:
             mock_factory.create = MagicMock()
             mock_factory.create_specialists = MagicMock(return_value=[])
 
-            await _run_analysis(str(local_repo), "/tmp/out.html")  # noqa: S108
+            await _run_analysis(AnalyzeOptions(str(local_repo), "/tmp/out.html"))  # noqa: S108
 
             mock_mkdtemp.assert_not_called()
             mock_rmtree.assert_not_called()
@@ -802,7 +811,9 @@ class TestBuildSarif:
         note = disclaimer_notes[0]
         assert note["message"]["text"] == DISCLAIMER_TEXT
         # Help URI surfaces the docs link to consumers that respect it.
-        assert note.get("descriptor", {}).get("helpUri") == DISCLAIMER_URL
+        declared = run["tool"]["driver"]["notifications"]
+        assert note["descriptor"] == {"id": declared[0]["id"]}
+        assert declared[0]["helpUri"] == DISCLAIMER_URL
 
     def test_sarif_invocation_marks_execution_successful(self):
         """The synthetic invocation must report executionSuccessful=True
@@ -850,8 +861,7 @@ class TestBuildSarif:
     def test_resolve_cache_secret_returns_none_on_keyring_failure(self):
         """When keyring is unavailable the composition root returns None.
 
-        ADR-012 — the run continues with cache_port enabled but MAC
-        enforcement off. SPEC-010 is logged once; nothing is fatal.
+        ADR-012 — the run continues without a cache. SPEC-010 is logged once; nothing is fatal.
         """
         from spectra.entities.errors import ERRORS, AgentError
         from spectra.infrastructure.main import _resolve_cache_secret
@@ -879,6 +889,7 @@ class TestBuildSarif:
 
     def test_build_cache_adapter_drops_legacy_cache_db(self, tmp_path):
         """ADR-012 migration: pre-PR cache.db is removed at startup."""
+        from spectra.entities.models import CacheSecret
         from spectra.infrastructure.main import _build_cache_adapter
 
         legacy = tmp_path / "spectra" / "cache.db"
@@ -894,7 +905,7 @@ class TestBuildSarif:
             ),
             patch(
                 "spectra.infrastructure.main._resolve_cache_secret",
-                return_value=None,
+                return_value=CacheSecret(value=b"s" * 32),
             ),
         ):
             cache = _build_cache_adapter()
@@ -963,9 +974,11 @@ class TestBuildSarif:
             mock_factory.create_specialists = MagicMock(return_value=[])
 
             await _run_analysis(
-                "https://github.com/test/repo",
-                _TMP_OUT_HTML,
-                agent_overrides={"global_model": "claude-sonnet-4-6"},
+                AnalyzeOptions(
+                    "https://github.com/test/repo",
+                    _TMP_OUT_HTML,
+                    agent_overrides={"global_model": "claude-sonnet-4-6"},
+                )
             )
 
             # AgentFactory should have been called with a configs kwarg
@@ -1034,7 +1047,7 @@ class TestBuildSarif:
             mock_factory.create = MagicMock()
             mock_factory.create_specialists = MagicMock(return_value=[])
 
-            await _run_analysis("https://github.com/test/repo", _TMP_OUT_HTML)
+            await _run_analysis(AnalyzeOptions("https://github.com/test/repo", _TMP_OUT_HTML))
 
             call_kwargs = mock_factory_cls.call_args.kwargs
             configs = call_kwargs.get("configs")
@@ -1225,10 +1238,12 @@ class TestRunAnalysisClassificationStamping:
                 mock_factory.create_specialists = MagicMock(return_value=[])
 
                 result = await _run_analysis(
-                    "https://github.com/test/repo",
-                    output_path,
-                    output_format="json",
-                    classification="public",
+                    AnalyzeOptions(
+                        "https://github.com/test/repo",
+                        output_path,
+                        output_format="json",
+                        classification="public",
+                    )
                 )
 
                 assert result.classification == "public"
@@ -1609,6 +1624,25 @@ class TestWireDependenciesHelper:
         bundle = _wire_dependencies("test-api-key")
         with pytest.raises(FrozenInstanceError):
             bundle.observer = None  # type: ignore[misc]
+
+
+class TestPolicyIsLoadedFirst:
+    def test_a_malformed_policy_opens_no_database(self, tmp_path, monkeypatch):
+        import inspect
+        from unittest.mock import MagicMock
+
+        from spectra.entities.errors import AgentError
+        from spectra.infrastructure import main
+
+        (tmp_path / ".spectra-policy.yml").write_text("severity_gat: high\n", encoding="utf-8")
+        opened = MagicMock()
+        for name in ("_build_audit_port", "_build_cost_tracker", "_provision_history_store_safe"):
+            monkeypatch.setattr(main, name, opened)
+        params = inspect.signature(main._assemble_context).parameters
+        kwargs = {n: MagicMock() for n, p in params.items() if p.default is inspect.Parameter.empty}
+        with pytest.raises(AgentError):
+            main._assemble_context(**{**kwargs, "codebase": MagicMock(local_path=str(tmp_path))})
+        opened.assert_not_called()
 
 
 class TestRunAnalysisDecomposition:

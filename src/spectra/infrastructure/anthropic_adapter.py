@@ -35,6 +35,7 @@ Security:
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, cast
 
 import anthropic
@@ -50,6 +51,8 @@ from spectra.infrastructure.model_limits import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from anthropic.types.message_create_params import MessageCreateParamsBase
 
 _log = logging.getLogger("spectra.adapter")
@@ -243,7 +246,7 @@ class AnthropicAdapter:
         effort: str | None = None,
         cache_breakpoint_index: int | None = None,
     ) -> str:
-        try:
+        with translated_errors():
             collected_text: list[str] = []
             input_tokens = 0
             output_tokens = 0
@@ -272,15 +275,6 @@ class AnthropicAdapter:
             self._last_usage = (input_tokens, output_tokens)
             self._last_cache_usage = cache_usage
             return "".join(collected_text)
-        except anthropic.APIConnectionError as exc:
-            raise SpectraRetryError(ERRORS["SPEC-002"]) from exc
-        except anthropic.RateLimitError as exc:
-            raise SpectraRetryError(ERRORS["SPEC-003"]) from exc
-        except anthropic.AuthenticationError as exc:
-            msg = "Invalid API key — check ANTHROPIC_API_KEY"
-            raise ValueError(msg) from exc
-        except anthropic.InternalServerError as exc:
-            raise SpectraRetryError(ERRORS["SPEC-002"]) from exc
 
     async def _call_with_thinking(
         self,
@@ -349,17 +343,24 @@ class AnthropicAdapter:
                 "anthropic-beta": "task-budgets-2026-03-13",
             }
 
-        try:
+        with translated_errors():
             typed_kwargs = cast("MessageCreateParamsBase", stream_kwargs)
             async with self._client.messages.stream(**typed_kwargs) as stream:
                 return await stream.get_final_message()
-        except anthropic.APIConnectionError as exc:
-            raise SpectraRetryError(ERRORS["SPEC-002"]) from exc
-        except anthropic.RateLimitError as exc:
-            raise SpectraRetryError(ERRORS["SPEC-003"]) from exc
-        except anthropic.BadRequestError:
-            _log.exception("BadRequestError in thinking call")
-            raise
+
+
+@contextmanager
+def translated_errors() -> Iterator[None]:
+    """Turn SDK errors into Spectra's own, so that the retry layer knows them."""
+    try:
+        yield
+    except (anthropic.APIConnectionError, anthropic.InternalServerError) as exc:
+        raise SpectraRetryError(ERRORS["SPEC-002"]) from exc
+    except anthropic.RateLimitError as exc:
+        raise SpectraRetryError(ERRORS["SPEC-003"]) from exc
+    except anthropic.AuthenticationError as exc:
+        msg = "Invalid API key — check ANTHROPIC_API_KEY"
+        raise ValueError(msg) from exc
 
 
 def _extract_text_blocks(response: anthropic.types.Message) -> str:

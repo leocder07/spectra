@@ -21,12 +21,15 @@ Complete reference for using Spectra as a Python library. All public classes, fu
 
 ```python
 import asyncio
+from spectra.adapters.analyze_options import AnalyzeOptions
 from spectra.infrastructure.main import _run_analysis
 
 async def main():
     report = await _run_analysis(
-        repo_url="https://github.com/expressjs/express",
-        output_path="spectra-report.html",
+        AnalyzeOptions(
+            repo_url="https://github.com/expressjs/express",
+            output_path="spectra-report.html",
+        )
     )
     print(f"Grade: {report.score_card.overall_grade}")
     print(f"Score: {report.score_card.overall_score}/100")
@@ -301,7 +304,7 @@ class LLMGateway(Protocol):
 
 ### `GitPort`
 
-Port for repository operations. Implemented by `GitAdapter` using GitPython.
+Port for repository operations. Implemented by `GitAdapter` with the `git` command.
 
 ```python
 class GitPort(Protocol):
@@ -449,11 +452,11 @@ LoggingDecorator → RetryDecorator → AnthropicAdapter
 
 ```python
 from spectra.infrastructure.anthropic_adapter import AnthropicAdapter
-from spectra.infrastructure.retry_decorator import RetryDecorator
+from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
 from spectra.infrastructure.logging_decorator import LoggingDecorator
 
 adapter = AnthropicAdapter(api_key="sk-ant-...")
-retry = RetryDecorator(adapter, max_retries=3, backoff_base=1.0)
+retry = RetryDecorator(adapter, RetryPolicy(max_retries=3, backoff_base=1.0))
 gateway = LoggingDecorator(retry, observer=observer)
 ```
 

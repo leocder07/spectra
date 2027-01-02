@@ -18,7 +18,7 @@ from pydantic import ValidationError
 
 from spectra.entities.errors import ERRORS, AgentError
 from spectra.entities.models import EmptyPolicy, Policy
-from spectra.infrastructure.config_reader import read_config_text
+from spectra.infrastructure.config_reader import parse_config_yaml, read_config_text
 from spectra.use_cases.policy_evaluation import evaluate_policy
 
 if TYPE_CHECKING:
@@ -77,7 +77,7 @@ class YamlPolicyAdapter:
     def _parse_yaml(path: Path, raw: str) -> dict[str, object] | None:
         """Parse YAML; return None for empty/comments-only documents."""
         try:
-            data = yaml.safe_load(raw)
+            data = parse_config_yaml(raw)
         except yaml.YAMLError as exc:
             raise _spec_012(f"invalid YAML in {path}: {exc}", exc) from exc
         if data is None:
