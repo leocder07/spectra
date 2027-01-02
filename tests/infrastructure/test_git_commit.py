@@ -11,7 +11,7 @@ import pytest
 from spectra.entities.models import Codebase
 from spectra.entities.scan_record import CommitState
 from spectra.infrastructure.git_adapter import GitAdapter
-from spectra.infrastructure.git_commit import check_texts, read_commit_state
+from spectra.infrastructure.git_commit import check_reads, git_names, read_commit_state
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -130,18 +130,18 @@ async def test_text_the_agents_got_decides(repo: Path, text: str, match: bool) -
     git = GitAdapter()
     await git.read_file(str(repo), "b.txt")
     (repo / "b.txt").write_bytes(b"one\ntwo\n")  # put back before the end
-    assert check_texts(_codebase(repo, *_ALL), state, git.texts_read).files_match_commit is match
+    assert check_reads(_codebase(repo, *_ALL), state, git.files_read).files_match_commit is match
 
 
 @pytest.mark.parametrize("known", [False, None])
 def test_matching_text_does_not_upgrade_the_answer(repo: Path, known: bool | None) -> None:
     state = CommitState(commit=_git(repo, "rev-parse", "HEAD"), files_match_commit=known)
-    assert check_texts(_codebase(repo), state, [("b.txt", "one\ntwo\n")]) == state
+    assert check_reads(_codebase(repo), state, [("b.txt", git_names(b"one\ntwo\n"))]) == state
 
 
 def test_text_that_cannot_be_compared_is_unknown(repo: Path) -> None:
     state = CommitState(commit="0" * 40, files_match_commit=True)
-    assert check_texts(_codebase(repo), state, [("b.txt", "one\n")]).files_match_commit is None
+    assert check_reads(_codebase(repo), state, [("b.txt", git_names(b"one\n"))]).files_match_commit is None
 
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
@@ -159,3 +159,10 @@ def test_link_in_place_of_a_file_is_not_followed(repo: Path) -> None:
     (repo / "b.txt").rename(repo / "moved.txt")
     (repo / "b.txt").symlink_to("moved.txt")
     assert _read(repo, *_ALL).files_match_commit is not True
+
+
+def test_repo_with_sha256_names_matches(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "-q", "--object-format=sha256")
+    (tmp_path / "a.py").write_bytes(b"x = 1\n")
+    commit = _commit_all(tmp_path)
+    assert _read(tmp_path, "a.py") == CommitState(commit=commit, files_match_commit=True)

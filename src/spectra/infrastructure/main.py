@@ -114,7 +114,7 @@ from spectra.infrastructure.cost_tracker import (
     SqliteCostTracker,
 )
 from spectra.infrastructure.git_adapter import GitAdapter
-from spectra.infrastructure.git_commit import check_texts, read_commit_state, texts_given_by
+from spectra.infrastructure.git_commit import check_reads, files_read_by, read_commit_state
 from spectra.infrastructure.ingest_adrs import scan_adrs
 from spectra.infrastructure.keyring_adapter import KeyringSecretAdapter
 from spectra.infrastructure.local_file_memory_adapter import LocalFileMemoryAdapter
@@ -426,8 +426,7 @@ async def _run_and_stamp(
     # Read before the scan: a commit made while it runs was not scanned.
     commit = await asyncio.to_thread(read_commit_state, ctx.codebase)
     report = await analyze_repository(ctx)
-    texts = texts_given_by(ctx.git_port)
-    commit = await asyncio.to_thread(check_texts, ctx.codebase, commit, texts)
+    commit = await asyncio.to_thread(check_reads, ctx.codebase, commit, files_read_by(ctx.git_port))
     report = attach_scan_record(report, commit, ctx.agent_configs)
     report = _attach_ai_lint_safe(report, ctx)
     # Capability #56 — stamp the chosen classification onto the frozen

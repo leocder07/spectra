@@ -27,18 +27,21 @@ _MAX_FILE_BYTES = 100 * 1024 * 1024  # the largest file GitHub accepts
 _FILE_MODES = frozenset({b"100644", b"100755"})
 _SUBMODULE_MODE = b"160000"
 
+type FileRead = tuple[str, frozenset[str]]
+"""A path, and the names git could have stored the returned content under."""
+
 
 @runtime_checkable
-class _KeepsTexts(Protocol):
-    """A file reader that remembers which text it returned for which path."""
+class _KeepsReads(Protocol):
+    """A file reader that remembers, per path, the git hashes of what it returned."""
 
     @property
-    def texts_read(self) -> frozenset[tuple[str, str]]: ...
+    def files_read(self) -> frozenset[FileRead]: ...
 
 
-def texts_given_by(reader: object) -> frozenset[tuple[str, str]]:
-    """Return the texts ``reader`` handed out, or none when it does not keep them."""
-    return reader.texts_read if isinstance(reader, _KeepsTexts) else frozenset()
+def files_read_by(reader: object) -> frozenset[FileRead]:
+    """Return what ``reader`` handed out, or nothing when it does not keep track."""
+    return reader.files_read if isinstance(reader, _KeepsReads) else frozenset()
 
 
 def read_commit_state(codebase: Codebase) -> CommitState:
@@ -56,18 +59,17 @@ def read_commit_state(codebase: Codebase) -> CommitState:
         return CommitState(commit=commit)
 
 
-def check_texts(codebase: Codebase, state: CommitState, texts: Iterable[tuple[str, str]]) -> CommitState:
+def check_reads(codebase: Codebase, state: CommitState, reads: Iterable[FileRead]) -> CommitState:
     """Return ``state`` after comparing the text the agents got with the commit.
 
     ``read_commit_state`` looks at the disk once, and a file can change between
-    that look and the read that feeds a prompt. ``texts`` holds ``(path, text)``
-    for each of those reads. Never raises.
+    that look and the read that feeds a prompt. Never raises.
     """
     if state.commit is None or not state.files_match_commit:
         return state
     try:
         blobs, _ = _committed_files(Path(codebase.local_path), state.commit)
-        match = all(_has_content(text.encode("utf-8"), blobs.get(path)) for path, text in texts)
+        match = all(blobs.get(path) in names for path, names in reads)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         _LOG.debug("Scanned text not compared: %s", type(exc).__name__)
         return state.model_copy(update={"files_match_commit": None})
@@ -117,23 +119,22 @@ def _committed_files(root: Path, commit: str) -> tuple[dict[str, str], bool]:
 
 def _is_committed(root: Path, path: str, blob: str | None) -> bool:
     """Return whether the file on disk has the content of ``blob``."""
-    return blob is not None and _has_content(read_repo_bytes(root, Path(path), _MAX_FILE_BYTES), blob)
+    return blob is not None and blob in git_names(read_repo_bytes(root, Path(path), _MAX_FILE_BYTES))
 
 
-def _has_content(data: bytes, blob: str | None) -> bool:
-    """Return whether ``data`` is the content git stored as ``blob``."""
-    if blob is None:
-        return False
-    # Git may check text out with Windows line endings and store it without.
-    return blob in (_blob_hash(data, len(blob)), _blob_hash(data.replace(b"\r\n", b"\n"), len(blob)))
+def git_names(data: bytes) -> frozenset[str]:
+    """Return every hash git could have stored ``data`` under.
+
+    Git names a file by SHA-1, or by SHA-256 in newer repositories, and may
+    check text out with Windows line endings while storing it without.
+    """
+    variants = {data, data.replace(b"\r\n", b"\n")}
+    return frozenset(name for variant in variants for name in _blob_hashes(variant))
 
 
-def _blob_hash(data: bytes, length: int) -> str:
-    """Hash ``data`` the way git names a file: SHA-1, or SHA-256 in newer repos."""
+def _blob_hashes(data: bytes) -> tuple[str, str]:
     content = b"blob %d\0" % len(data) + data
-    if length == hashlib.sha256().digest_size * 2:
-        return hashlib.sha256(content).hexdigest()
-    return hashlib.sha1(content, usedforsecurity=False).hexdigest()
+    return hashlib.sha1(content, usedforsecurity=False).hexdigest(), hashlib.sha256(content).hexdigest()
 
 
 def _uses_filters(root: Path, blobs: dict[str, str]) -> bool:
@@ -143,4 +144,4 @@ def _uses_filters(root: Path, blobs: dict[str, str]) -> bool:
     return any(word in rules for word in (b"filter=", b"ident", b"working-tree-encoding="))
 
 
-__all__ = ["check_texts", "read_commit_state", "texts_given_by"]
+__all__ = ["FileRead", "check_reads", "files_read_by", "git_names", "read_commit_state"]
