@@ -46,6 +46,7 @@ the old one rather than editing the old one in place.
 | [ADR-025](ADR-025-memory-port-and-managed-store-adapter.md) | Memory Port + Managed Memory Store adapter (refines ADR-014 + ADR-015) | Accepted (v0.9.0-v0.9.1) | Memory (Q4) |
 | [ADR-026](ADR-026-multi-cloud-llm-gateway.md) | Multi-cloud LLM Gateway (Bedrock + Vertex sibling adapters) | Proposed | Multi-cloud (Q4) |
 | [ADR-027](ADR-027-deterministic-compliance-mapping.md) | Deterministic compliance mapping (retires v0.7.0 keyword heuristic) | Proposed | Compliance (Q4) |
+| [ADR-028](ADR-028-opus-5-5-default.md) | Opus 5.5 default; every agent thinks (supersedes ADR-005 and ADR-008) | Proposed | Cost / Performance |
 
 ## ADRs grouped by quarter
 

@@ -23,9 +23,9 @@ Key modules:
 - **report_adapter.py** — Jinja2 HTML report rendering with VC due diligence
   frameworks (OWASP, SOC 2, bus factor, investment readiness).
 - **agents/** — Agent subsystem: ``BaseAgent`` (Template Method ABC),
-  ``AgentFactory`` (creates all 8 agents), ``MetaPrompter`` (Opus 4.7,
-  medium effort), ``SpecialistAgent`` (6 dimensions, Opus 4.7 + xhigh
-  effort), ``CritiqueAgent`` (Opus 4.7 + adaptive thinking + task budget).
+  ``AgentFactory`` (creates all 8 agents), ``MetaPrompter`` (Opus 5.5,
+  low effort), ``SpecialistAgent`` (6 dimensions, Opus 5.5 + medium
+  effort), ``CritiqueAgent`` (Opus 5.5 + task budget).
 
 **Dependency rule**: This layer may import from all inner layers.
 No inner layer imports from infrastructure.

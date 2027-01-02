@@ -28,7 +28,7 @@ _SPECIALISTS: tuple[AgentRole, ...] = (
     "dependency",
     "performance",
 )
-_TOKENS_PER_USD = 1000 / 0.011
+_TOKENS_PER_USD = 1000 / 0.0088
 _PLAN = json.dumps({"focus_areas": [{"agent": r, "files": ["src/a.py"]} for r in _SPECIALISTS]})
 
 
@@ -59,6 +59,12 @@ class TestCostGate:
         gate = _gate(per_run=5.0)
         assert gate.project("security", "x" * 300_000) > estimate_cost((_output("security", 1.0),))
 
+    def test_projection_uses_the_price_of_the_model_that_will_run(self) -> None:
+        pinned = CostGate(InMemoryCostTracker(), CostLimits(per_run=5.0), {"security": "claude-opus-4-7"})
+        default = _gate(per_run=5.0).project("security", "p" * 30_000)
+        assert pinned.project("security", "p" * 30_000) == pytest.approx(default * 1.25, abs=0.001)
+        assert pinned.project("quality", "p" * 30_000) == default
+
     def test_projection_follows_the_dearest_specialist_so_far(self) -> None:
         gate = _gate(per_run=5.0)
         gate.record("prompt", _output("architecture", 1.14))
@@ -74,7 +80,7 @@ class TestCostGate:
         assert gate.tracker.total() == pytest.approx(6.0, abs=0.01)
 
     def test_several_prompts_are_projected_together(self) -> None:
-        gate = _gate(per_run=0.30)
+        gate = _gate(per_run=0.25)
         assert gate.admit("security", ["p"])
         assert not gate.admit("security", ["p", "p"])
 
@@ -223,7 +229,7 @@ class TestPerRunCap:
 
     @pytest.mark.asyncio
     async def test_no_specialist_fits_means_no_report(self, maybe_cache: SqliteCacheAdapter | None) -> None:
-        ctx = _context(0.10, cache=maybe_cache)
+        ctx = _context(0.16, cache=maybe_cache)
         with pytest.raises(BudgetExceededError) as exc:
             await analyze_repository(ctx)
         assert _ran(ctx) == ["meta_prompter"]

@@ -168,6 +168,8 @@ def _derive_display_name(source: str) -> str:
 # the friendly allowed-list here only to fail fast with helpful errors
 # before booting the analyzer chain.
 _ALLOWED_MODELS: tuple[str, ...] = (
+    "claude-opus-5-5",
+    "claude-opus-5-6",
     "claude-opus-4-7",
     "claude-opus-4-6",
     "claude-sonnet-4-6",
@@ -204,11 +206,11 @@ def _effort_help(role: str) -> str:
     """Return ``help=`` text for a per-role ``--<role>-effort`` flag.
 
     Includes the allowed-effort list and the per-model constraint
-    (``xhigh`` needs Opus 4.7, ``max`` needs an Opus model). Validated against
+    (``xhigh`` needs Opus 4.7 or later, ``max`` needs an Opus model). Validated against
     ``_ALLOWED_EFFORTS`` so help text and validator stay in lock-step.
     """
     allowed = ", ".join(_ALLOWED_EFFORTS)
-    return f"Override {role} effort. Allowed: {allowed} (xhigh: Opus 4.7 only, max: Opus only)"
+    return f"Override {role} effort. Allowed: {allowed} (xhigh: Opus 4.7 and 5.x, max: Opus only)"
 
 
 _ERROR_DOCS_BASE = "https://github.com/leocder07/spectra/blob/main/docs/error-codes.md"
@@ -259,9 +261,9 @@ _BANNER = """\
 
 _PIPELINE_INFO = """\
 [dim #52525b]  ┌─ pipeline ────────────────────────────────────────────┐[/]
-[dim #52525b]  │[/] [#F59E0B]1[/] MetaPrompter    [dim]opus-4.7  medium effort     planner  [/] [dim #52525b]│[/]
-[dim #52525b]  │[/] [#F59E0B]6[/] Specialists     [dim]opus-4.7  xhigh effort      parallel [/] [dim #52525b]│[/]
-[dim #52525b]  │[/] [#F59E0B]1[/] CritiqueAgent   [dim]opus-4.7  adaptive thinking validates[/] [dim #52525b]│[/]
+[dim #52525b]  │[/] [#F59E0B]1[/] MetaPrompter    [dim]opus-5.5  low effort        planner  [/] [dim #52525b]│[/]
+[dim #52525b]  │[/] [#F59E0B]6[/] Specialists     [dim]opus-5.5  medium effort     parallel [/] [dim #52525b]│[/]
+[dim #52525b]  │[/] [#F59E0B]1[/] CritiqueAgent   [dim]opus-5.5  thinking budget   validates[/] [dim #52525b]│[/]
 [dim #52525b]  │[/] [dim]    arch · sec · qual · doc · dep · perf            [/] [dim #52525b]│[/]
 [dim #52525b]  └───────────────────────────────────────────────────────┘[/]\
 """
@@ -712,7 +714,7 @@ def analyze(
         "--effort",
         help=(
             f"Default effort for the 6 specialists. Allowed: {', '.join(_ALLOWED_EFFORTS)} "
-            "(xhigh: Opus 4.7 only, max: Opus only)"
+            "(xhigh: Opus 4.7 and 5.x, max: Opus only)"
         ),
     ),
     meta_model: str | None = typer.Option(None, "--meta-model", help=_model_help("MetaPrompter")),
@@ -735,7 +737,7 @@ def analyze(
         None,
         "--model-overrides",
         help=(
-            'JSON map of role to model, e.g. \'{"security":"claude-opus-4-7"}\'. '
+            'JSON map of role to model, e.g. \'{"security":"claude-opus-5-6"}\'. '
             f"Models allowed: {', '.join(_ALLOWED_MODELS)}"
         ),
     ),

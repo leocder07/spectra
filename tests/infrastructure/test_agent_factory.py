@@ -70,9 +70,9 @@ class TestAgentFactory:
         for s in specialists:
             assert isinstance(s, SpecialistAgent)
 
-    def test_meta_prompter_uses_sonnet_4_5(self, factory: AgentFactory):
+    def test_meta_prompter_uses_the_default_model(self, factory: AgentFactory):
         agent = factory.create("meta_prompter")
-        assert agent._model == "claude-opus-4-7"
+        assert agent._model == "claude-opus-5-5"
 
     def test_critique_uses_opus(self, factory: AgentFactory):
         agent = factory.create("critique")
@@ -108,10 +108,10 @@ class TestAgentFactoryWithConfigs:
     def test_factory_with_no_configs_falls_back_to_defaults(self):
         gateway = AsyncMock()
         factory = AgentFactory(gateway=gateway)
-        assert factory.create("security")._model == "claude-opus-4-7"
-        assert factory.create("security")._effort == "xhigh"
-        assert factory.create("meta_prompter")._effort == "medium"
-        assert factory.create("critique")._effort == "high"
+        assert factory.create("security")._model == "claude-opus-5-5"
+        assert factory.create("security")._effort == "medium"
+        assert factory.create("meta_prompter")._effort == "low"
+        assert factory.create("critique")._effort == "medium"
 
     def test_factory_with_configs_uses_per_role_models(self):
         from spectra.entities.models import AgentRunConfig

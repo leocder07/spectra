@@ -63,7 +63,7 @@ spectra analyze https://github.com/your/repo        # or a local path: spectra a
 
 When it finishes, open `spectra-report-confidential.html`. That file name carries the report classification; use `--classification public` for a redacted, shareable summary.
 
-**Time and cost.** A full run takes about 5 to 10 minutes and costs a few dollars in Anthropic API usage, which goes to your own Anthropic account. On the recorded [leaderboard runs](docs/launch/leaderboard.md) it was $2.61 to $9.02 and 388 to 604 seconds per repo. `--quick` skips the critic pass. `--max-cost-usd 5` skips any agent that would take the run past an estimated $5, and you get a partial report. The estimate can be slightly off, so for a hard limit, use an API key from an Anthropic workspace with a spend limit. In 0.9.6 and older, a normal run ignores this limit.
+**Time and cost.** A full run takes about 5 to 10 minutes and costs a few dollars in Anthropic API usage, which goes to your own Anthropic account. On the recorded [leaderboard runs](docs/launch/leaderboard.md) it was $2.61 to $9.02 and 388 to 604 seconds per repo. Those runs used Opus 4.7; Opus 5.5 has not been measured yet. `--quick` skips the critic pass. `--max-cost-usd 5` skips any agent that would take the run past an estimated $5, and you get a partial report. The estimate can be slightly off, so for a hard limit, use an API key from an Anthropic workspace with a spend limit. In 0.9.6 and older, a normal run ignores this limit.
 
 Useful variations:
 
@@ -116,7 +116,7 @@ This repo runs the `ai-lint` mode on its own pull requests. The graded mode is [
 
 ## How it works
 
-A planner agent reads the file tree (never the code) and splits the work. Six specialist agents (architecture, security, quality, documentation, dependencies, performance) analyze the code in parallel. A critic agent then reviews the list of findings, and can reject one or change its severity. It works from the findings, not from the source code, so check a finding yourself before you act on it. You get a weighted A+ to F score, an HTML report, and JSON or SARIF for CI. All agents run on Claude Opus 4.7.
+A planner agent reads the file tree (never the code) and splits the work. Six specialist agents (architecture, security, quality, documentation, dependencies, performance) analyze the code in parallel. A critic agent then reviews the list of findings, and can reject one or change its severity. It works from the findings, not from the source code, so check a finding yourself before you act on it. You get a weighted A+ to F score, an HTML report, and JSON or SARIF for CI. All agents run on Claude Opus 5.5.
 
 **What the agents read.** Every run covers the full file tree, but not every file's contents. Spectra picks up to 20 files, 100,000 tokens in total: the main README first, then entry points, then manifests such as `pyproject.toml`, then up to 5 shell scripts, Dockerfiles and CI files, then the rest of the source. For code, it reads Python, JavaScript, TypeScript, Go, Rust, Java and Ruby. On a large repo, treat the grade as a reading of its core files, not of every line.
 

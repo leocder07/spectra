@@ -30,6 +30,8 @@ Regions and retention are in
 [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md).
 
 ### Added
+- **`claude-opus-5-5` and `claude-opus-5-6`** can be picked with every model
+  flag. Opus 5.6 needs 30-day data retention on your Anthropic organization.
 - **The JSON report has a version and a published format.** `format_version` starts
   at 1.0, and [`docs/protocol.md`](docs/protocol.md) describes the format and links
   its JSON Schema. Each finding carries `finding_signature`, the value waivers match.
@@ -38,6 +40,14 @@ Regions and retention are in
   receipt signs it. No field was removed or renamed, and old reports still verify.
 
 ### Changed
+- **All 8 agents now default to Claude Opus 5.5** (was Opus 4.7), with
+  specialists and critique at `medium` effort and the planner at `low`.
+  Opus 5.5 always thinks, and its list price is 20% lower ($4 / $20 per
+  million tokens). Findings and grades may shift: the two models have not
+  been compared on real scans. Existing cached results are not reused. To
+  stay on Opus 4.7, see `docs/cli-reference.md`; it keeps its old effort.
+- **Costs follow the model that ran.** Estimates, `--max-cost-usd` and cache
+  savings used Opus 4.7 prices for every model.
 - The `[encryption]` extra uses `sqlcipher3` instead of `pysqlcipher3`. There is
   nothing to compile any more. Lowest accepted versions: Jinja2 3.1.6, Typer 0.16.
 - **SARIF rule names now stay the same between runs** (`spectra/<dimension>/<rule>`).
@@ -56,6 +66,8 @@ Regions and retention are in
   read and checked, but never applied. If your policy sets it, your grade can move.
 
 ### Fixed
+- **Refused or cut-off replies are explained.** The log now says when the
+  model declined a request or hit the output limit, before SPEC-005.
 - **Scan history names the models and prompts each scan used.** Every row said
   `unknown`. Rows saved before this keep `unknown`.
 - **A run that fails while starting up closes what it opened.** The history

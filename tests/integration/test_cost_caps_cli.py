@@ -26,7 +26,7 @@ async def _stub_run(self: BaseAgent, _prompt: str, **_kwargs: object) -> AgentOu
     return AgentOutput(
         agent_role=self.role,
         findings=(),
-        tokens_used=4_000 if planner else 103_636,
+        tokens_used=4_000 if planner else 129_545,
         duration_seconds=0.0,
         raw_response=_PLAN if planner else "{}",
     )

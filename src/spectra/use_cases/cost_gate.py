@@ -23,7 +23,7 @@ from spectra.entities.errors import AgentError, BudgetExceededError
 from spectra.entities.models import AgentOutput, CostLimitStop, estimate_cost
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
 
     from spectra.entities.enums import AgentRole, CostWindow
     from spectra.use_cases.interfaces import CostTrackerPort
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 # Source code runs at 3 to 4 characters per token; the low end overestimates.
 _CHARS_PER_TOKEN = 3
 _SPECIALIST_ALLOWANCE = 16_000
-_PLANNER_ALLOWANCE = 5_000  # its max_tokens
+_PLANNER_ALLOWANCE = 16_000  # its max_tokens
 _CRITIQUE_ALLOWANCE = 32_000  # half its max_tokens; it thinks before answering
 
 
@@ -51,10 +51,15 @@ class CostLimits:
 
 @dataclass
 class CostGate:
-    """Projects, admits and books agent calls against ``limits``."""
+    """Projects, admits and books agent calls against ``limits``.
+
+    ``models`` says which model each agent runs on, so a projection uses that
+    model's price. An agent left out is priced as the default model.
+    """
 
     tracker: CostTrackerPort
     limits: CostLimits
+    models: Mapping[AgentRole, str] = field(default_factory=dict)
     _specialist_allowance: int | None = None
     _hit: CostWindow | None = None
     _skipped: list[AgentRole] = field(default_factory=list)
@@ -100,7 +105,8 @@ class CostGate:
 
     def project(self, role: AgentRole, prompt: str) -> float:
         """Estimate in USD what one call to ``role`` with ``prompt`` will cost."""
-        return _cost(role, len(prompt) // _CHARS_PER_TOKEN + self._allowance(role))
+        tokens = len(prompt) // _CHARS_PER_TOKEN + self._allowance(role)
+        return _cost(role, tokens, self.models.get(role))
 
     def record(self, prompt: str, output: AgentOutput) -> None:
         """Book a finished call and learn from it."""
@@ -172,11 +178,17 @@ class MeteredAgent:
         return output
 
 
-def _cost(role: AgentRole, tokens: int) -> float:
+def _cost(role: AgentRole, tokens: int, model: str | None) -> float:
     """Price ``tokens`` exactly as the report does."""
-    return estimate_cost(
-        (AgentOutput(agent_role=role, findings=(), tokens_used=tokens, duration_seconds=0.0, raw_response=""),)
+    output = AgentOutput(
+        agent_role=role,
+        findings=(),
+        tokens_used=tokens,
+        duration_seconds=0.0,
+        raw_response="",
+        model=model,
     )
+    return estimate_cost((output,))
 
 
 __all__ = ["CostGate", "CostLimits", "MeteredAgent"]

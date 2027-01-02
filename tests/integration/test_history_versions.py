@@ -11,7 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 from spectra.adapters.cli_controller import app, set_analyzer_factory
-from spectra.entities.models import AgentOutput, ReportSummary
+from spectra.entities.models import DEFAULT_MODEL, AgentOutput, ReportSummary
 from spectra.infrastructure import main
 from spectra.infrastructure.agents.base_agent import BaseAgent
 from spectra.infrastructure.agents.meta_prompter import MetaPrompter
@@ -54,16 +54,16 @@ def _saved_scan(repo: Path, *flags: str) -> ReportSummary:
 
 def test_a_scan_saves_its_models_and_prompt_digest(repo: Path) -> None:
     saved = _saved_scan(repo, "--quick")
-    assert saved.model_versions == "claude-opus-4-7"
+    assert saved.model_versions == DEFAULT_MODEL
     assert saved.prompt_versions == main._composite_prompt_versions()
 
 
 def test_a_model_override_is_saved(repo: Path) -> None:
     saved = _saved_scan(repo, "--quick", "--security-model", "claude-sonnet-4-6")
-    assert saved.model_versions == "claude-opus-4-7|claude-sonnet-4-6"
+    assert saved.model_versions == f"{DEFAULT_MODEL}|claude-sonnet-4-6"
 
 
 def test_a_skipped_critique_model_is_not_saved(repo: Path) -> None:
     flags = ("--critique-model", "claude-sonnet-4-6")
-    assert _saved_scan(repo, "--quick", *flags).model_versions == "claude-opus-4-7"
-    assert _saved_scan(repo, "--force", *flags).model_versions == "claude-opus-4-7|claude-sonnet-4-6"
+    assert _saved_scan(repo, "--quick", *flags).model_versions == DEFAULT_MODEL
+    assert _saved_scan(repo, "--force", *flags).model_versions == f"{DEFAULT_MODEL}|claude-sonnet-4-6"

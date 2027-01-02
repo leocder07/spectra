@@ -58,13 +58,13 @@ You do NOT touch:
 - `report_adapter.py` — Jinja2 rendering, implements ReportPort
 - `main.py` — Composition root (DI wiring)
 
-### Agents (Layer 4) — v0.6.0 baseline (all on Opus 4.7 per ADR-005)
+### Agents (Layer 4) — all on Opus 5.5 per ADR-028
 - `agents/base_agent.py` — ABC Template Method pattern
 - `agents/agent_factory.py` — Creates all 8 agent configs from `AgentRunConfig` map
-- `agents/meta_prompter.py` — Opus 4.7, effort=medium, file tree only, ≤5K tokens
-- `agents/specialist_agent.py` — Parameterized specialist (Opus 4.7, effort=xhigh)
+- `agents/meta_prompter.py` — Opus 5.5, effort=low, file tree only, ≤5K tokens
+- `agents/specialist_agent.py` — Parameterized specialist (Opus 5.5, effort=medium)
 - `agents/specialist_prompts.py` — System prompts per dimension (architecture, security, quality, documentation, dependency, performance)
-- `agents/critique_agent.py` — Opus 4.7, ADAPTIVE THINKING + 80K task_budget (per ADR-008, supersedes ADR-003 extended thinking)
+- `agents/critique_agent.py` — Opus 5.5, effort=medium + 80K task_budget (per ADR-028)
 
 ## Key Patterns
 
@@ -81,10 +81,10 @@ You do NOT touch:
 - 2+ failures → abort, generate partial report, mark as DEGRADED
 - CritiqueAgent failure → skip critique, mark report "unvalidated"
 
-## Adaptive Thinking (per ADR-008, supersedes ADR-003 extended-thinking)
+## Thinking (per ADR-028, supersedes ADR-008)
 
-ONLY the CritiqueAgent uses adaptive thinking. The LLMGateway exposes
-`analyze_with_adaptive_thinking()` and a `task_budget_tokens` parameter
-(default 80K for the critique). No other agent uses it — see ADR-008
-for the rationale (per-specialist thinking made findings worse, not
-better, in the v0.2.0-track A/B).
+Every agent thinks: Opus 5.5 has no off switch, so `effort` controls depth.
+ONLY the CritiqueAgent gets a `task_budget_tokens` (default 80K) and thinking
+summaries, through `analyze_with_thinking()`. An earlier note here said that
+specialist thinking made findings worse in the v0.2.0-track A/B. That was on
+an older model and has not been re-tested on Opus 5.5.

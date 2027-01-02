@@ -340,7 +340,8 @@ def _build_cost_gate(ctx: PipelineContext) -> CostGate | None:
     limits = CostLimits(per_run=ctx.max_cost_usd, per_hour=ctx.max_cost_per_hour)
     if ctx.cost_tracker is None or not limits.is_set:
         return None
-    return CostGate(ctx.cost_tracker, limits)
+    models = {role: config.model for role, config in (ctx.agent_configs or {}).items()}
+    return CostGate(ctx.cost_tracker, limits, models)
 
 
 def _abort_if_cap_left_nothing(state: _PipelineState) -> None:
