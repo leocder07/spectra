@@ -30,6 +30,10 @@ Regions and retention are in
 [`docs/legal/SUBPROCESSORS.md`](docs/legal/SUBPROCESSORS.md).
 
 ### Added
+- **GitHub can sign reports made by the Action.** With `attest: "true"`, GitHub
+  signs a statement of which repository, commit and workflow made the report. Off
+  by default, because it needs two more permissions. See
+  [`docs/github-action.md`](docs/github-action.md#prove-where-a-report-came-from).
 - **The JSON report has a version and a published format.** `format_version` starts
   at 1.0, and [`docs/protocol.md`](docs/protocol.md) describes the format and links
   its JSON Schema. Each finding carries `finding_signature`, the value waivers match.

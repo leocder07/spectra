@@ -16,7 +16,8 @@
 # comment.
 #
 # Caller must grant: `contents: read`, (if comment-on-pr) `pull-requests:
-# write`, and (if format is sarif) `security-events: write`.
+# write`, (if format is sarif) `security-events: write`, and (if attest)
+# `id-token: write` and `attestations: write`.
 
 name: Spectra
 description: 8 AI agents grade your repository across 6 dimensions — architecture, security, quality, docs, maintainability, performance.
@@ -68,6 +69,10 @@ inputs:
     description: Quality gate — exit 1 when the overall weighted score (0-100) is below this floor. `0` disables the gate.
     required: false
     default: "0"
+  attest:
+    description: When `true`, GitHub signs a statement of which repository, commit and workflow made the report. Needs `id-token` and `attestations` write permission.
+    required: false
+    default: "false"
 
 outputs:
   grade:
@@ -79,20 +84,32 @@ outputs:
   findings-json:
     description: Path on the runner to the raw JSON report.
     value: ${{ steps.run.outputs.report_path || steps.ai_lint.outputs.report_path }}
+  attestation-url:
+    description: Page of the signed statement about the report. Empty unless `attest` is `true`.
+    value: ${{ steps.attest.outputs.attestation-url }}
 
 runs:
   using: composite
   steps:
-    # A typo in `mode` must fail the job, not skip every check and pass.
+    # A typo in `mode` must fail the job, not skip every check and pass. One in
+    # `attest` must not leave a report unsigned without a word.
     - name: Check mode
       shell: bash
       env:
         MODE: ${{ inputs.mode }}
+        ATTEST: ${{ inputs.attest }}
       run: |
         case "${MODE}" in
           analyze|ai-lint) ;;
           *)
             echo "::error::Unknown Spectra mode: use analyze or ai-lint"
+            exit 2
+            ;;
+        esac
+        case "${ATTEST:-false}" in
+          true|false) ;;
+          *)
+            echo "::error::Unknown value for attest: use true or false"
             exit 2
             ;;
         esac
@@ -372,6 +389,17 @@ runs:
       with:
         sarif_file: ${{ steps.run.outputs.report_path || steps.ai_lint.outputs.report_path }}
         category: ${{ inputs.mode == 'ai-lint' && 'spectra-ai-lint' || 'spectra' }}
+
+    # Runners rarely have a keyring, so reports made in CI carry no Spectra
+    # receipt. This signs the file with the job's own GitHub identity instead.
+    # It runs before the gate, so a report that fails the gate is signed too.
+    # Pinned to v4.2.2 (Node 24)
+    - name: Sign the report with GitHub
+      id: attest
+      if: ${{ inputs.attest == 'true' && hashFiles(steps.run.outputs.report_path || steps.ai_lint.outputs.report_path) != '' }}
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+      with:
+        subject-path: ${{ steps.run.outputs.report_path || steps.ai_lint.outputs.report_path }}
 
     # Enforce the gate LAST, so the PR comment and SARIF upload still run on a
     # failing scan. `spectra analyze` exits non-zero when --fail-on or
