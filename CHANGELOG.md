@@ -32,6 +32,12 @@ Regions and retention are in
 ### Added
 - **`claude-opus-5-5` and `claude-opus-5-6`** can be picked with every model
   flag. Opus 5.6 needs 30-day data retention on your Anthropic organization.
+- **The JSON report has a version and a published format.** `format_version` starts
+  at 1.0, and [`docs/protocol.md`](docs/protocol.md) describes the format and links
+  its JSON Schema. Each finding carries `finding_signature`, the value waivers match.
+- **JSON reports say what was scanned.** `scan_record` holds the commit, whether the
+  scanned files match it, and the model, effort and prompt hash of each agent. The
+  receipt signs it. No field was removed or renamed, and old reports still verify.
 
 ### Changed
 - **All 8 agents now default to Claude Opus 5.5** (was Opus 4.7), with

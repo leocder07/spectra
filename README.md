@@ -179,6 +179,7 @@ All five were scored by v0.7.0. [Scoring changed in v0.9.4](CHANGELOG.md), so a 
 | Pipeline, agents, scoring, architecture | [docs/how-it-works.md](docs/how-it-works.md) |
 | Memory across scans | [docs/memory.md](docs/memory.md) |
 | Error codes SPEC-001 to SPEC-014 | [docs/error-codes.md](docs/error-codes.md) |
+| Report format, receipts, policy and waiver files | [docs/protocol.md](docs/protocol.md) |
 | Verifying release provenance and signatures | [docs/verifying-releases.md](docs/verifying-releases.md) |
 | Glossary of capability, SPEC and ADR numbers | [docs/glossary.md](docs/glossary.md) |
 | Changelog | [CHANGELOG.md](CHANGELOG.md) |

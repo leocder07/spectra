@@ -115,6 +115,7 @@ from spectra.infrastructure.cost_tracker import (
     SqliteCostTracker,
 )
 from spectra.infrastructure.git_adapter import GitAdapter
+from spectra.infrastructure.git_commit import check_reads, files_read_by, read_commit_state
 from spectra.infrastructure.ingest_adrs import scan_adrs
 from spectra.infrastructure.keyring_adapter import KeyringSecretAdapter
 from spectra.infrastructure.local_file_memory_adapter import LocalFileMemoryAdapter
@@ -128,6 +129,7 @@ from spectra.infrastructure.regex_secret_scanner import RegexSecretScanner
 from spectra.infrastructure.report_adapter import ReportAdapter
 from spectra.infrastructure.retry_decorator import RetryDecorator, RetryPolicy
 from spectra.infrastructure.run_resources import RunResources
+from spectra.infrastructure.scan_record import attach_scan_record
 from spectra.infrastructure.tiered_cache_adapter import TieredCacheAdapter
 from spectra.infrastructure.tiktoken_adapter import TiktokenAdapter
 from spectra.infrastructure.yaml_policy_adapter import YamlPolicyAdapter
@@ -415,14 +417,18 @@ async def _run_and_stamp(
     classification: str,
     run_id: str,
 ) -> AnalysisReport:
-    """Run the use-case pipeline, attach the receipt, and stamp classification.
+    """Run the use-case pipeline, stamp what was scanned and the classification, and sign.
 
-    All three are post-pipeline transformations the use case must NOT
+    All of these are post-pipeline transformations the use case must NOT
     own — receipts are signed in infrastructure, classification is a
     composition-root flag. Returns the final report ready for the policy
     gate and report-render stage.
     """
+    # Read before the scan: a commit made while it runs was not scanned.
+    commit = await asyncio.to_thread(read_commit_state, ctx.codebase)
     report = await analyze_repository(ctx)
+    commit = await asyncio.to_thread(check_reads, ctx.codebase, commit, files_read_by(ctx.git_port))
+    report = attach_scan_record(report, commit, ctx.agent_configs)
     report = _attach_ai_lint_safe(report, ctx)
     # Capability #56 — stamp the chosen classification onto the frozen
     # report so every render path (HTML / JSON / SARIF) reads one field.

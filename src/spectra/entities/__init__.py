@@ -112,6 +112,7 @@ from spectra.entities.models import (
 )
 from spectra.entities.receipt import ScanReceipt, compute_report_hash
 from spectra.entities.rule_ids import SPECIALIST_RULE_IDS, specialist_rule_id
+from spectra.entities.scan_record import AgentRecord, CommitState, ScanRecord
 from spectra.entities.secret_patterns import SECRET_PATTERNS, redact_secrets
 
 __all__ = [
@@ -131,6 +132,7 @@ __all__ = [
     "AgentFile",
     "AgentFileBundle",
     "AgentOutput",
+    "AgentRecord",
     "AgentRole",
     "AgentRunConfig",
     "AgentScanFinding",
@@ -154,6 +156,7 @@ __all__ = [
     "CacheUsage",
     "Classification",
     "Codebase",
+    "CommitState",
     "CostLimitStop",
     "CostWindow",
     "Dimension",
@@ -176,6 +179,7 @@ __all__ = [
     "ScanEntry",
     "ScanNode",
     "ScanReceipt",
+    "ScanRecord",
     "SchemaVersion",
     "ScoreCard",
     "SecretDetectedError",

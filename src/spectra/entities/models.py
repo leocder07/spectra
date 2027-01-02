@@ -32,6 +32,7 @@ from spectra.entities.enums import (
     Severity,
 )
 from spectra.entities.receipt import ScanReceipt
+from spectra.entities.scan_record import ScanRecord
 
 # ── Named Constants ────────────────────────────────────────────
 PASSING_SCORE: float = 60.0
@@ -503,6 +504,10 @@ class AnalysisReport(BaseModel, frozen=True):
     cost_stop: CostLimitStop | None = None
     """SPEC-014: set when a cost cap left agents out, so the report is
     partial. ``None`` means no cap got in the way."""
+
+    scan_record: ScanRecord | None = None
+    """The commit and the agent settings behind this report. Added after the
+    cache, so a cached report names the commit of the current run."""
 
     def critical_finding_count(self) -> int:
         """Return the number of findings with critical severity."""
