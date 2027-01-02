@@ -108,6 +108,13 @@ Each edge is numbered to match the diagram above.
    *Controller of the data: the Customer (via the Customer's Anthropic
    contract); Spectra is the Processor; Anthropic is the Sub-Processor.*
 
+   **OpenAI variant.** When the Customer runs with `--provider openai`,
+   step 6 goes instead to `api.openai.com` (Responses API, TLS,
+   authenticated with the Customer's `OPENAI_API_KEY`, `store: false`), and
+   steps 7 to 9 happen inside OpenAI with `gpt-6.3-astra` by default. The
+   payload is the same; nothing is sent to Anthropic on that scan. OpenAI
+   is then the Sub-Processor under [`DPA.md`](./DPA.md) §5.
+
 7. **Anthropic API → Claude inference.** Internal Anthropic dispatch to
    the requested model (`claude-opus-4-7` by default). Governed entirely
    by Anthropic's Commercial Terms of Service, the Customer's Anthropic

@@ -227,6 +227,10 @@ class PipelineContext:
     agent_configs: Mapping[AgentRole, AgentRunConfig] | None = None
     """Resolved model + effort per role. Part of every cache key, so a run
     with different settings never reuses results from the old ones."""
+    agent_timeout_seconds: float = 120.0
+    """Per-specialist ``asyncio.wait_for`` limit. 120s for Anthropic. The
+    composition root raises it for providers whose reasoning models take
+    longer at the same effort (see ``docs/providers.md``)."""
 
 
 @dataclass
@@ -1112,7 +1116,12 @@ async def _run_fresh_batches(
 ) -> dict[AgentRole, AgentOutput | Exception]:
     """Run the uncached batches: all in parallel, or one at a time under a cap."""
     if gate is None:
-        return await run_specialists_batched(ctx.specialists, fresh_per_role, rate_coordinator=ctx.rate_coordinator)
+        return await run_specialists_batched(
+            ctx.specialists,
+            fresh_per_role,
+            timeout_seconds=ctx.agent_timeout_seconds,
+            rate_coordinator=ctx.rate_coordinator,
+        )
 
     async def _run_one(agent: MeteredAgent) -> AgentOutput | Exception:
         return await _run_batches_within_cap(ctx, agent, fresh_per_role.get(agent.role, []))
@@ -1138,7 +1147,12 @@ async def _run_batches_within_cap(
         if i and not agent.gate.admit(agent.role, [b.prompt_text for b in batches[i:]]):
             _persist_fresh_batches(ctx, {agent.role: batches[:i]}, {agent.role: merge_batches(agent.role, [*outputs])})
             return agent.gate.set_aside(outputs, agent.gate.error())
-        done = await run_specialists_batched([agent], {agent.role: [batch]}, rate_coordinator=ctx.rate_coordinator)
+        done = await run_specialists_batched(
+            [agent],
+            {agent.role: [batch]},
+            timeout_seconds=ctx.agent_timeout_seconds,
+            rate_coordinator=ctx.rate_coordinator,
+        )
         result = done[agent.role]
         if isinstance(result, Exception):
             return agent.gate.set_aside(outputs, result)
@@ -1733,7 +1747,12 @@ async def _dispatch_specialists(
     """Pick the parallel or budget-gated executor based on context."""
 
     async def _run(agents: list[AnalysisAgent]) -> list[AgentOutput | Exception]:
-        return await run_specialists(agents, prompts, rate_coordinator=ctx.rate_coordinator)
+        return await run_specialists(
+            agents,
+            prompts,
+            timeout_seconds=ctx.agent_timeout_seconds,
+            rate_coordinator=ctx.rate_coordinator,
+        )
 
     async def _run_one(agent: AnalysisAgent) -> AgentOutput | Exception:
         return (await _run([agent]))[0]

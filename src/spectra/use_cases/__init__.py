@@ -50,7 +50,7 @@ from spectra.use_cases.orchestrate_agents import (
     run_specialists,
     run_specialists_with_budget,
 )
-from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
+from spectra.use_cases.resolve_agent_configs import resolve_agent_configs, resolve_provider
 from spectra.use_cases.tracing import NoopTracerAdapter, public_repo_label, safe_span
 
 __all__ = [
@@ -83,6 +83,7 @@ __all__ = [
     "lint_repository",
     "public_repo_label",
     "resolve_agent_configs",
+    "resolve_provider",
     "run_specialists",
     "run_specialists_with_budget",
     "safe_span",

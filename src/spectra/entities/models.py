@@ -18,7 +18,7 @@ import math
 import secrets
 from datetime import UTC, datetime, timedelta
 from hashlib import blake2b
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -914,22 +914,35 @@ def score_to_grade(score: float) -> Grade:
 
 # ── Per-Agent Run Configuration ───────────────────────────────
 
-ModelId = Literal[
+LLMProvider = Literal["anthropic", "openai"]
+"""LLM backends accepted by Spectra's --provider flag."""
+
+AnthropicModelId = Literal[
     "claude-opus-4-7",
     "claude-opus-4-6",
     "claude-sonnet-4-6",
     "claude-haiku-4-5",
 ]
-"""Anthropic model identifiers accepted by Spectra's --model flag."""
+"""Anthropic model identifiers (``--provider anthropic``, the default)."""
+
+OpenAIModelId = Literal["gpt-6.3-astra"]
+"""OpenAI model identifiers (``--provider openai``)."""
+
+ModelId = Literal[AnthropicModelId, OpenAIModelId]
+"""Every model identifier accepted by Spectra's --model flag."""
 
 EffortLevel = Literal["low", "medium", "high", "xhigh", "max"]
 """Reasoning effort levels accepted by Spectra's --effort flag."""
 
+_ANTHROPIC_MODELS: frozenset[str] = frozenset(get_args(AnthropicModelId))
+_OPENAI_MODELS: frozenset[str] = frozenset(get_args(OpenAIModelId))
+
 # Models that accept each restricted effort level. ``xhigh`` arrived with
-# Opus 4.7, so Opus 4.6 takes ``max`` but not ``xhigh``.
+# Opus 4.7, so Opus 4.6 takes ``max`` but not ``xhigh``. GPT-6.3 Astra
+# takes both.
 _RESTRICTED_EFFORTS: dict[str, frozenset[str]] = {
-    "xhigh": frozenset({"claude-opus-4-7"}),
-    "max": frozenset({"claude-opus-4-7", "claude-opus-4-6"}),
+    "xhigh": frozenset({"claude-opus-4-7", "gpt-6.3-astra"}),
+    "max": frozenset({"claude-opus-4-7", "claude-opus-4-6", "gpt-6.3-astra"}),
 }
 
 
@@ -937,6 +950,20 @@ def supports_effort(model: str, effort: str) -> bool:
     """Return whether Spectra accepts ``effort`` on ``model``."""
     allowed = _RESTRICTED_EFFORTS.get(effort)
     return allowed is None or model in allowed
+
+
+def provider_for_model(model: str) -> LLMProvider:
+    """Return the provider that serves ``model``.
+
+    Raises:
+        ValueError: If ``model`` is not a known Spectra model id.
+    """
+    if model in _ANTHROPIC_MODELS:
+        return "anthropic"
+    if model in _OPENAI_MODELS:
+        return "openai"
+    msg = f"unknown model {model!r}"
+    raise ValueError(msg)
 
 
 class AgentRunConfig(BaseModel, frozen=True):
@@ -948,10 +975,10 @@ class AgentRunConfig(BaseModel, frozen=True):
     levels (``xhigh``, ``max``) on models that do not support them.
 
     Attributes:
-        model: Anthropic model id (one of ``ModelId``).
+        model: Model id (one of ``ModelId``).
         effort: Reasoning effort level (one of ``EffortLevel``).
         task_budget_tokens: Adaptive-thinking budget in tokens; only
-            populated for the CritiqueAgent today.
+            populated for the CritiqueAgent on the Anthropic provider.
     """
 
     model_config = ConfigDict(frozen=True, protected_namespaces=())
@@ -987,6 +1014,21 @@ _DEFAULT_AGENT_CONFIGS: dict[AgentRole, AgentRunConfig] = {
     ),
 }
 """Hardcoded defaults — every agent's model + effort prior to PR #31."""
+
+_DEFAULT_OPENAI_AGENT_CONFIGS: dict[AgentRole, AgentRunConfig] = {
+    role: AgentRunConfig(model="gpt-6.3-astra", effort=cfg.effort) for role, cfg in _DEFAULT_AGENT_CONFIGS.items()
+}
+"""``--provider openai`` defaults: same effort per role, GPT-6.3 Astra model.
+
+The CritiqueAgent's ``task_budget_tokens`` is dropped: it is an Anthropic
+beta feature with no OpenAI equivalent.
+"""
+
+DEFAULT_AGENT_CONFIGS_BY_PROVIDER: dict[LLMProvider, dict[AgentRole, AgentRunConfig]] = {
+    "anthropic": _DEFAULT_AGENT_CONFIGS,
+    "openai": _DEFAULT_OPENAI_AGENT_CONFIGS,
+}
+"""Per-provider default agent configs; the resolver picks one map per run."""
 
 
 # ── Cost Estimation ───────────────────────────────────────────

@@ -120,7 +120,7 @@ async def run_specialists(
         # on a request that would have queued behind the cap anyway.
         async with semaphore:
             await gate_rate(rate_coordinator)
-            return await run_within(timeout_seconds, agent.run(prompt))
+            return await _run_with_timeout(agent, prompt, timeout_seconds)
 
     # Build all coroutines upfront — O(n) list comprehension, no I/O yet
     tasks = [_run_one(agent, prompts.get(agent.role, "")) for agent in agents]
@@ -147,6 +147,19 @@ def _to_exception_results(
             raise item
         results.append(item)
     return results
+
+
+async def _run_with_timeout(agent: AnalysisAgent, prompt: str, timeout_seconds: float) -> AgentOutput:
+    """Run one agent within its deadline and name the limit on timeout.
+
+    A bare ``TimeoutError`` stringifies to ``""``, which left the progress
+    line reading "failed:" with no reason.
+    """
+    try:
+        return await run_within(timeout_seconds, agent.run(prompt))
+    except TimeoutError as exc:
+        msg = f"timed out after {timeout_seconds:g}s"
+        raise TimeoutError(msg) from exc
 
 
 async def gate_rate(rate_coordinator: RateCoordinatorPort | None) -> None:
@@ -210,7 +223,7 @@ async def _run_one_batch(
     """Acquire the semaphore + rate token, then run a batched call with timeout."""
     async with config.semaphore:
         await gate_rate(config.rate_coordinator)
-        return await run_within(config.timeout_seconds, agent.run(prompt))
+        return await _run_with_timeout(agent, prompt, config.timeout_seconds)
 
 
 def _schedule_batch_tasks(

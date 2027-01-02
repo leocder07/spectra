@@ -1840,7 +1840,8 @@ class TestPipelineCacheShortCircuit:
         assert cache.get_batch_findings.called is cached
         cache.put_full_report.assert_not_called()
         failures = [c.args for c in observer.on_agent_failure.call_args_list]
-        assert failures == [(r, "TimeoutError") for r in _SPECIALIST_ROLES]
+        # The orchestrator names timeouts instead of reporting a bare TimeoutError.
+        assert failures == [(r, "timed out after 120s") for r in _SPECIALIST_ROLES]
 
     @pytest.mark.asyncio
     async def test_one_failed_agent_is_reported_but_not_cached(self, request):

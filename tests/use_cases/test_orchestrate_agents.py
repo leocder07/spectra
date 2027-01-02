@@ -87,6 +87,8 @@ class TestRunSpecialists:
         )
         assert len(results) == 1
         assert isinstance(results[0], asyncio.TimeoutError)
+        # A bare TimeoutError prints as "", which hid the cause in the CLI.
+        assert str(results[0]) == "timed out after 0.1s"
 
     @pytest.mark.asyncio
     async def test_empty_agents(self):
