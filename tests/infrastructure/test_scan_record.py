@@ -12,7 +12,8 @@ from spectra.adapters.json_report import build_json_payload
 from spectra.entities.models import AnalysisReport, AnalysisRequest, Codebase, ScoreCard
 from spectra.entities.receipt import compute_report_hash
 from spectra.entities.scan_record import CommitState
-from spectra.infrastructure import main
+from spectra.infrastructure import git_commit, main
+from spectra.infrastructure.git_adapter import GitAdapter
 from spectra.infrastructure.scan_record import attach_scan_record
 from spectra.use_cases.analyze_repository import PipelineContext
 from spectra.use_cases.resolve_agent_configs import resolve_agent_configs
@@ -86,3 +87,27 @@ async def test_analyze_signs_the_record(tmp_path: Path, monkeypatch: pytest.Monk
     await main._run_and_stamp(ctx, "confidential", "run-1")
     assert signed[0].scan_record is not None
     assert signed[0].scan_record.commit == "a" * 40
+
+
+async def test_edit_during_the_scan_is_recorded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "a.py").write_text("edited = True\n", encoding="utf-8")
+    git = GitAdapter()
+
+    async def scan(_ctx: PipelineContext) -> AnalysisReport:
+        await git.read_file(str(tmp_path), "a.py")
+        return _report()
+
+    monkeypatch.setattr(main, "analyze_repository", scan)
+    monkeypatch.setattr(main, "read_commit_state", lambda _codebase: _STATE)
+    monkeypatch.setattr(git_commit, "_committed_files", lambda _root, _commit: ({"a.py": "b" * 40}, False))
+    monkeypatch.setattr(main, "_attach_receipt", lambda report, _run_id: report)
+    ctx = PipelineContext(
+        request=AnalysisRequest(repo_url="r"),
+        codebase=Codebase(repo_url="r", repo_name="r", local_path=str(tmp_path), file_tree=("a.py",)),
+        meta_prompter=AsyncMock(),
+        specialists=[],
+        git_port=git,
+    )
+    record = (await main._run_and_stamp(ctx, "confidential", "run-1")).scan_record
+    assert record is not None
+    assert record.files_match_commit is False

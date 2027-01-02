@@ -13,6 +13,7 @@ from spectra.adapters.json_report import REPORT_FORMAT_VERSION, build_json_paylo
 from spectra.adapters.report_schema import SCHEMA_FILE, build_report_schema
 from spectra.entities.models import (
     AnalysisReport,
+    Classification,
     FileLocation,
     Finding,
     ScoreCard,
@@ -38,7 +39,7 @@ def _finding(line: int = 12) -> Finding:
     )
 
 
-def _report(classification: str = "confidential") -> AnalysisReport:
+def _report(classification: Classification = "confidential") -> AnalysisReport:
     return AnalysisReport(
         repo_url="https://example.com/r",
         repo_name="r",
@@ -48,7 +49,7 @@ def _report(classification: str = "confidential") -> AnalysisReport:
         total_tokens_used=100,
         total_cost_usd=0.01,
         agents_used=("security",),
-        classification=classification,  # type: ignore[arg-type]
+        classification=classification,
     )
 
 
@@ -59,18 +60,20 @@ def test_published_schema_matches_the_models() -> None:
 
 
 @pytest.mark.parametrize("classification", ["confidential", "public"])
-def test_schema_names_every_field_in_the_file(classification: str) -> None:
+def test_schema_names_every_field_in_the_file(classification: Classification) -> None:
     payload = build_json_payload(_report(classification))
-    schema = build_report_schema()
-    assert set(payload) == set(schema["properties"])  # type: ignore[call-overload]
+    properties = build_report_schema()["properties"]
+    assert isinstance(properties, dict)
+    assert set(payload) == set(properties)
     assert payload["format_version"] == REPORT_FORMAT_VERSION
 
 
 def test_findings_carry_the_signature_waivers_use() -> None:
     findings = build_json_payload(_report())["findings"]
+    assert isinstance(findings, list)
     expected = compute_finding_signature("src/app.py", "hardcoded-secret", "high")
     # Shared on purpose: one waiver covers the rule in that file.
-    assert [f["finding_signature"] for f in findings] == [expected, expected]  # type: ignore[attr-defined]
+    assert [f["finding_signature"] for f in findings] == [expected, expected]
 
 
 def test_public_report_has_no_signatures() -> None:

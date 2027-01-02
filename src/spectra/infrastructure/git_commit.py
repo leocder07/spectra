@@ -11,17 +11,29 @@ import logging
 import os
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from spectra.entities.scan_record import CommitState
+from spectra.infrastructure.config_reader import read_repo_bytes
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from spectra.entities.models import Codebase
 
 _LOG = logging.getLogger("spectra.git")
 _GIT_TIMEOUT = 30
+_MAX_FILE_BYTES = 100 * 1024 * 1024  # the largest file GitHub accepts
 _FILE_MODES = frozenset({b"100644", b"100755"})
 _SUBMODULE_MODE = b"160000"
+
+
+@runtime_checkable
+class KeepsTexts(Protocol):
+    """A file reader that remembers which text it returned for which path."""
+
+    @property
+    def texts_read(self) -> frozenset[tuple[str, str]]: ...
 
 
 def read_commit_state(codebase: Codebase) -> CommitState:
@@ -37,6 +49,24 @@ def read_commit_state(codebase: Codebase) -> CommitState:
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         _LOG.debug("Commit not fully read: %s", type(exc).__name__)
         return CommitState(commit=commit)
+
+
+def check_texts(codebase: Codebase, state: CommitState, texts: Iterable[tuple[str, str]]) -> CommitState:
+    """Return ``state`` after comparing the text the agents got with the commit.
+
+    ``read_commit_state`` looks at the disk once, and a file can change between
+    that look and the read that feeds a prompt. ``texts`` holds ``(path, text)``
+    for each of those reads. Never raises.
+    """
+    if state.commit is None or not state.files_match_commit:
+        return state
+    try:
+        blobs, _ = _committed_files(Path(codebase.local_path), state.commit)
+        match = all(_has_content(text.encode("utf-8"), blobs.get(path)) for path, text in texts)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        _LOG.debug("Scanned text not compared: %s", type(exc).__name__)
+        return state.model_copy(update={"files_match_commit": None})
+    return state.model_copy(update={"files_match_commit": match})
 
 
 def _run_git(root: Path, *args: str) -> bytes:
@@ -82,9 +112,13 @@ def _committed_files(root: Path, commit: str) -> tuple[dict[str, str], bool]:
 
 def _is_committed(root: Path, path: str, blob: str | None) -> bool:
     """Return whether the file on disk has the content of ``blob``."""
+    return blob is not None and _has_content(read_repo_bytes(root, Path(path), _MAX_FILE_BYTES), blob)
+
+
+def _has_content(data: bytes, blob: str | None) -> bool:
+    """Return whether ``data`` is the content git stored as ``blob``."""
     if blob is None:
         return False
-    data = (root / path).read_bytes()
     # Git may check text out with Windows line endings and store it without.
     return blob in (_blob_hash(data, len(blob)), _blob_hash(data.replace(b"\r\n", b"\n"), len(blob)))
 
@@ -99,9 +133,9 @@ def _blob_hash(data: bytes, length: int) -> str:
 
 def _uses_filters(root: Path, blobs: dict[str, str]) -> bool:
     """Return whether a ``.gitattributes`` file changes how content is stored."""
-    names = [root / path for path in blobs if Path(path).name == ".gitattributes"]
-    rules = b"\n".join(path.read_bytes() for path in names if path.is_file() and not path.is_symlink())
+    names = [Path(path) for path in blobs if Path(path).name == ".gitattributes" and os.path.lexists(root / path)]
+    rules = b"\n".join(read_repo_bytes(root, name, _MAX_FILE_BYTES) for name in names)
     return any(word in rules for word in (b"filter=", b"ident", b"working-tree-encoding="))
 
 
-__all__ = ["read_commit_state"]
+__all__ = ["KeepsTexts", "check_texts", "read_commit_state"]

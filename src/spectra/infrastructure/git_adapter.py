@@ -289,6 +289,12 @@ class GitAdapter:
                 process can change it in between.
         """
         self._refuse_secrets = refuse_secrets
+        self._texts_read: set[tuple[str, str]] = set()
+
+    @property
+    def texts_read(self) -> frozenset[tuple[str, str]]:
+        """Every ``(path, text)`` that ``read_file`` has returned."""
+        return frozenset(self._texts_read)
 
     async def prepare_workspace(self, source: str, target_dir: str) -> str:
         """Resolve ``source`` to a usable repo dir (clone or local).
@@ -383,6 +389,7 @@ class GitAdapter:
             timeout=_READ_TIMEOUT,
         )
         self._check_for_secrets(text, file_path)
+        self._texts_read.add((file_path, text))
         return text
 
     def _check_for_secrets(self, text: str, file_path: str) -> None:

@@ -13,7 +13,7 @@ class CommitState(BaseModel, frozen=True):
     Attributes:
         commit: Full hash of ``HEAD``, or ``None`` when git could not name it.
         files_match_commit: ``True`` when every scanned file is the committed
-            one and none is missing, ``False`` when something differs, and
+            one, none is missing and the agents were given that same text, ``False`` when something differs, and
             ``None`` when Spectra could not tell.
     """
 

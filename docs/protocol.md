@@ -74,7 +74,7 @@ In a finding:
 | Field | Meaning |
 |---|---|
 | `commit` | The commit that was checked out when the scan started. `null` when git could not name it |
-| `files_match_commit` | `true`: every scanned file is the committed one (line endings aside), and none is missing. `false`: something differs, so the commit alone does not describe the scan. `null`: Spectra could not tell, for example with Git LFS files or submodules |
+| `files_match_commit` | `true`: every scanned file is the committed one (line endings aside), none is missing, and the agents were given that same text. `false`: something differs, so the commit alone does not describe the scan. `null`: Spectra could not tell, for example with Git LFS files or submodules |
 | `spectra_version` | The version that wrote the report |
 | `agents` | For each agent whose answer is part of the report: `role`, `model`, `effort` and `prompt_hash`, a hash of its fixed instructions |
 
